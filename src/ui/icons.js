@@ -19,8 +19,8 @@ const cache = new Map();
 const urlCache = new Map();
 
 // Optional painted icon atlases in assets/ui/skills/:
-//   - ${classId}_skills.png  : 4 rows (trees 0..3) x 9 cols (skills 0..8), 64x64 px per cell (576x256)
-//   - ${classId}_talents.png : 3 rows (branches 0..2) x 8 cols (nodes 0..7), 64x64 px per cell (512x192)
+//   - ${classId}_skills.png  : 4 rows (trees 0..3) x 9 cols (skills 0..8), any cell size (64 or 128 px)
+//   - ${classId}_talents.png : 3 rows (branches 0..2) x 8 cols (nodes 0..7), any cell size
 // Falls back seamlessly to procedural HTML5 canvas icons whenever a sheet does not exist yet.
 const SKILL_SHEET_DIR = 'assets/ui/skills/';
 const skillSheets = new Map(); // `${classId}_${kind}` -> { status: 'loading'|'ready'|'missing', img, promise }
@@ -63,7 +63,7 @@ function requestSheet(classId, kind) {
       rec.status = 'missing';
       resolve(null);
     };
-    img.src = `${SKILL_SHEET_DIR}${k}.png`;
+    img.src = kind === 'strip' ? `${SKILL_SHEET_DIR}${classId}.png` : `${SKILL_SHEET_DIR}${k}.png`;
   });
   skillSheets.set(k, rec);
   return rec;
@@ -75,6 +75,7 @@ export function preloadSkillSheets(classId) {
   return Promise.all([
     requestSheet(classId, 'skills').promise,
     requestSheet(classId, 'talents').promise,
+    requestSheet('ultimates', 'strip').promise,
   ]);
 }
 
@@ -1855,7 +1856,28 @@ export function moonlessIcon(size = 64) {
   return c;
 }
 
+// assets/ui/skills/ultimates.png: one 128x128 painted cell per class, in this order (the art kit's).
+const ULT_ORDER = ['paladin', 'ranger', 'wizard', 'necromancer', 'barbarian', 'dragoon', 'totem_master', 'death_knight', 'arcane_sorcerer', 'carrion_witch', 'bard', 'slime_lord', 'boomerang_knight', 'lancer', 'dragon_knight', 'gunner', 'monk', 'rogue', 'ninja'];
+/** True once the painted ultimates strip has loaded (the HUD redraws its button then). */
+export function ultimateArtReady() { return requestSheet('ultimates', 'strip').status === 'ready'; }
+
 export function ultimateIcon(classId, size = 64) {
+  const i = ULT_ORDER.indexOf(classId), sh = i >= 0 ? requestSheet('ultimates', 'strip') : null;
+  if (sh && sh.status === 'ready' && sh.img.naturalWidth > 0) {
+    const key = `ult_art_${classId}|${size}`;
+    let c = cache.get(key);
+    if (c) return c;
+    c = makeCanvas(size, size);
+    const x = c.getContext('2d', { willReadFrequently: true }), cw = sh.img.naturalWidth / ULT_ORDER.length;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(sh.img, i * cw, 0, cw, sh.img.naturalHeight, 0, 0, size, size);
+    cache.set(key, c);
+    return c;
+  }
+  return ultimateFallback(classId, size);
+}
+
+function ultimateFallback(classId, size) {
   switch (classId) {
     case 'paladin': return smiteIcon(size);
     case 'barbarian': return cataclysmIcon(size);

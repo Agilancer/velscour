@@ -5,7 +5,7 @@ import { shownDmg, heroDmgLevel } from '../data/depth.js';
 import { sfx } from '../core/audio.js';
 import { A, potionIcon } from '../core/assets.js';
 import { UI, $, droppable } from './ui.js';
-import { skillIconURL, smiteIcon, madnessIcon, ultimateIcon } from './icons.js';
+import { skillIconURL, smiteIcon, madnessIcon, ultimateIcon, ultimateArtReady } from './icons.js';
 import { CLASSES } from '../data/classes.js';
 import { SKILLS, effLevel, manaCost, rageCost, cooldown, CLASS_SKILLS } from '../data/skills.js';
 import { xpToNext } from '../game/player.js';
@@ -528,8 +528,8 @@ export const HUD = {
     const ult = getUltimate(c.classId);
     const sReady = smiteReady(), sArmed = smiteArmed();
     const smitePct = clamp(c.smite || 0, 0, 1);
-    set('ultCls', c.classId, (cls) => {
-      const u = getUltimate(cls);
+    set('ultCls', c.classId + (ultimateArtReady() ? '|art' : ''), () => {
+      const cls = c.classId, u = getUltimate(cls);
       const btn = $('#smite-btn');
       if (btn) {
         btn.setAttribute('aria-label', u.name);
