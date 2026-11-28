@@ -144,6 +144,7 @@ export function createSummitRun(world, gen, biome, depth, win) {
         const m = makeMonster(world, 'golem', biome, lvl, 'champion', x, y, 0, { art: 'va_crystal', swap: { colorize: [195, 0.5], light: 0.15 }, tint: 'Ice' });
         m.name = 'Howling Cairn'; m.static = true; m.speed = 0; m.raidPriority = 5; m.maxHp *= 0.85; m.hp = m.maxHp; m.scale = (m.scale || 1) * 1.15; m.awake = true; m.xp *= 0.5;   // raidPriority: auto-play breaks them before their brood
         m.wardTick = () => { m.moving = false; };
+        m.prop3d = 'howling_cairn'; m.prop3dColor = '#a0e0ff'; m.prop3dFlip = (x * 7 | 0) % 2 === 1; m.aura = null; // a Blender-built cairn (gfx/props3d.js)
         world.add(m); e.objs.push(m);
       }
     }

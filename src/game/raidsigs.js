@@ -8,6 +8,7 @@
 //   safeAt(x, y)    out of the boss's sight counts as safe (autoplay takeCover)
 //   holdFire        don't strike the boss while it is up (a riposte)      autoStill: stand still     autoMove: keep moving
 // and monsters with `raidPriority` are killed first.
+import { drawProp3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { rand, chance, TAU, clamp, angleTo, angleDiff, dist, pick, randi } from '../core/util.js';
 import { isoX, isoY, HW, HH, camera } from '../core/view.js';
@@ -183,6 +184,7 @@ function add(R, x, y, o) {
     proj: { fx: R.fx, speed: 6 }, swap: o.swap || null, pal: o.pal || { a: R.E.glow, c: R.E.core, w: '#ffffff', m: '#4a4650' }, fly: o.fly,
   });
   c.raidPriority = o.priority ?? 3;
+  if (o.prop3d) { c.prop3d = o.prop3d; c.prop3dColor = o.prop3dColor || null; c.prop3dScale = o.prop3dScale || 1; c.prop3dLit = o.prop3dLit; } // a Blender-built object (gfx/props3d.js)
   c.aggro = hero(R);
   if (o.tick) c.wardTick = (dt) => { if (m.dead) { c.dead = true; return; } c.moving = false; o.tick(c, dt); };
   if (o.onDeath) c.onDeath = () => o.onDeath(c);
@@ -588,6 +590,7 @@ sig('anvil', 'Anvil Drop', (R) => {
     map.block[i] = 1; map.flowFrom = [-9, -9];
     w.addHazard({ t: 0, get depth() { return x + y; }, update(dt) { if ((this.t += dt) > 12 || !live(R)) { map.block[i] = 0; map.flowFrom = [-9, -9]; return false; } return true; }, draw(ctx) {
       const px = isoX(x, y), py = isoY(x, y);
+      if (drawProp3D(ctx, 'anvil', px, py, { scale: 1.25, flip: (x * 7 + y) % 2 > 1 })) return; // (gfx/props3d.js)
       ctx.save(); ctx.fillStyle = '#3a3a42'; ctx.fillRect(px - 22, py - 30, 44, 22); ctx.fillStyle = '#5c5c66'; ctx.fillRect(px - 26, py - 36, 52, 8); ctx.fillStyle = '#26262c'; ctx.fillRect(px - 12, py - 10, 24, 10); ctx.restore();
     } });
   });
@@ -802,7 +805,7 @@ sig('crystal_growth', 'Crystal Growth', (R) => {
   for (let i = 0; i < 5; i++) {
     const [x, y] = i < 2 && p ? [p.x + rand(-3, 3), p.y + rand(-3, 3)] : randFloor(R, 3);
     if (!floorAt(w, x, y)) continue;
-    add(R, x, y, { name: 'Unstable Crystal', static: true, ai: 'ward', hp: 0.012, sprite: 'crystal', art: 'va_crystal', artH: 46, priority: 1, swap: { tint: [180, 255, 240, 0.7] },
+    add(R, x, y, { name: 'Unstable Crystal', static: true, ai: 'ward', hp: 0.012, sprite: 'crystal', art: 'va_crystal', artH: 46, priority: 1, swap: { tint: [180, 255, 240, 0.7] }, prop3d: 'ward_crystal', prop3dColor: '#80fff0', prop3dScale: 0.9,
       tick(c, dt) { c.fuse = (c.fuse ?? 6) - dt; if (c.fuse <= 0) { c.dead = true; for (const h of w.hostiles(c.team, c.x, c.y, 2.4)) hit(R.m, h, R.m.dmg * 1.6, 'light', { knock: 1 }); explosionFx(c.x, c.y, 2.4, 'light', 'nova'); } },
     });
     const z = zone(R, { x, y, r: 2.4, dur: 6, color: '#80fff0', good: false, arm: 3.5 });
@@ -864,7 +867,7 @@ sig('corpse_bombs', 'Frozen Corpses', (R) => {
   if (!p) return;
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + rand(0.4);
-    add(R, p.x + Math.cos(a) * 2.5, p.y + Math.sin(a) * 2.5, { name: 'Frozen Corpse', static: true, ai: 'ward', hp: 0.01, sprite: 'zombie', arch: 'zombie', artH: 44, priority: 5, swap: { tint: [150, 220, 255, 0.6] },
+    add(R, p.x + Math.cos(a) * 2.5, p.y + Math.sin(a) * 2.5, { name: 'Frozen Corpse', static: true, ai: 'ward', hp: 0.01, sprite: 'zombie', arch: 'zombie', artH: 44, priority: 5, swap: { tint: [150, 220, 255, 0.6] }, prop3d: 'frozen_corpse', prop3dColor: '#a0e0ff', prop3dScale: 0.8, prop3dLit: 0.6,
       tick(c, dt) { c.fuse = (c.fuse ?? 3) - dt; if (c.fuse <= 0) { c.dead = true; for (const h of w.hostiles(c.team, c.x, c.y, 2.2)) hit(R.m, h, R.m.dmg * 1.4, 'cold', { slow: 0.5 }); explosionFx(c.x, c.y, 2.2, 'cold', 'nova'); } },
     });
   }
@@ -907,7 +910,7 @@ sig('organ_pipes', 'Organ Pipes', (R) => {
   const w = R.m.world;
   for (let i = 0; i < 4; i++) {
     const [x, y] = randFloor(R, 3);
-    add(R, x, y, { name: 'Organ Pipe', static: true, ai: 'ward', hp: 0.025, sprite: 'totem', arch: 'golem', artH: 50, priority: 4, swap: { tint: [200, 170, 120, 0.5] },
+    add(R, x, y, { name: 'Organ Pipe', static: true, ai: 'ward', hp: 0.025, sprite: 'totem', arch: 'golem', artH: 50, priority: 4, swap: { tint: [200, 170, 120, 0.5] }, prop3d: 'organ_pipe', prop3dScale: 0.7,
       tick(c, dt) {
         c.steam = (c.steam ?? rand(1, 2.5)) - dt;
         const p = hero(R);

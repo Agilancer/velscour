@@ -8,6 +8,7 @@
 // coffins, and stepping through doorways that open in the air. Only the Breach's own creatures (data/breach.js).
 // The run speaks the overworld scenario API (active/completed/shrine/markers/objective/hud/...) for the HUD, the
 // Quest Log and auto-play.
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { keepBreach } from './keep.js';
 import { UI } from '../ui/ui.js';
@@ -1019,6 +1020,18 @@ export const SCENARIOS = {
         S.stage += x.carry; x.carry = 0; x.flash(x.C, '#ffe0ff', 3); sfx('gate', 0.5);
         if (S.stage >= 3) x.unmark(x.socket);
       }, '#ffe0ff', 1.8);
+      // the stones and their socket, modelled in Blender (gfx/props3d.js): a rune-cut wedge turning in the air, a pedestal
+      // that wakes a third at a time and shows its relic once all three are set
+      preloadProps3D(['keystone', 'relic_pedestal']);
+      for (const s of x.stones) {
+        s.mk.prop3d = 'keystone';
+        x.world.addHazard({ get x() { return s.mk.x; }, get y() { return s.mk.y; }, get depth() { return s.mk.x + s.mk.y; }, update: () => !s.got && G.world === x.world,
+          draw(ctx) { drawProp3D(ctx, 'keystone', isoX(s.mk.x, s.mk.y), isoY(s.mk.x, s.mk.y), { color: '#f0c0ff', lit: 0.8 + Math.sin(G.time * 3 + s.ph) * 0.2, halo: 0.9, spin: (G.time * 0.3 + s.ph) % 1 }); } });
+      }
+      x.socket.prop3d = 'relic_pedestal';
+      const sp = x.socket;
+      x.world.addHazard({ x: sp.x, y: sp.y, depth: sp.x + sp.y, lit: 0, update(dt) { this.lit += (Math.min(3, S.stage) / 3 - this.lit) * Math.min(1, dt * 2); return G.world === x.world; },
+        draw(ctx) { drawProp3D(ctx, 'relic_pedestal', isoX(this.x, this.y), isoY(this.x, this.y), { color: '#ffe0ff', lit: 0.25 + this.lit * 0.75, halo: this.lit, noSpin: S.stage < 3 }); } });
       S.progress = () => `Keystones set ${S.stage}/3${x.carry ? ` · carrying ${x.carry}` : ''}`;
     },
     update(x, dt) {

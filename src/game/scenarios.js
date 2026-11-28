@@ -4,6 +4,7 @@
 // Wiring: happenings.setupHappenings -> setupScenario, happeningsTick -> scenarioTick, the Quest Log reads
 // world.scenario (title, desc, progress()), auto-play reads world.scenario.objective. Interactables live in
 // world.chests (drawn by their draw(), used like chests), people in world.npcs.
+import { drawProp3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { rand, randi, chance, pick, TAU, dist } from '../core/util.js';
 import { sfx } from '../core/audio.js';
@@ -99,6 +100,9 @@ function makeScenario(world, start, info, need) {
     const mk = { x, y, opened: false, reach: o.reach || 1.5, far: 40, label, dot: glow, hidden: !!o.hidden, ...o,
       draw(ctx, sx, sy) {
         if (this.hidden) return;
+        // a Blender-built object (gfx/props3d.js): lit while it waits, its broken (sealed) state once used
+        if (this.prop3d) { this._b = (this._b || 0) + ((this.opened ? 1 : 0) - (this._b || 0)) * Math.min(1, (G.dt || 0) * 2.5);
+          if (drawProp3D(ctx, this.prop3d, sx, sy, { color: glow, broken: this._b, lit: 0.85 + Math.sin(G.time * 3 + x) * 0.15, halo: 1 - this._b, flip: this.prop3dFlip })) { if (!this.opened && this.light !== false) addLight(this.x, this.y, 2.6, 0.7, 40, glow); return; } }
         const s = this.spr;
         if (s) ctx.drawImage(s.img, s.sx, s.sy, s.w, s.h, sx + s.ox * k, sy + s.oy * k, s.w * k, s.h * k);
         else { ctx.strokeStyle = glow; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(sx, sy, 16, 8, 0, 0, TAU); ctx.stroke(); }
@@ -202,6 +206,7 @@ function makeScenario(world, start, info, need) {
           if (S.got >= n) reward(x, y);
         }, { color: mech === 'rifts' ? '#b070ff' : '#ff7040' }));
         mk.rift = mech === 'rifts'; mk.t = rand(4, 8);
+        if (mk.rift) { mk.prop3d = 'rift_tear'; mk.prop3dFlip = chance(0.5); }   // a tear in the air between three menhirs (gfx/props3d.js)
       }
       S.tick = (dt) => {
         const p = G.player;

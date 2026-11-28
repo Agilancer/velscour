@@ -326,7 +326,7 @@ export const CASTLE_PASSIVES = {
       R.relicPi = R.pi;
       R.relics = [0, 1, 2].map((i) => {
         const ang = (i / 3) * TAU + rand(0.5), [x, y] = R.m.world.map.nudge(a.cx + Math.cos(ang) * 6, a.cy + Math.sin(ang) * 6, 0.5);
-        return add(R, x, y, { name: 'Reliquary', static: true, hp: 0.035, sprite: 'crystal', aura: '#fff0b0', priority: 6, tick: () => {} });
+        return add(R, x, y, { name: 'Reliquary', static: true, hp: 0.035, sprite: 'crystal', aura: '#fff0b0', priority: 6, tick: () => {}, prop3d: 'reliquary', prop3dColor: '#fff0b0', prop3dScale: 0.9 });
       });
       say(R, 'THE RELICS SING', '#fff0b0');
       for (const r of R.relics) { const L = r; ground(R, { draw(ctx) { if (L.dead) return; const ax = isoX(L.x, L.y), ay = isoY(L.x, L.y) - 30, bx = isoX(m.x, m.y), by = isoY(m.x, m.y) - 80; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5; ctx.strokeStyle = '#fff0b0'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.restore(); }, tick() { return !L.dead; } }); }

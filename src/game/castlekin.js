@@ -6,6 +6,7 @@
 // Hero-side effects this adds to combat.hit: status.rust (takes more damage), status.disarm (deals less),
 // status.hunted (monsters hit harder), and `guardedBy` (a Cinder Squire takes half of its ward's hits).
 // Hazards publish danger(out) / autoGoal() for auto-play like the raid ones (autoplay.js dangers()).
+import { drawProp3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { rand, chance, TAU, clamp, angleTo, angleDiff, dist, pick, shuffle } from '../core/util.js';
 import { isoX, isoY, HW, HH, camera } from '../core/view.js';
@@ -754,7 +755,7 @@ function lightCandles(m, s, n) {
     const c = new Monster({ x, y, team: m.team, ai: 'melee', static: true, sprite: 'crystal', px: 2, r: 0.3, maxHp: m.maxHp * (m.rank === 'boss' ? 0.03 : 0.08), hp: 1,
       level: m.level, dmg: 0, xp: m.xp * 0.02, name: 'Votive Candle', rank: 'normal', aura: '#ffb040', awake: true, el: 'fire', res: {}, goreType: 'spark',
       pal: { a: '#ffd080', c: '#ffb040', w: '#ffffff', m: '#c0a080' } });
-    c.hp = c.maxHp;
+    c.hp = c.maxHp; c.prop3d = 'votive_candles'; c.prop3dScale = 0.75; c.prop3dFlip = i % 2 === 1; // a candle stand (gfx/props3d.js)
     c.wardTick = () => { c.moving = false; if (!alive(m)) c.dead = true; if (chance(0.1)) spawn({ type: 'glow', x: c.x, y: c.y, z: 30, vz: 30, life: 0.5, size: 3, size1: 0, color: '#ffb040', add: true }); addLight(c.x, c.y, 2, 0.6); };
     w.add(c); s.candles.push(c);
     link(w, c, m, '#ffb040', () => alive(m) && !c.dead, { za: 20, zb: 40, width: 2, dash: [4, 4] });
@@ -877,6 +878,7 @@ kit('anvil', {
       blast(m, x, y, 1.1, 1, 2, 'phys', { knock: 1.5 }, 'eruption');
       later(w, 1.02, () => { if (!m.world) return; blockTiles(w, [[Math.floor(x), Math.floor(y)]], 8, (ctx, ax, ay, k) => {
         const px = isoX(ax, ay), py = isoY(ax, ay);
+        if (drawProp3D(ctx, 'anvil', px, py, { alpha: k, flip: (ax + ay) % 2 > 1 })) return; // (gfx/props3d.js)
         ctx.save(); ctx.globalAlpha = k; ctx.fillStyle = '#2a2a30'; ctx.fillRect(px - 14, py - 10, 28, 10); ctx.fillStyle = '#4a4a54'; ctx.fillRect(px - 18, py - 22, 36, 12); ctx.fillStyle = '#6a6a78'; ctx.fillRect(px - 18, py - 22, 36, 3); ctx.beginPath(); ctx.moveTo(px + 18, py - 22); ctx.lineTo(px + 28, py - 18); ctx.lineTo(px + 18, py - 14); ctx.fill(); ctx.restore();
       }); camera.shake(3); });
     }
