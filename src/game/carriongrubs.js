@@ -101,14 +101,14 @@ function act(m, S, clip, fn, target, rate = 1.12) {
   m.moving = false;
 }
 const opt = (m, o) => ({ melee: true, ang: m.facing, ...o });
-const mouth = (m) => [m.x + Math.cos(m.facing) * 0.9, m.y + Math.sin(m.facing) * 0.9];
+const mouth = (m) => [m.x + Math.cos(m.facing) * 0.6, m.y + Math.sin(m.facing) * 0.6];
 function gob(m, S, t, o = {}) {
   const w = m.world, [x, y] = mouth(m), K = S.K, mul = o.mul || 1;
   const ang = angleTo(x, y, t.x, t.y) + (o.spread ? rand(-o.spread, o.spread) : 0);
-  w.addHazard(new Projectile({ world: w, src: m, x, y, z: o.z || 26, ang, speed: o.speed || 9, range: 9, fx: o.fx || K.fx, el: o.el || (K.el === 'phys' ? 'poison' : K.el),
+  w.addHazard(new Projectile({ world: w, src: m, x, y, z: o.z || 14, ang, speed: o.speed || 9, range: 9, fx: o.fx || K.fx, el: o.el || (K.el === 'phys' ? 'poison' : K.el),
     dmg: [m.dmg * mul * 0.85, m.dmg * mul * 1.15], size: o.size || 1.1, lob: !!o.lob, tx: t.x, ty: t.y, exp: o.exp || 0, o: o.hit || {}, onEnd: o.onEnd }));
   sfx('squish', 0.35, rand(0.9, 1.3));
-  for (let i = 0; i < 4; i++) spawn({ type: 'dot', x, y, z: 24, vx: Math.cos(ang + rand(-0.6, 0.6)) * rand(2, 5), vy: Math.sin(ang + rand(-0.6, 0.6)) * rand(2, 5), vz: rand(10, 50), g: 160, life: 0.4, size: 2, size1: 0.5, color: K.glow });
+  for (let i = 0; i < 4; i++) spawn({ type: 'dot', x, y, z: 12, vx: Math.cos(ang + rand(-0.6, 0.6)) * rand(2, 5), vy: Math.sin(ang + rand(-0.6, 0.6)) * rand(2, 5), vz: rand(10, 50), g: 160, life: 0.4, size: 2, size1: 0.5, color: K.glow });
 }
 function pool(m, S, x, y, o) {
   const w = m.world;
@@ -127,7 +127,7 @@ function mendOwner(m, n) {
 const VOICE = { white: 0.8, yellow: 1.25, green: 1.0, orange: 0.6, brown: 0.7, pink: 1.45 };
 function voice(m, v = 0.35) { const k = m.grub.kind; sfx(k === 'brown' ? 'blood' : k === 'yellow' ? 'acid' : 'squish', v, VOICE[k] * rand(0.9, 1.1)); }
 /** The name of a signature move over the grub that casts it. */
-function callout(m, S, name) { floatText(m.x, m.y, 70, name, S.K.glow, 11, { life: 1.1, vz: 12 }); }
+function callout(m, S, name) { floatText(m.x, m.y, 42, name, S.K.glow, 11, { life: 1.1, vz: 12 }); }
 function mend(c, n) { if (!c || c.dead || !(n > 0)) return; c.heal ? c.heal(n, false) : (c.hp = Math.min(c.maxHp, c.hp + n)); spawn({ type: 'glow', x: c.x, y: c.y, z: 30, vz: 30, life: 0.6, size: 5, size1: 0, color: '#a0ff90', add: true }); }
 const foes = (m, r, x = m.x, y = m.y) => m.world.hostiles(m.team, x, y, r);
 
@@ -140,7 +140,7 @@ const MOVES = {
       m.lunge = 1;
       const k = S.kind, d = m.deal(t, m.dmg * (k === 'white' ? 1.15 : 1), S.K.el, opt(m, { poison: k === 'green', bleed: k === 'brown', burn: k === 'orange' }));
       if (k === 'brown' && d > 0) mendOwner(m, Math.min(m.owner ? m.owner.maxHp * 0.02 : 0, d * 0.12)); // the Leech's bite feeds the Witch
-      spawn({ type: 'glow', x: t.x, y: t.y, z: 18, life: 0.2, size: 6, size1: 14, color: S.K.glow, add: true });
+      spawn({ type: 'glow', x: t.x, y: t.y, z: 12, life: 0.2, size: 6, size1: 14, color: S.K.glow, add: true });
       if (chance(0.5)) voice(m);
     }, t);
     m.cd = m.atkCd;
@@ -175,7 +175,7 @@ const MOVES = {
     S.cds.lob = k === 'yellow' || k === 'green' ? rand(5, 7) : rand(9, 12);
     const tx = t.x, ty = t.y;
     act(m, S, 'lob', () => {
-      gob(m, S, { x: tx, y: ty }, { lob: true, exp: 1.3, mul: 1.1, size: 1.7, z: 40, hit: { poison: true } });
+      gob(m, S, { x: tx, y: ty }, { lob: true, exp: 1.3, mul: 1.1, size: 1.7, z: 22, hit: { poison: true } });
       // what the glob leaves where it bursts
       if (k === 'yellow') later(m, 0.75, () => pool(m, S, tx, ty, { r: 1.4, dur: 5, mul: 0.4, fx: 'poison', hit: { burn: true } }));
       if (k === 'green') later(m, 0.75, () => pool(m, S, tx, ty, { r: 1.7, dur: 6, mul: 0.32, fx: 'poison', hit: { poison: true } }));
@@ -190,7 +190,7 @@ const MOVES = {
     callout(m, S, PULSE[k]);
     act(m, S, 'pulse', () => {
       const R = 2.6, list = foes(m, R, tx, ty);
-      ring(m, S, R * 0.5, 4); if (far) { addEffect(new Ring(tx, ty, 0.2, R, 0.5, S.K.glow, 5, { fill: true })); gob(m, S, { x: tx, y: ty }, { lob: true, size: 2, z: 40, mul: 0.01 }); }
+      ring(m, S, R * 0.5, 4); if (far) { addEffect(new Ring(tx, ty, 0.2, R, 0.5, S.K.glow, 5, { fill: true })); gob(m, S, { x: tx, y: ty }, { lob: true, size: 2, z: 22, mul: 0.01 }); }
       sfx(k === 'brown' ? 'blood' : 'poison', 0.6, VOICE[k]);
       if (k === 'white') aoe(m.world, m, tx, ty, R, m.dmg * 1.2, 'poison', { poison: true });                                                                        // Rot Wave
       else if (k === 'yellow') { aoe(m.world, m, tx, ty, R, m.dmg * 0.8, 'poison', { burn: true }); for (const c of list) if (c.curses) c.curses.amp = { t: 6, amt: 25, src: m.owner }; } // Corrode
@@ -232,7 +232,7 @@ const MOVES = {
       mend(m, m.maxHp * 0.3);
       if (S.fed < 6) { S.fed++; m.dmg *= 1.04; m.maxHp = Math.round(m.maxHp * 1.05); }
       burst(corpse.x, corpse.y, 12, 'blood', 8, 2); sfx('gore', 0.4);
-      floatText(m.x, m.y, 50, 'devours', '#d8ffb0', 10, { life: 0.8 });
+      floatText(m.x, m.y, 32, 'devours', '#d8ffb0', 10, { life: 0.8 });
     }, corpse, 0.9);
   },
 };

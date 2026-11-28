@@ -36,8 +36,8 @@ const SHAPE = (() => {
 })();
 function ring(ctx, px, py, k, col, a) {
   // a ring of its kind's colour on the floor: tells the six apart in a crowd
-  ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.shadowColor = col; ctx.shadowBlur = 4;
-  ctx.beginPath(); ctx.ellipse(px, py, k * 0.62, k * 0.31, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  ctx.save(); ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.shadowColor = col; ctx.shadowBlur = 5;
+  ctx.beginPath(); ctx.ellipse(px, py, k * 0.8, k * 0.4, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
 }
 function skinOf(kind) { return kind === 'white' ? {} : { skin: kind, eskin: kind + '_glow' }; }
 
