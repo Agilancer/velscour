@@ -1183,3 +1183,34 @@ def rail_buffer():
         p = cyl(0.085, 0, 0.02, 12); xf(p, (0, 0, 0), (0, radians(-90), 0)); xf(p, (-0.16, y * 0.8, 0.32)); obj('Plate', p, m['iron'], smooth=True)
     obj('Band', box(0.13, 0.72, 0.03, (0, 0, 0.38)), m['iron'])
     return {'points': {'top': Vector((0, 0, 0.42))}}
+
+
+# ---------------------------------------------------------------- ACT III: bells to ring or muffle (game/phobosquests.js)
+@prop('bell_frame', tint=True, group='phobos', glow='#ffd860', desc='A bell to ring or muffle (Phobos quests): a bronze bell hung in a timber frame, a band of runes round its lip')
+def bell_frame():
+    m = M()
+    wood = tmat('m_gallows', 'cedar', 2.0, (0.8, 0.7, 0.62), 0.85, edge=0.6)
+    bronze = tmat('m_bellbronze', 'bronze', 3.0, (1.2, 1.0, 0.75), 0.4, metal=0.9, coat=0.3)
+    stone = tmat('m_bellstone', 'setts', 1.6, (0.6, 0.58, 0.56), 0.85, edge=0.6)
+    bs = box(1.15, 0.42, 0.12, (0, 0, 0.06)); xf(bs, (0, 0, 0), (0, 0, pi / 4)); obj('Base', bs, stone, bevel=0.012)
+    # the frame across the screen's left-right, so the bell hangs in full view
+    d = Vector((1, 1, 0)).normalized()
+    for sgn in (-1, 1):
+        p = d * 0.42 * sgn
+        post = box(0.12, 0.12, 1.75, (0, 0, 0.12 + 0.875)); xf(post, (0, 0, 0), (0, 0, pi / 4)); xf(post, (p.x, p.y, 0)); obj('Post', post, wood, bevel=0.01)
+        br = box(0.08, 0.08, 0.5); xf(br, (0, 0, 0), (0, sgn * radians(-40), pi / 4)); xf(br, (p.x - d.x * sgn * 0.15, p.y - d.y * sgn * 0.15, 1.6)); obj('Brace', br, wood, bevel=0.008)
+    beam = box(1.1, 0.14, 0.14, (0, 0, 1.9)); xf(beam, (0, 0, 0), (0, 0, pi / 4)); obj('Beam', beam, wood, bevel=0.01)
+    roof = box(1.25, 0.32, 0.05, (0, 0, 2.02)); xf(roof, (0, 0, 0), (0, 0, pi / 4)); obj('Cap', roof, tmat('m_slate', 'slate', 3, (0.8, 0.8, 0.85), 0.7), bevel=0.008)
+    chain(Vector((0, 0, 1.83)), Vector((0, 0, 1.62)), 0.06, 0.012, mat=m['iron'], name='Hang')
+    prof = [(0.0, 1.6), (0.09, 1.6), (0.13, 1.55), (0.15, 1.38), (0.2, 1.2), (0.28, 1.08), (0.3, 1.04), (0.26, 1.04), (0.18, 1.16), (0.12, 1.34), (0.1, 1.52), (0.0, 1.54)]
+    obj('Bell', lathe(prof, 28), bronze, smooth=True)
+    band = lathe([(0.232, 1.17), (0.29, 1.09)], 40)
+    uv = band.loops.layers.uv.new('UVMap')
+    for f in band.faces:
+        for lp in f.loops: co = lp.vert.co; lp[uv].uv = ((math.atan2(co.y, co.x) / (2 * pi)) % 1, (co.z - 1.09) / 0.08)
+    obj('Band', band, mask_mat('m_bell_band', 'bronze', band_png('bell', 1024, 128, 14, 33), WHITE, 6.0, 3.0, (1.2, 1.0, 0.75), uvmap=True, metal=0.9, rough=0.4), smooth=True)
+    obj('Clapper', join(cyl(0.012, 1.08, 1.45, 6), sphere(0.04, 10, 8, (0, 0, 1.06))), m['iron'], smooth=True)
+    rope = [Vector((0, 0, 1.06)), Vector((0.05, -0.08, 0.7)), Vector((0.02, -0.12, 0.35))]
+    obj('Rope', tube(bezier(rope[0], rope[1], rope[2], 12), 0.014, 6), tmat('m_rope', 'canvas', 6, (0.9, 0.8, 0.6), 0.9), smooth=True)
+    glow_light('BellL', (0, -0.45, 1.15), 0.4, r=0.2)
+    return {'points': {'gem': Vector((0, 0, 1.25)), 'top': Vector((0, 0, 2.05))}}

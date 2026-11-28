@@ -47,7 +47,7 @@ const SHOTS = !process.argv.includes('noshots'), MOBILE = process.argv.includes(
       }
       return { n: ids.length, ids, bad, tinted: ids.filter((id) => idx[id].tint).length, broken: ids.filter((id) => idx[id].rects.broken).length, spin: ids.filter((id) => idx[id].spin).length };
     });
-    ok(art.n >= 35, `${art.n} props in the index (${art.tinted} tinted, ${art.broken} with a broken state, ${art.spin} with a turning part)`);
+    ok(art.n >= 36, `${art.n} props in the index (${art.tinted} tinted, ${art.broken} with a broken state, ${art.spin} with a turning part)`);
     ok(!art.bad.length, `every prop loads and its layers fit its image${art.bad.length ? ': ' + art.bad.join(', ') : ''}`);
 
     // 2. the line-up

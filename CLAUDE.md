@@ -179,7 +179,7 @@ node tools/tests/treasureimp.js [mobile] [noshots] # the Treasure Imp in 3D: mod
 node tools/tests/dkblade.js [design]               # Death Knight flying sword = his equipped greatsword, 2D sprite vs live 3D model (Mythic +10, gems, runes), on his back out of a fight/in town; compare live in tools/dkblade.html
 node tools/tests/runeblade3d.js                    # Death Knight Runeblade 3D model: all 5 skins, 16 turns, rune slots, 30 level looks + reforge, hover + Obliteration shots
 node tools/tests/runeblade_familiar.js [secs] [mobile] # Death Knight sword familiar: frost skulls, 15 flight patterns, swings, 5 sword skills, Rune Weapon summons, soak
-node tools/tests/props3d.js [noshots] [mobile]    # quest/event/boss objects modelled in Blender (docs/PROPS_3D.md): all 35 load, line-up of every state, shrines/seals/shards/obelisks/lanterns/crystals/relics/pylons/rifts in play, broken ones left behind
+node tools/tests/props3d.js [noshots] [mobile]    # quest/event/boss objects modelled in Blender (docs/PROPS_3D.md): all 36 load, line-up of every state, shrines/seals/shards/obelisks/lanterns/crystals/relics/pylons/rifts in play, broken ones left behind
 node tools/tests/bonegibs.js                       # bone gibs (three.js skulls/rib cages/femurs baked by tools/bones3d_bake.js): sheet, looks, kill shots
 node tools/tests/familiars.js                      # pet art: every pet summon's look, rainbow slimelings rising + hopping
 node tools/tests/slimecourt.js [secs] [play]       # Slime Lord's court: 60 Glymmora sets, every kind's abilities, pounces, blinks, idle games, shots
@@ -336,9 +336,9 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   (`src/gfx/treasureimp3d.js`; `treasureimp.py`): run `treasureimp.js`, `happenings.js`. The Necromancer's skull-lantern
   model (`skulllantern.py` -> `skulllantern.glb`) is built but not yet drawn in the game (docs/BEASTS_3D.md).
   After changing any of them, `fps.js` on a real GPU and rebuild the asset manager.
-- **Quest, event and boss-fight objects** (docs/PROPS_3D.md): 35 props (shrines, Velscour's seals / Heart Shards / Bound
+- **Quest, event and boss-fight objects** (docs/PROPS_3D.md): 36 props (shrines, Velscour's seals / Heart Shards / Bound
   Obelisks / Soul Lanterns, BOSS ROOM crystals and adds, the dunes' relics and dig caches, cairns, rift pylons, rifts,
-  keystones, overworld task objects, roots, the cauldron, Commission relics, mine levers) modelled in Blender in code
+  keystones, overworld task objects, roots, the cauldron, Commission relics, mine levers, ACT III's bells) modelled in Blender in code
   (`tools/blender/props3d.py` framework + `tools/blender/props3d_lib.py` one builder each, repo textures only), rendered in
   Cycles and packed by `python tools/props3d.py` into `assets/sprites/props3d/`; drawn by `src/gfx/props3d.js`
   (`drawProp3D`, false until loaded: keep the old drawing as the fallback; a monster with `prop3d` is drawn as its prop and

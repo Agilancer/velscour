@@ -5,7 +5,7 @@ drawn in code (the shrine obelisk, the commission "!" diamond, the mine lever), 
 Crystal tinted for every seal, shard, obelisk, cairn and dune relic; a zombie for the Frozen Corpse, a random golem for
 the Organ Pipe, a slime for the Canopic Jar), a plain treasure chest (the Abyssal Rift pylons), or nothing at all (the
 Soul Lanterns in Velscour's abyss, Nan Bramble's cauldron, the dunes' dig caches, the overworld's totems, rifts,
-engines, cages and relics, the Dark Forest's roots). Each is now a 3D model built in Blender, textured with the repo's
+engines, cages and relics, the Dark Forest's roots, ACT III's bells and caches, the wanderers' heirlooms). Each is now a 3D model built in Blender, textured with the repo's
 own textures and rendered from the game's camera into sprites.
 
 ## The pipeline
@@ -81,6 +81,8 @@ prop and colour), so one shrine serves all seven shrine kinds, one crystal every
 | `cauldron` | Nan Bramble's cauldron (encounters.js) | |
 | `relic_bell`, `relic_tome`, `relic_geode`, `relic_coffer`, `relic_wheel`, `relic_banner`, `relic_shield`, `relic_seal` | Town Commission relics (`commissions.js RELIC_PROP`) | |
 | `rail_lever`, `rail_buffer` | the Deep Rail Mines' junction levers (mirrored by the way they are thrown) and buffer stops | knob lit when it can be pulled |
+| `bell_frame` | ACT III's bells to ring or muffle (`phobosquests.js markAt`; gold to ring, blue to muffle) | dark once rung or muffled |
+| `relic_coffer` (again) | ACT III's caches and quest drops, the wanderers' Heirloom bounties (`wanderers.js`) | |
 
 An objective marker over one of these (`p.prop3d` on the portal) draws only its ground ring, not the floating diamond.
 
@@ -103,5 +105,6 @@ cauldron, and the Soul Lanterns in Velscour's arena.
 ## Open
 
 - Sizes are set by eye against the hero; some (the Organ Pipe, the Singing Obelisk) are scaled down where they are used.
-- Not modelled yet: the Phobos quest marks (bells, caches, ward anchors), the Breach's walkway wards, the Castle
-  Creatures' bars and cages, the Pirate Seas' harpoon lines, the town events' props, the Siege's portcullis gates.
+- Not modelled yet: ACT III's "inspect" spots (dead lamps, ward anchors, mirrors: rings only), the Breach's walkway
+  wards, the Castle Creatures' bars and cages, the Pirate Seas' harpoon lines, the town events' props, the Siege's
+  portcullis gates.

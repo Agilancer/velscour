@@ -3,6 +3,7 @@
 // setupCityQuests / setupCastleQuests arm the steps that can be done on this map (markers are hazards, foes are spawned
 // with the run's levels), questObjective(world) steers auto-play, onFoeKilled(m) counts kills.
 import { G } from '../state.js';
+import { drawProp3D, preloadProps3D, hasProp3D } from '../gfx/props3d.js';
 import { rand, pick, dist, TAU, escapeHtml } from '../core/util.js';
 import { isoX, isoY, HW, HH } from '../core/view.js';
 import { sfx } from '../core/audio.js';
@@ -35,8 +36,9 @@ class Mark {
     ctx.globalAlpha = 0.9; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(x, y, HW * this.r, HH * this.r, 0, 0, TAU); ctx.stroke();
     if (this.hold && this.held > 0) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, HW * this.r * 1.15, HH * this.r * 1.15, 0, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, this.held / this.hold)); ctx.stroke(); }
     const by = y - 34 + Math.sin(this.t * 3) * 3; ctx.globalAlpha = 1; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center';
-    ctx.fillText(this.kind === 'bell' ? '\u{1F514}' : this.kind === 'zone' ? '⚔' : this.kind === 'dest' ? '⚑' : '◆', x, by);
-    if (this.label && p && dist(p.x, p.y, this.x, this.y) < 7) { ctx.font = '11px monospace'; ctx.fillStyle = '#f0e0c0'; ctx.fillText(this.label, x, by - 16); }
+    if (!(this.prop3d && hasProp3D(this.prop3d))) ctx.fillText(this.kind === 'bell' ? '\u{1F514}' : this.kind === 'zone' ? '⚔' : this.kind === 'dest' ? '⚑' : '◆', x, by);   // (a bell or coffer stands there: gfx/props3d.js)
+    const ly = this.prop3d && hasProp3D(this.prop3d) ? y - (this.kind === 'bell' ? 118 : 48) : by - 16;
+    if (this.label && p && dist(p.x, p.y, this.x, this.y) < 7) { ctx.font = '11px monospace'; ctx.fillStyle = '#f0e0c0'; ctx.fillText(this.label, x, ly); }
     ctx.restore();
   }
 }
@@ -102,7 +104,23 @@ function npc(R, name, art, x, y, title, use) {
 
 // ---------------------------------------------------------------------------------------------- the steps
 // each: arm(R, q, s, st, L) sets up the step on this map; tick(R, q, s, st, L, dt); kill(R, q, s, st, L, m); goal → {x, y, reach, use}
-const markAt = (R, L, x, y, o) => { const m = R.world.addHazard(new Mark(x, y, o)); L.marks.push(m); return m; };
+// the thing a mark is about, modelled in Blender (gfx/props3d.js): a bell in its frame (dark once rung or muffled), a coffer
+const MARK_PROP = { bell: 'bell_frame', cache: 'relic_coffer', drop: 'relic_coffer' };
+const markAt = (R, L, x, y, o) => {
+  const m = R.world.addHazard(new Mark(x, y, o)), id = MARK_PROP[m.kind];
+  L.marks.push(m);
+  if (id) {
+    m.prop3d = id; preloadProps3D([id]);
+    const w = R.world, sc = m.kind === 'bell' ? 1 : m.kind === 'cache' ? 1.5 : 1.1;
+    w.addHazard({ x, y, depth: x + y, lit: 1, update(dt) { this.lit += ((m.dead ? 0 : 1) - this.lit) * Math.min(1, dt * 2); return G.world === w && (m.kind === 'bell' || !m.dead); },
+      draw(ctx) {
+        const p = G.player;
+        if (m.hidden || (m.kind === 'cache' && (!p || dist(p.x, p.y, x, y) > 5))) return;
+        drawProp3D(ctx, id, isoX(x, y), isoY(x, y), { color: m.col, lit: this.lit * (0.8 + Math.sin(m.t * 4) * 0.2), halo: this.lit * 0.6, scale: sc, flip: (x * 3 | 0) % 2 === 1 });
+      } });
+  }
+  return m;
+};
 const holdAt = (R, L, mk, dt, need) => { const p = G.player; if (!p || dist(p.x, p.y, mk.x, mk.y) > 1.3) { mk.held = Math.max(0, mk.held - dt * 2); return false; } mk.held += dt; return mk.held >= (need || 0.01); };
 const STEPS = {
   visit: {

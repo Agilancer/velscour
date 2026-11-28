@@ -22,7 +22,7 @@ Everything is in [`docs/PROPS_3D.md`](PROPS_3D.md).
 - **Inventory**: ~70 objects were code shapes, borrowed monster art (the Warding Crystal tinted for seals, shards,
   obelisks, cairns and the dune relics; a zombie, a golem, a slime), a treasure chest (rift pylons) or not drawn at all
   (Soul Lanterns, the witch's cauldron, dig caches, the overworld tasks' totems/rifts/engines/cages/relics, the forest's roots).
-- **35 props**: `tools/blender/props3d.py` (framework: repo textures box-projected, PIL-painted rune masks, Cycles passes
+- **36 props**: `tools/blender/props3d.py` (framework: repo textures box-projected, PIL-painted rune masks, Cycles passes
   from the game's camera) + `tools/blender/props3d_lib.py` (one builder each); `python tools/props3d.py` packs
   `assets/sprites/props3d/<id>.webp` + `props3d.json` (956 KB in all). Layers: base, glow (tinted live where a colour
   varies), broken, a floating part's 16 frames.
@@ -31,7 +31,8 @@ Everything is in [`docs/PROPS_3D.md`](PROPS_3D.md).
   Reliquary Seraph's Reliquaries, Votive Candles, Bright Hinges, anvils; the dunes' Singing Obelisks, Egg Sacs, Canopic
   Jars and dig caches; Howling Cairns; Abyssal Rift pylons; scenario rifts; the overworld's rift/totem/relic/engine/cage
   tasks and the Crown Relic; the Breach's keystones and socket; the Heart's roots; Nan Bramble's cauldron; the 15
-  Commission relics; the mines' levers and buffers. Prop monsters (`prop3d` on a Monster) leave their broken layer as
+  Commission relics; the mines' levers and buffers; ACT III's bells (a new bell in its frame) and caches; the
+  wanderers' Heirlooms. Prop monsters (`prop3d` on a Monster) leave their broken layer as
   their corpse.
 - **Tests**: `props3d.js` (new) passes; `happenings.js`, `velscour.js noauto` pass; others listed in the PR. `flow.js` has
   only its known failure on main ("expected town at depth 1"). The asset manager lists the props as textured 3D.
