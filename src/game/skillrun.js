@@ -22,6 +22,9 @@ import { ASTRONOMER, astroCast, mirrorShots, cometStrike } from './astronomer.js
 import { skillMorphFor, applySkillMorph } from '../data/talents.js';
 import { rogueCast } from './rogue.js';
 import { ninjaCast } from './ninja.js';
+import { fxCast, fxFor, spellOf } from '../gfx/spellfx.js';
+import { castOrigin } from '../gfx/heldart.js';
+import { castFlare } from '../gfx/fxkit.js';
 
 const roll = (d) => rand(d[0], d[1]);
 
@@ -64,7 +67,8 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
   const w = p.world, m = sk.m, st = p.st;
   const astro = sk.classId === ASTRONOMER;
   const el = astro && sk.el === 'arcane' ? 'astral' : sk.el, E = elem(el); // the Astronomer's arcane flies as blue starlight
-  let fx = sk.fx;
+  let fx = fxFor(baseSk, sk.fx); // a spell effect may fly its own look (gfx/spellfx.js)
+  const H = spellOf(baseSk);
   const dmg = p.skillDamage(baseSk, L);
   const area = (1 + ((st.areaPct || 0) + (morph ? morph.areaPct : 0)) / 100) * vis;
   const ang = angleTo(p.x, p.y, tx, ty);
@@ -83,7 +87,8 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
   // the Astronomer's special spells (`astro=`): true replaced the kind's cast, false failed, undefined adds to it
   // (the Rogue's `rog=` / `cp=` / `fin` and the Ninja's `nin=` moves answer the same way: game/rogue.js, game/ninja.js)
   const own = astro ? astroCast : sk.classId === 'rogue' ? rogueCast : sk.classId === 'ninja' ? ninjaCast : null;
-  const special = own ? own(p, sk, L, tx, ty, { dmg, area, o, el, E, vis, ang, echo: !!opts.echo }) : undefined;
+  let special = own ? own(p, sk, L, tx, ty, { dmg, area, o, el, E, vis, ang, echo: !!opts.echo }) : undefined;
+  if (special === undefined) special = fxCast(p, baseSk, L, tx, ty, { dmg, area, o, el, E, vis, ang, echo: !!opts.echo, fx }); // a spell effect's own cast (gfx/spellfx.js)
   if (special === false) return false;
   if (special !== true) switch (sk.kind) {
     case 'melee': {
@@ -136,13 +141,17 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
         thrownShieldVariant = activeOrbit ? activeOrbit.shieldVariant : 'round';
         preloadLancerShield(thrownShieldVariant);
       }
+      const from = p.isPlayer && !m.ring ? castOrigin(p, ang) : null; // the wand's tip, the gun's muzzle, the blade (gfx/heldart.js)
+      if (from && !opts.echo && !m.lob) castFlare(from[0], from[1], from[2], E.glow, 0.8 + 0.1 * Math.min(4, n));
       for (let i = 0; i < n; i++) {
         const a = m.ring ? ang + (i / n) * TAU : m.rand ? ang + rand(-spread / 2 - 0.1, spread / 2 + 0.1) : ang + (n > 1 ? (i / (n - 1) - 0.5) * spread : 0);
         const delay = m.rand ? i * 0.035 : 0;
         later(w, delay, () => {
           if (p.dead) return;
+          const o0 = from && !p.moving ? from : p.isPlayer && !m.ring ? castOrigin(p, ang) : null;
           w.addHazard(new Projectile({
-            world: w, src: p, x: p.x + Math.cos(a) * 0.3, y: p.y + Math.sin(a) * 0.3, ang: a, speed, range, fx, el, dmg, o,
+            world: w, src: p, x: (o0 ? o0[0] : p.x) + Math.cos(a) * (o0 ? 0.12 : 0.3), y: (o0 ? o0[1] : p.y) + Math.sin(a) * (o0 ? 0.12 : 0.3), ang: a, speed, range, fx, el, dmg, o,
+            ...(o0 && !m.lob ? { z: o0[2], zTo: 26 } : null),
             pierce: (m.pierce ? 99 : 0) + Math.floor(st.pierce || 0), bounce: (m.bounce || 0) + (m.ret || m.ricochet ? 0 : Math.floor(st.chainPlus || 0)), wander: m.wander === true ? 1 : m.wander || 0,
             home: m.home || st.homing ? 1 : 0, split: m.split || chance((st.splitChance || 0) / 100), ret: m.ret, lob: m.lob,
             tx: tx + (m.lob && n > 1 ? rand(-1, 1) : 0), ty: ty + (m.lob && n > 1 ? rand(-1, 1) : 0),
@@ -242,14 +251,17 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
     }
     case 'chain': {
       const first = w.nearestHostile(p.team, tx, ty, 3, false) || w.nearestHostile(p.team, p.x, p.y, 7, true);
-      if (first) chainHit(w, p, p.x, p.y, first, (m.n || 4) + Math.floor(st.chainPlus || 0), roll(dmg), el, E.glow, { ...o, leech: m.leech });
-      else addEffect(new Bolt(p.x, p.y, 28, tx, ty, 10, E.glow, 0.25, 2.5));
+      const [ox, oy, oz] = castOrigin(p, ang); // the chain leaves the weapon (gfx/heldart.js)
+      castFlare(ox, oy, oz, E.glow, 1);
+      if (first) chainHit(w, p, ox, oy, first, (m.n || 4) + Math.floor(st.chainPlus || 0), roll(dmg), el, E.glow, { ...o, leech: m.leech, z0: oz });
+      else addEffect(new Bolt(ox, oy, oz, tx, ty, 10, E.glow, 0.25, 2.5));
       sfx(el === 'light' ? 'light' : E.sfx);
       break;
     }
     case 'wall': {
       const [x, y] = m.ring ? [p.x, p.y] : clampTarget(w, p, tx, ty, 7);
-      makeWall(w, p, x, y, ang, 4.5 * (m.len ?? 1) * area, { dur: m.dur || 5, dmg: dmg, el, fx, block: m.block, slow: m.slow, ring: m.ring ? 2.6 * area : 0, o });
+      const segs = makeWall(w, p, x, y, ang, 4.5 * (m.len ?? 1) * area, { dur: m.dur || 5, dmg: dmg, el, fx, block: m.block, slow: m.slow, ring: m.ring ? 2.6 * area : 0, o });
+      if (H && H.wall) H.wall(p, segs, { x, y, ang, len: 4.5 * (m.len ?? 1) * area, dur: m.dur || 5, ring: m.ring ? 2.6 * area : 0, el, E });
       sfx(el === 'fire' ? 'fire' : E.sfx);
       break;
     }
@@ -312,12 +324,14 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       break;
     case 'blink': {
       const [x, y] = clampTarget(w, p, tx, ty, 6.5 * (m.range ?? 1));
-      smoke(p.x, p.y, 10, fx === 'smoke' || fx === 'shadow' ? '#201820' : E.dark, 6, 8);
-      sparkle(p.x, p.y, 20, E.glow, 10, 0.4);
-      if (fx === 'lightning') addEffect(new Bolt(p.x, p.y, 20, x, y, 20, E.glow, 0.25, 3));
+      if (!(H && H.blink && H.blink(p, p.x, p.y, x, y))) {
+        smoke(p.x, p.y, 10, fx === 'smoke' || fx === 'shadow' ? '#201820' : E.dark, 6, 8);
+        sparkle(p.x, p.y, 20, E.glow, 10, 0.4);
+        if (fx === 'lightning') addEffect(new Bolt(p.x, p.y, 20, x, y, 20, E.glow, 0.25, 3));
+        sparkle(x, y, 20, E.glow, 14, 0.5);
+        addEffect(new Ring(x, y, 0.1, 1.2, 0.3, E.glow, 3));
+      }
       p.x = x; p.y = y; p.path = null; p.moveTarget = null;
-      sparkle(x, y, 20, E.glow, 14, 0.5);
-      addEffect(new Ring(x, y, 0.1, 1.2, 0.3, E.glow, 3));
       if (m.nova) w.addHazard(new NovaWave({ world: w, src: p, x, y, r: 2.2 * area, dmg, el, fx: fx === 'feather' ? 'crow' : fx, o }));
       sfx('portal', 0.5);
       break;
@@ -346,8 +360,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       const amt = curseAmount(sk, L), dur = skillDuration(sk, L) * (1 + (morph ? morph.durPct : 0) / 100);
       const targets = w.hostiles(p.team, x, y, r);
       for (const t of targets) for (const c of m.curse || ['amp']) applyCurse(p, t, c, amt, m.dur && ['stun', 'freeze'].includes(c) ? m.dur : dur, dmg, area);
-      addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true }));
-      sigil(x, y, r, E);
+      if (!(H && H.curse && H.curse(x, y, r, E, p))) { addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true })); sigil(x, y, r, E); }
       if (fx === 'shout') { addEffect(new Ring(x, y, 0.1, r * 1.2, 0.4, '#ffffff', 3)); sfx('roar'); }
       else if (fx === 'flash') { G.flash = G.settings?.reduceFlashing ? 0 : 0.15; sfx('explode', 0.5); }
       else if (fx === 'smoke') smoke(x, y, 6, '#3a3640', 14, 16);
@@ -392,7 +405,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
           const t = pool.length ? pool[i % pool.length] : null;
           if (t && !t.dead) { x = t.x; y = t.y; } else { const a = rand(TAU), d = rand(0, 3); x = cx + Math.cos(a) * d; y = cy + Math.sin(a) * d; }
           if (!w.map.isFloor(x, y)) return;
-          strikeFx(x, y, fx, E);
+          if (!(H && H.strike && H.strike(x, y, E, p, i))) strikeFx(x, y, fx, E);
           aoe(w, p, x, y, 0.95 * area, roll(dmg), el, o);
         });
       }

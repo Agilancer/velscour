@@ -4,6 +4,7 @@ import { G } from '../state.js';
 import { isoX, isoY, screenDirToTile } from '../core/view.js';
 import { TAU, rand, chance, clamp, makeCanvas, drawFiltered, spriteCanvas, frozen } from '../core/util.js';
 import { spawn, glowSprite, ELEM } from '../gfx/vfx.js';
+import { fxStatus } from '../gfx/spellfx.js';
 import { pixelSprite } from '../gfx/pixelart.js';
 import { classSprite } from '../core/assets.js';
 import { enemyImage } from '../core/enemyart.js';
@@ -276,6 +277,7 @@ export class Creature {
       }
       if ((k === 'bomb' || k === 'doom') && c.t <= 0 && c.onExpire) c.onExpire(this);
     }
+    fxStatus(this, dt); // burning, shocked, frozen, bleeding bodies (gfx/spellfx.js)
     if (this.buffs && this.buffs.length && !this.isPlayer) {
       for (let i = this.buffs.length - 1; i >= 0; i--) {
         const b = this.buffs[i];

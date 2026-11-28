@@ -21,6 +21,7 @@ import { riftKill } from './rifts.js';
 import { SKILLS } from '../data/skills.js';
 import { skillMorphFor } from '../data/talents.js';
 import { kitTaken, kitHit } from './castlekin.js';
+import { fxChain, fxDeath, fxHit } from '../gfx/spellfx.js';
 
 const PLAYER_RES = { fire: 'fire', cold: 'cold', light: 'light', poison: 'poison', acid: 'poison' };
 const LEECH_K = 2; // life/mana leech: a whole monster's life taken returns LEECH_K x leech% of the hero's own
@@ -163,6 +164,7 @@ export function hit(src, tgt, amount, el = 'phys', o = {}) {
     const force = clamp(dmg / tgt.maxHp, 0.05, 1);
     if (!(tgt.goreType === 'spark' || tgt.goreType === 'ecto') || chance(0.5)) bloodSpray(tgt.x, tgt.y, 28, ang, Math.round(4 + force * 18), bloodOf(tgt), 0.7 + force);
     if (!o.dot) hitSpark(tgt.x, tgt.y, 28, el);
+    if (!o.dot) fxHit(src, tgt, dmg, el, o); // the spell effects' own hit looks (gfx/spellfx.js)
     if (!o.dot && !o.silent) sfx(crit ? 'crit' : 'hit', 0.5);
     if (crit && dmg > tgt.maxHp * 0.3) G.hitStop = Math.max(G.hitStop, 0.035);
   }
@@ -266,6 +268,7 @@ export function kill(tgt, src, info = {}) {
     return;
   }
   if (tgt.onDeath) tgt.onDeath(src);
+  const spelled = !tgt.summon && !info.fell && fxDeath(tgt, src, info); // dissolved, shattered (gfx/spellfx.js): no gore, no corpse
   if (tgt.summon) {
     burst(tgt.x, tgt.y, 20, tgt.el || 'arcane', 10, 2);
     const fell = world && petCorpse(tgt); // its dead pose stays down a moment
@@ -279,7 +282,7 @@ export function kill(tgt, src, info = {}) {
   const big = tgt.r > 0.45 || tgt.rank === 'boss';
   const overkill = info.overkill > 0.5 || info.aoe && info.overkill > 0.25 || (info.crit && info.overkill > 0.3);
   const goreMul = G.settings.gore === 2 ? 1.4 : 1;
-  if (G.settings.gore > 0 && !info.fell) { // (a fall into a Sheer Drop leaves nothing on the brink: game/sheer.js)
+  if (G.settings.gore > 0 && !info.fell && !spelled) { // (a fall into a Sheer Drop leaves nothing on the brink: game/sheer.js)
     bloodSpray(tgt.x, tgt.y, 26, src ? angleTo(src.x, src.y, tgt.x, tgt.y) : rand(TAU), Math.round((big ? 40 : 22) * goreMul), blood, big ? 1.6 : 1.2);
     if (overkill || big || chance(0.35)) {
       gibs(tgt.x, tgt.y, 16, Math.round((overkill ? 14 : 6) * (big ? 1.8 : 1)), gore.gib || shade3(blood), gore.bones ? '#e8dcc0' : '#d8ccb0', overkill ? 1.4 : 1, gibSets(tgt),
@@ -287,8 +290,8 @@ export function kill(tgt, src, info = {}) {
     }
     if (gore.blood !== '#ffcc40') addDecal(tgt.x, tgt.y, blood, (big ? 1.1 : 0.7) * rand(0.8, 1.2), 'pool', 0.92);
   }
-  if (!info.fell) sfx(gore.bones ? 'bones' : overkill ? 'gore' : 'squish', 0.8);
-  if (!overkill && !info.fell && tgt.sprite && world && world.corpses) world.corpses.push({ x: tgt.x, y: tgt.y, sprite: tgt.sprite, pal: tgt.pal, art: tgt.art, swap: tgt.swap, artH: tgt.artH, px: tgt.px, scale: tgt.scale, flip: tgt.flip, t: 0, maxHp: tgt.maxHp, arch: tgt.arch, level: tgt.level, fly: tgt.fly });
+  if (!info.fell && !spelled) sfx(gore.bones ? 'bones' : overkill ? 'gore' : 'squish', 0.8);
+  if (!overkill && !info.fell && !spelled && tgt.sprite && world && world.corpses) world.corpses.push({ x: tgt.x, y: tgt.y, sprite: tgt.sprite, pal: tgt.pal, art: tgt.art, swap: tgt.swap, artH: tgt.artH, px: tgt.px, scale: tgt.scale, flip: tgt.flip, t: 0, maxHp: tgt.maxHp, arch: tgt.arch, level: tgt.level, fly: tgt.fly });
   // elite death affix
   if (tgt.affixes && tgt.affixes.includes('fiery')) {
     explosionFx(tgt.x, tgt.y, 1.6, 'fire', 'explosion');
@@ -360,10 +363,10 @@ function shade3(c) { return mixHex(c, '#5a1410', 0.55); }
 /** Lightning/spirit chain from a source point through up to n targets. */
 export function chainHit(world, src, x0, y0, first, n, dmg, el, color, o = {}) {
   const hitSet = new Set();
-  let cur = first, px = x0, py = y0, pz = 30;
+  let cur = first, px = x0, py = y0, pz = o.z0 ?? 30;
   for (let i = 0; i <= n && cur; i++) {
     hitSet.add(cur.id);
-    addEffect(new Bolt(px, py, pz, cur.x, cur.y, 28, color, 0.22, 2.5));
+    if (!fxChain(px, py, pz, cur.x, cur.y, 28, color, i, el, o)) addEffect(new Bolt(px, py, pz, cur.x, cur.y, 28, color, 0.22, 2.5));
     hit(src, cur, dmg, el, { ...o, noArc: true });
     px = cur.x; py = cur.y; pz = 28;
     const team = src ? src.team : 'player';

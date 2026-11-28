@@ -3,7 +3,7 @@ import { flushBeasts } from '../gfx/beasts3d.js';
 import { G } from '../state.js';
 import { camera, isoX, isoY, HW, HH, TW, TH, elevationAt } from '../core/view.js';
 import { makeCanvas, TAU, clamp, rgba, shade, hexToRgb, measureCtx, rasterSprites } from '../core/util.js';
-import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals } from '../gfx/vfx.js';
+import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals, hasLayer } from '../gfx/vfx.js';
 import { orbitShieldDepth } from '../gfx/lancershields.js';
 import { drawWallTorch, wallTorchRect } from '../gfx/walltorches.js';
 import { drawWallHanging, wallHangingRect } from '../gfx/wallhangings.js';
@@ -1108,6 +1108,8 @@ export function renderWorld(ctx, world) {
   // ---------------------------------------------------------- screen space
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawLighting(ctx, world);
+  // the spells' white-hot cores glow through the dark (gfx/spellfx_*.js 'emissive' layer, after the lighting)
+  if (hasLayer('emissive')) { ctx.setTransform(camT); drawEffects(ctx, 'emissive'); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setTransform(1, 0, 0, 1, 0, 0); }
   if (world.sky) skyFront(ctx, W, H, world, Math.min(0.05, G.dt || 0.016)); // rain, snow, ash, wind, fog, lightning
   drawSeeThrough(ctx, world, camT, hq, tx0, ty0, tx1, ty1);
   if (G.hurtFlash > 0) {
@@ -1244,6 +1246,7 @@ export function renderFirstPerson(ctx, world) {
   drawParticles(ctx, vr);
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
+  drawEffects(ctx, 'emissive'); // (no lighting pass to rise above in first person)
   ctx.globalCompositeOperation = 'source-over';
   for (const it of list) it.o = null;
 
