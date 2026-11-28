@@ -85,7 +85,9 @@ rouses them (+20% life, signature magic ready). All six are the same model in an
 
 Every grub knows the model's twelve moves (`GRUB_CLIPS`): idle, slither, slither_fast; bite, slam, whip (close);
 spit, barrage, lob (ranged); pulse, heal, ward (magic); plus hit and death. The Witch's healing from her brood is capped
-at 12% of her life every 6 s. A dead grub writhes and deflates (`Husk`). Test: `node tools/tests/grubs.js`.
+at 12% of her life every 6 s. A dead grub writhes and deflates (`Husk`). The model and hides load when she enters a
+level knowing the skill (her signature's `enter`); until a grub's 3D cell is drawn it shows as a dirt mound, never its
+painted stand-in (a slime), which is kept only for when 3D cannot run at all. Test: `node tools/tests/grubs.js`.
 
 ## Open
 
