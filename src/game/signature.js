@@ -87,10 +87,11 @@ class SigLayer {
     try { this.M[this.fn](ctx, p, p.sig.s, this.t); } finally { ctx.restore(); }
   }
 }
-/** Drawn in the depth-sorted pass just before the hero, so it reads as behind his back (wings, spears, banners). */
+/** Drawn just before the hero in his own slot of the depth-sorted pass (render.js `behind`), so it reads as behind his back (wings, spears, banners). */
 class SigBack {
   constructor(p, M) { Object.assign(this, { p, M, t: 0 }); }
-  get depth() { return this.p.x + this.p.y + (this.p.fly ? 0.2 : 0) - 0.01; }
+  get behind() { return this.p; }
+  get depth() { return this.p.x + this.p.y + (this.p.fly ? 0.2 : 0) - 0.01; } // (the first-person view and anything else sorting by depth)
   update(dt) { this.t += dt; return G.player === this.p && this.p.world === this.world && this.p.sig && this.p.sig.cls === this.M.id; }
   draw(ctx) {
     const p = this.p;
