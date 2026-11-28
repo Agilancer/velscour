@@ -14,6 +14,17 @@ Contents
 
 ---
 
+## November 28, 2026: smaller Carrion Witch brood and doll (branch `claude/keen-goodall-o4pwyt`)
+
+- The user asked for the grubs at about half size, at most 7, and a much smaller voodoo doll. Grubs: `grubK` 52/43 -> 26/21.5
+  (`src/gfx/grubs3d.js`), radius 0.5 -> 0.32, `GRUB_MAX` 7 (and `max=7` in `skilltrees4.js`): three casts bring one of
+  each colour and a second white. Spit, lobs, callouts and the mouth were lowered to the smaller body; the kind rings are
+  wider (k*0.8) so they show past it. Doll (`src/game/sigs/witch.js`): `dollK` 44/38 -> 28/24, hung clear of her
+  shoulder (x+22, y-46); the Voodoo Doll curse's effigy 104 -> 60 px.
+- Two critics (3D veteran, young designer): round 1 the veteran rejected (spawn heights left at the old size, doll too
+  small at 24, rings hidden), the designer approved with nits; both approved round 2. Tests: `grubs.js`,
+  `voodoodoll.js game`, `skills.js carrion_witch`, `pets.js` pass; `flow.js` only its known failure.
+
 ## November 28, 2026: live 3D beasts built in Blender (branch `claude/compassionate-cori-w868v4`)
 
 The user asked for Blender-built 3D models to replace characters that "look bad": the Dragon Knight's wings, dragon and
