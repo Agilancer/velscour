@@ -13,7 +13,7 @@ const BASE = new URL('../../assets/models/beasts/', import.meta.url).href;
 const ATLAS = 2048, MAXCELL = 640, PAD = 2, HALF_RATE = 6;
 /** World px along a tile edge on the ground (the 2:1 iso camera). */
 export const BEAST_TILE = HW * Math.SQRT2;
-let T = null, GL = null, boot = null, dead = false, frame = 0;
+let T = null, GL = null, boot = null, dead = false, frame = 0, gen = 0; // gen: which flush made the image the cells are in
 const models = new Map(), cells = new Map(), skins = new Map();
 
 /** True when WebGL is drawn on the CPU (SwiftShader, llvmpipe: headless tests, a blocked GPU): multisampling there costs most of a frame. */
@@ -120,7 +120,7 @@ export function drawBeast(ctx, id, x, y, o = {}) {
   if (!c) cells.set(key, (c = { drawn: false, pts: {} }));
   c.m = m; c.o = o; c.R = R; c.res = res; c.asked = frame;
   if (!c.queued) { c.queued = true; want.push(c); }
-  if (!c.drawn || c.id !== id || !GL.img) return false;
+  if (!c.drawn || c.gen !== gen || c.id !== id || !GL.img) return false; // (a cell skipped by the last flush: its place now holds another)
   const a = o.alpha ?? 1;
   if (a <= 0) return true;
   const ga = ctx.globalAlpha, gc = ctx.globalCompositeOperation;
@@ -187,7 +187,7 @@ export function flushBeasts() {
   frame++;
   if (!GL || !want.length) { sweep(); return; }
   // a crowd is re-posed every other frame (their places on screen still follow every frame)
-  if (GL.img && want.length >= HALF_RATE && (frame & 1) && want.every((c) => c.drawn)) { for (const c of want) c.queued = false; want.length = 0; return; }
+  if (GL.img && want.length >= HALF_RATE && (frame & 1) && want.every((c) => c.drawn && c.gen === gen)) { for (const c of want) c.queued = false; want.length = 0; return; }
   if (!tmp.v) { tmp.v = new T.Vector3(); tmp.q = new T.Quaternion(); tmp.e = new T.Euler(0, 0, 0, 'YXZ'); tmp.c = new T.Color(); }
   const { gl, scene, cam, canvas } = GL;
   // shelf-pack the cells, biggest first
@@ -200,7 +200,7 @@ export function flushBeasts() {
   if (side !== GL.side) { GL.side = side; gl.setSize(side, side, false); for (const c of cells.values()) c.drawn = false; }
   const A = side;
   if (area > A * A * 0.8) shrink = Math.sqrt(A * A * 0.8 / area);
-  gl.setScissor(0, 0, A, A); gl.clear(true, true, false);
+  gl.setScissor(0, 0, A, A); gl.clear(true, true, false); gen++;
   for (const c of want) {
     c.queued = false;
     const s = Math.max(8, Math.floor(c.s * shrink));
@@ -222,7 +222,7 @@ export function flushBeasts() {
       for (const n of o.points) { const b = m.nodes[n]; if (b) { tmp.v.setFromMatrixPosition(b.matrixWorld); (c.p3 ||= {})[n] = [tmp.v.x, tmp.v.y, tmp.v.z]; tmp.v.project(cam); c.pts[n] = [tmp.v.x * R, -tmp.v.y * R]; } }
     }
     scene.remove(root);
-    c.x = px; c.y = py; c.s = s; c.dR = R; c.drawn = true; c.id = m.id;
+    c.x = px; c.y = py; c.s = s; c.dR = R; c.drawn = true; c.id = m.id; c.gen = gen;
     px += s + PAD; row = Math.max(row, s);
   }
   want.length = 0;
