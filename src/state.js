@@ -26,6 +26,8 @@ export const G = {
     ticker: true, // messages, quests and WARNINGs crawl along a bar at the top (src/ui/ticker.js); off: centre messages + log
     tickerSize: 1,
     reduceFlashing: false, // reduce full-screen flashes, flashbangs, and rapid hit strobing
+    spellFx: true, // the spell effects pass (gfx/spellfx.js, docs/SPELL_FX.md); off: the plain looks
+    distort: true, // screen-space distortion: shockwave refraction, lensing, heat shimmer (gfx/fxkit.js)
     flashWarning: true, // the photosensitivity warning after "Click to awaken" (its "Don't show this window again" box turns it off)
     zoom: 1,
     mobileSkillBar: false, // landscape phones: full 15-slot bar art (off: orbs + potions only, the touch buttons hold the skills)

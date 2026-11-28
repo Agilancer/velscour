@@ -116,6 +116,9 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
         return { ok, kind: sk.kind, fx: sk.fx, el: sk.el, id: sk.id };
       }, name);
       if (info.err) { fail(info.err); continue; }
+      // channels and whirls follow the mouse: park it on the target
+      const tp = await page.evaluate(async () => { const { camera } = await import('/src/core/view.js'); return camera.tileToScreen(window.__aim[0], window.__aim[1], 20); });
+      await page.mouse.move(tp[0], tp[1]);
       const id = 'skill_' + cls + '_' + name.replace(/\W+/g, '_');
       const files = [];
       let at = 0;
@@ -127,7 +130,7 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
       console.log(`${id}: ${JSON.stringify(info)}`);
     }
   } else if (MODE === 'fx' || MODE === 'soak') {
-    const reg = await page.evaluate(async () => { const { FX } = await import('/src/gfx/spellfx.js'); return Object.entries(FX).map(([id, f]) => ({ id, name: f.name, cat: f.cat, cls: f.cls || 'wizard', biome: f.biome || 'catacombs', at: f.at || [8, 22, 44], desc: f.desc || '', focus: f.focus || null })); });
+    const reg = await page.evaluate(async () => { const { FX } = await import('/src/gfx/spellfx.js'); return Object.entries(FX).map(([id, f]) => ({ id, name: f.name, cat: f.cat, cls: f.cls || 'wizard', biome: f.biome || 'catacombs', at: f.at || [8, 22, 44], desc: f.desc || '', uses: f.uses || '', focus: f.focus || null })); });
     const want = ARG === 'all' || MODE === 'soak' ? reg : reg.filter((r) => ARG.split(',').includes(r.id));
     if (MODE === 'soak') {
       const e = await setup('wizard', 'catacombs'); if (e) fail(e);
@@ -167,6 +170,8 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
           return null;
         }, f.id);
         if (err) { fail(`${f.id}: ${err}`); continue; }
+        const fp = await page.evaluate(async () => { const { G } = window.VELSCOUR; const { camera } = await import('/src/core/view.js'); const f = G.world.creatures.find((c) => c.team === 'enemy' && !c.dead) || G.player; return camera.tileToScreen(f.x, f.y, 20); });
+        await page.mouse.move(fp[0], fp[1]);
         const files = [];
         let at = 0;
         for (const s of f.at) {
