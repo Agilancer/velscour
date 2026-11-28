@@ -12,7 +12,9 @@ import { isoX, isoY, camera } from '../../core/view.js';
 import { sfx } from '../../core/audio.js';
 import { addEffect, Ring, floatText, spawn, burst } from '../../gfx/vfx.js';
 import { hit } from '../combat.js';
-import { drawDoll, dollPin, JAB, JAB_HIT } from '../../gfx/voodoodoll3d.js';
+import { drawDoll, dollPin, preloadDoll, JAB, JAB_HIT } from '../../gfx/voodoodoll3d.js';
+import { preloadBeasts } from '../../gfx/beasts3d.js';
+import { SKILLS } from '../../data/skills.js';
 
 const PINS = 6, HEX = '#b070ff', ROT = '#9ac84a';
 const BEADS = ['#ff4040', '#ffd040', '#9ac84a', '#60c0ff', '#ff70d0', '#ffffff', '#ff9030'];
@@ -105,7 +107,11 @@ export default {
   id: 'carrion_witch', name: 'Hex Poppet', color: HEX,
   desc: 'Every foe she strikes gets a pin in her voodoo doll and a hex-thread to its head: a puppet on her string; the pins of the dead stay, black with rot. Six pins and she SQUEEZES: every living puppet is wrenched, stunned and rotted from inside.',
   init: () => ({ pins: [], wob: 0, rot: 0, squeeze: 0, busy: 0, jab: null, sqT: -1 }),
-  enter(p, s) { s.pins.length = 0; },
+  enter(p, s) { // the doll and, once she knows Carrion Grubs, her brood's model load ahead of the first cast
+    s.pins.length = 0; preloadDoll();
+    const sk = p.char && p.char.skills;
+    if (sk && Object.keys(sk).some((id) => sk[id] > 0 && SKILLS[id] && SKILLS[id].m && SKILLS[id].m.sum === 'grub')) preloadBeasts('grub', ...['yellow', 'green', 'orange', 'brown', 'pink'].flatMap((k) => ['grub:' + k, 'grub:' + k + '_glow']));
+  },
   hit(p, s, tgt) {
     if (s.busy > 0 || s.pins.length >= PINS || s.pins.includes(tgt) || tgt.team !== 'enemy') return;
     s.pins.push(tgt); s.wob = 1; s.jab = { slot: s.pins.length - 1, t: 0 };

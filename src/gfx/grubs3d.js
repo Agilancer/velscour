@@ -4,7 +4,7 @@
 // of the ground when summoned, its flank sacs light up when it works magic, and a dead grub writhes and deflates.
 import { G } from '../state.js';
 import { isoX, isoY } from '../core/view.js';
-import { drawBeast, preloadBeasts } from './beasts3d.js';
+import { drawBeast, preloadBeasts, beast } from './beasts3d.js';
 import { registerBeastLook } from './beastlooks.js';
 import { GRUB_CLIPS, GRUBS } from '../game/carriongrubs.js'; // (a cycle: used only inside the draw functions)
 import { glowSprite } from './vfx.js';
@@ -63,7 +63,15 @@ function drawGrub(ctx, m) {
     tint: S.wardT > 0 ? [0.82, 0.86, 0.8] : undefined,
   });
   m.screenTop = py - k * (clip === 'pulse' || clip === 'ward' || clip === 'slam' ? 2.0 : 1.05);
-  return ok;
+  if (ok || beast('grub').failed) return ok; // no 3D at all: the painted stand-in
+  mound(ctx, px, py, k, born); return true; // its first frame, or the model still loading: a grub still under the earth, never a slime
+}
+function mound(ctx, px, py, k, born) {
+  const h = k * (0.16 + 0.05 * Math.sin((G.time || 0) * 5)) * (0.5 + 0.5 * born);
+  ctx.save(); ctx.fillStyle = '#4a3a2a'; ctx.strokeStyle = '#211910'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(px, py, k * 0.42, k * 0.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#6a5640'; ctx.beginPath(); ctx.ellipse(px, py - h * 0.5, k * 0.3, h, 0, Math.PI, 0); ctx.fill();
+  ctx.restore();
 }
 registerBeastLook(['white', 'yellow', 'green', 'orange', 'brown', 'pink'].map((k) => 'grub_' + k), drawGrub);
 
