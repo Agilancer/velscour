@@ -132,7 +132,7 @@ export function classCastFx(p, sk, L, tx, ty) {
   // buffs, heals, summons and curses have their own cast moment (gfx/spellfx_aura.js): the flourish only whispers under it
   // (and a melee swing's smear is the brightest thing in it: no floor rings or columns under every blow)
   const on = spellOn(), own = on && (sk.kind === 'buff' || sk.kind === 'heal' || sk.kind === 'summon' || sk.kind === 'curse' || sk.kind === 'melee');
-  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? (sk.kind === 'melee' ? 0.3 : 0.2) : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
+  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? 0.2 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
   const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
   lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
   const g = p._classGlow;
@@ -155,7 +155,7 @@ export function classHitFx(p, tgt, skId, el) {
   const T = THEMES[p.classId] || DEF, L = (p.char && p.char.skills[skId]) || 1, tier = tierOf(L), k = 0.8 + tier * 0.15;
   const E = T.el ? elem(el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const melee = spellOn() && SKILLS[skId]?.kind === 'melee'; // (the melee family draws each contact: a few motes only)
-  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1) * (melee ? 0.4 : 1)), k, 'hit', E);
+  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1) * (melee ? 0.25 : 1)), k, 'hit', E);
 }
 
 // ===================================================================== the Lancer's energy lance
