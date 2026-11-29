@@ -801,10 +801,11 @@ class Burst { // a ground eruption in a material: liquid fountains with a splash
 // the top, then slumps into its foot as the head bursts into drops. Translucent: a dark body, a bright core lit from
 // within, a specular streak; foam churning at its foot, steam curling off, drops arcing down into a spreading puddle.
 const GOO = {
-  acid: { ink: '#020c16', deep: '#072a4a', body: '#0e5486', core: '#46d4ff', lit: '#9ceeff', spec: '#d8ff6a', steam: ['#a8d4dc', '#6a98a8', '#3a5a6a'] },
+  acid: { murky: true, ink: '#02080e', deep: '#0a2238', body: '#183f62', core: '#2c6482', lit: '#7fe0a0', spec: '#9ad8a8', hot: '#c8f0c0', steam: ['#9ab4a4', '#62807a', '#36504e'] },
   blood: { ink: '#1a0004', deep: '#4a000c', body: '#940c1e', core: '#ff3848', lit: '#ff8a92', spec: '#ffe0e4', steam: ['#c8a0a0', '#8a6060', '#4a3030'] },
   poison: { ink: '#060e02', deep: '#163a0a', body: '#3a8414', core: '#98ff40', lit: '#ccff88', spec: '#f6ffc8', steam: ['#c0d8a0', '#80a060', '#40582c'] },
 };
+const ph0 = (b, j) => { const ph = b.phase(j); return ph ? ph[3] : 1; }; // how far a jet has slumped
 class GooBurst {
   constructor(x, y, r, el) {
     const M = GOO[el] || GOO.acid;
@@ -815,7 +816,7 @@ class GooBurst {
       const q = a0 + (i / n) * TAU + rand(-0.4, 0.4), d = Math.min(r * rand(0.28, 0.45), reachAt(this.rc, q) - 0.2);
       if (d > 0.1) jets.push({ q, d, H: (15 + 6 * k) * rand(0.75, 1.1), W: (4 + 1.3 * k) * rand(0.85, 1.1), t0: rand(0.04, 0.12), lean: Math.cos(q) * rand(4, 8) });
     }
-    for (const j of jets) { [j.x, j.y] = at(x, y, j.q, j.d); j.rise = 0.11; j.hold = rand(0.14, 0.2); j.fall = 0.34; j.broke = false; j.ph = rand(TAU); }
+    for (const j of jets) { if (M.murky) { j.W *= 0.68; j.H *= 1.25; } [j.x, j.y] = at(x, y, j.q, j.d); j.rise = 0.11; j.hold = rand(0.14, 0.2); j.fall = 0.34; j.broke = false; j.ph = rand(TAU); }
     this.jets = jets;
     for (let i = 0; i < fxN(Math.min(20, 8 + r * 5)); i++) { const q = rand(TAU), s = rand(0.6, 2) * Math.min(1.5, r * 0.6); bit({ kind: 'drop', x, y, z: 3, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(150, 250), g: 420, r: rand(1, 1.6), col: i % 3 ? M.body : M.core, hi: M.spec }); } // the spray as it bursts
   }
@@ -837,11 +838,12 @@ class GooBurst {
       if (!j.broke && a >= j.rise + j.hold) { // the head bursts into drops that arc back down
         j.broke = true;
         for (let i = 0, n = fxN(j.d ? 4 : 7); i < n; i++) { const q = (i / n) * TAU + rand(-0.3, 0.3), s = rand(0.7, 1.5); bit({ kind: 'drop', x: j.x, y: j.y, z: j.H, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(30, 90), g: 520, r: rand(1.1, 1.8), col: i % 2 ? M.body : M.core, hi: M.spec }); }
+        if (M.murky) for (let i = 0, n = fxN(j.d ? 4 : 6); i < n; i++) { const q = (i / n) * TAU + rand(-0.3, 0.3), s = rand(1.4, 2.2); bit({ kind: 'drop', x: j.x, y: j.y, z: 6, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(50, 90), g: 480, r: rand(1, 1.5), col: M.body, hi: M.lit }); } // the splash crown thrown outward as it falls
       }
       if (ph && ph[3] > 0 && Math.random() < dt * 14) bit({ kind: 'drop', x: j.x + rand(-0.05, 0.05), y: j.y + rand(-0.05, 0.05), z: ph[0] * rand(0.4, 0.9), vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5), vz: rand(-20, 30), g: 480, r: rand(1, 1.4), col: M.body, hi: M.spec }); // shed as it slumps
-      if (ph && Math.random() < dt * (j.d ? 3 : 6)) spawn({ type: 'puff', x: j.x + rand(-0.1, 0.1), y: j.y + rand(-0.1, 0.1), z: rand(2, ph[0] * 0.8), vx: rand(-0.2, 0.2), vy: rand(-0.2, 0.2), vz: rand(16, 30), drag: 1, life: rand(0.8, 1.2), size: 3, size1: 11, ramp: M.steam, alpha: 0.2, v: randi(0, 3), rot: rand(TAU), vr: rand(-1.5, 1.5), sq: 0.8 }); // steam curling off it
+      if (ph && Math.random() < dt * (j.d ? 3 : 6)) spawn({ type: 'puff', x: j.x + rand(-0.1, 0.1), y: j.y + rand(-0.1, 0.1), z: rand(2, ph[0] * 0.8), vx: rand(-0.2, 0.2), vy: rand(-0.2, 0.2), vz: rand(16, 30), drag: 1, life: rand(0.8, 1.2), size: 3, size1: 11, ramp: M.steam, alpha: M.murky ? 0.3 : 0.2, v: randi(0, 3), rot: rand(TAU), vr: rand(-1.5, 1.5), sq: 0.8 }); // steam curling off it
     }
-    if (this.t > 0.2 && this.t < this.dur - 0.3 && this.bub.length < 4 && Math.random() < dt * 5) { const q = rand(TAU), [bx, by] = at(this.x, this.y, q, Math.max(0, Math.min(this.r * 0.45, reachAt(this.rc, q) - 0.25)) * Math.sqrt(Math.random())); this.bub.push({ x: bx, y: by, t: 0, life: rand(0.3, 0.55), s: rand(2, 3.4) }); }
+    if (this.t > 0.2 && this.t < this.dur - 0.3 && this.bub.length < (M.murky ? 6 : 4) && Math.random() < dt * (M.murky ? 10 : 5)) { const q = rand(TAU), [bx, by] = at(this.x, this.y, q, Math.max(0, Math.min(this.r * 0.45, reachAt(this.rc, q) - 0.25)) * Math.sqrt(Math.random())); this.bub.push({ x: bx, y: by, t: 0, life: rand(0.3, 0.55), s: rand(2, 3.4) }); }
     for (let i = this.bub.length - 1; i >= 0; i--) { const b = this.bub[i]; if ((b.t += dt) >= b.life) { this.bub.splice(i, 1); pop(b.x, b.y, b.s * 0.6, [M.lit, M.core], 1); } }
     light(this.x, this.y, 2 + this.r * 1.3, Math.max(0, 1 - this.t / 0.6), 20, M.core);
     return this.t < this.dur;
@@ -852,12 +854,19 @@ class GooBurst {
     const N = 28, pts = arr(N, (i) => { const q = (i / N) * TAU, rr = Math.min(R0, Math.max(0, reachAt(this.rc, q) - 0.15) * R2PX) * (0.86 + 0.1 * noise2(Math.cos(q) * 1.6 + this.sd, Math.sin(q) * 1.6 + t * 0.4)); return [cx + Math.cos(q) * rr, cy + Math.sin(q) * rr * ISO]; });
     onRoom(ctx, this.x, this.y, this.r + 0.3, () => {
       ctx.globalCompositeOperation = 'source-over'; ctx.beginPath(); pts.forEach(([a, b], i) => ctx[i ? 'lineTo' : 'moveTo'](a, b)); ctx.closePath();
-      ctx.globalAlpha = 0.6 * f; ctx.fillStyle = M.deep; ctx.fill();
-      ctx.globalAlpha = 0.4 * f; ctx.fillStyle = M.body; ctx.save(); ctx.translate(cx, cy); ctx.scale(0.72, 0.72); ctx.translate(-cx, -cy); ctx.fill(); ctx.restore();
-      ctx.globalAlpha = 0.6 * f; ctx.strokeStyle = M.lit; ctx.lineWidth = 1; ctx.stroke();
+      if (M.murky) { // murky: a dark rim, an opaque body, a thin chartreuse line just inside the rim
+        ctx.globalAlpha = 0.85 * f; ctx.strokeStyle = M.ink; ctx.lineWidth = 3; ctx.stroke();
+        ctx.globalAlpha = 0.82 * f; ctx.fillStyle = M.deep; ctx.fill();
+        ctx.globalAlpha = 0.55 * f; ctx.fillStyle = M.body; ctx.save(); ctx.translate(cx, cy - 1); ctx.scale(0.7, 0.7); ctx.translate(-cx, -cy); ctx.fill(); ctx.restore();
+        ctx.globalAlpha = 0.4 * f; ctx.strokeStyle = M.lit; ctx.lineWidth = 1; ctx.save(); ctx.translate(cx, cy); ctx.scale(0.9, 0.86); ctx.translate(-cx, -cy); ctx.stroke(); ctx.restore();
+      } else {
+        ctx.globalAlpha = 0.6 * f; ctx.fillStyle = M.deep; ctx.fill();
+        ctx.globalAlpha = 0.4 * f; ctx.fillStyle = M.body; ctx.save(); ctx.translate(cx, cy); ctx.scale(0.72, 0.72); ctx.translate(-cx, -cy); ctx.fill(); ctx.restore();
+        ctx.globalAlpha = 0.6 * f; ctx.strokeStyle = M.lit; ctx.lineWidth = 1; ctx.stroke();
+      }
       ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.spec;
-      for (let i = 0; i < 2; i++) { const q = this.sd + i * 2.4 + t * 0.4, gx = Math.round(cx + Math.cos(q) * R0 * 0.45), gy = Math.round(cy + Math.sin(q) * R0 * 0.45 * ISO); ctx.globalAlpha = 0.6 * f; ctx.fillRect(gx - 1, gy, 3, 1); }
-      for (const b of this.bub) { const e = easeOut(Math.min(1, b.t / b.life)), [bx, by] = P(b.x, b.y), s = b.s * e; if (s < 0.8) continue; ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.75 * f; ctx.fillStyle = M.body; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.4, s, s * 0.75, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = M.lit; ctx.stroke(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.spec; ctx.fillRect(Math.round(bx - s * 0.4), Math.round(by - s * 0.9), 1, 1); }
+      for (let i = 0; i < (M.murky ? 0 : 2); i++) { const q = this.sd + i * 2.4 + t * 0.4, gx = Math.round(cx + Math.cos(q) * R0 * 0.45), gy = Math.round(cy + Math.sin(q) * R0 * 0.45 * ISO); ctx.globalAlpha = 0.6 * f; ctx.fillRect(gx - 1, gy, 3, 1); }
+      for (const b of this.bub) { const e = easeOut(Math.min(1, b.t / b.life)), [bx, by] = P(b.x, b.y), s = b.s * e; if (s < 0.8) continue; ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.75 * f; ctx.fillStyle = M.body; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.4, s, s * 0.75, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = M.murky ? M.ink : M.lit; ctx.stroke(); if (M.murky) { ctx.strokeStyle = M.lit; ctx.globalAlpha = 0.6 * f; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.45, s * 0.7, s * 0.5, 0, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke(); continue; } ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.spec; ctx.fillRect(Math.round(bx - s * 0.4), Math.round(by - s * 0.9), 1, 1); }
     });
     done(ctx);
   }
@@ -873,15 +882,67 @@ class GooBurst {
       if (!back) { ctx.fillStyle = M.spec; ctx.globalAlpha = 0.8; ctx.fillRect(Math.round(x - s * 0.4), Math.round(y - s * 0.6), 1, 1); }
     }
   }
+  crown(ctx, j, bx, by, back, ph) { // murky: as the column falls, a splash crown of goo petals opens outward round its foot
+    if (!ph || ph[3] <= 0) return;
+    const M = this.M, p = ph[3], e = Math.sin(Math.PI * Math.min(1, p * 1.25)), n = j.d ? 6 : 9;
+    if (e <= 0.04) return;
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineJoin = 'round';
+    for (let i = 0; i < n; i++) {
+      const f = (i / n) * TAU + j.ph, sn = Math.sin(f);
+      if ((sn < 0) !== back) continue;
+      const rr = j.W * (1.2 + 1.8 * easeOut(p)), x = bx + Math.cos(f) * rr, y = by + sn * rr * 0.4, hh = (j.d ? 7 : 10) * e * (0.75 + 0.35 * Math.sin(i * 2.7 + j.ph)), lx = Math.cos(f) * hh * 0.7, w = 1.8 * (j.d ? 0.8 : 1);
+      ctx.globalAlpha = back ? 0.75 : 0.95; ctx.fillStyle = back ? M.deep : M.body; ctx.strokeStyle = M.ink; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x + lx * 0.3, y - hh * 0.5, x + lx, y - hh); ctx.quadraticCurveTo(x + lx * 0.3 + w * 0.6, y - hh * 0.4, x + w, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + lx, y - hh, w * 0.75, 0, TAU); ctx.fill(); // a bead at each petal's tip
+      if (!back) { ctx.globalAlpha = 0.7; ctx.fillStyle = M.lit; ctx.fillRect(Math.round(x + lx - 0.5), Math.round(y - hh - 1), 1, 1); }
+    }
+  }
+  murk(ctx, j, C, W, hx, hy, rx, ry, h, top, axis) { // murky goo: opaque, a dull inner glow, bubbles rising through it, a chartreuse rim, a sagging drip
+    const M = this.M, t = this.t, a = t - j.t0;
+    axis(-0.15, W * 0.9, M.core, 0.5); // the murk lit dully from within (no glass), a soft lit band toward the light
+    axis(-0.5, Math.max(1, W * 0.4), mixHex(M.core, M.lit, 0.45), 0.4);
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.45; ctx.fillStyle = M.core; ctx.beginPath(); ctx.ellipse(hx - rx * 0.2, hy - ry * 0.1, rx * 0.6, ry * 0.55, 0, 0, TAU); ctx.fill();
+    for (let i = 0; i < (j.d ? 3 : 5); i++) { // bubbles rising through the body
+      const u = (t * (1.4 + i * 0.13) + i * 0.23 + j.ph) % 1, idx = Math.min(C.length - 1, Math.floor(u * (C.length - 1))), [x, y, hw] = C[idx], bxx = x + Math.sin(i * 2.1 + t * 5) * hw * 0.45, br = 0.8 + (1 - u) * 1.4 * (j.d ? 0.8 : 1);
+      const byy = y - ((u * (C.length - 1)) % 1) * top / (C.length - 1);
+      ctx.globalAlpha = 0.5; ctx.fillStyle = '#5aa4bc'; ctx.beginPath(); ctx.arc(bxx, byy, br, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.7; ctx.fillStyle = M.lit; ctx.fillRect(Math.round(bxx - br * 0.5), Math.round(byy - br * 0.6), 1, 1);
+    }
+    ctx.restore();
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round'; ctx.strokeStyle = M.lit; ctx.globalAlpha = 0.55; ctx.lineWidth = 1; // the rim light: chartreuse down the lit edge
+    ctx.beginPath(); for (let i = 1; i < C.length; i++) { const [x, y, hw] = C[i]; ctx[i > 1 ? 'lineTo' : 'moveTo'](Math.round(x - hw * 0.82) + 0.5, y); } ctx.stroke();
+    ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(hx, hy, rx * 0.85, ry * 0.85, 0, Math.PI * 1.05, Math.PI * 1.5); ctx.stroke();
+    if (a > j.rise * 0.7 && ph0(this, j) < 0.85) { // the fountain's cap: goo spilling over the top and arcing down outside the column
+      const n = j.d ? 5 : 8, Hc = Math.min(h, 30);
+      for (let i = 0; i < n; i++) {
+        const u = ((a - j.rise * 0.7) * 2.4 + i * 0.37) % 1, f = j.ph + i * 2.4, sx = Math.cos(f) * (0.6 + 0.4 * ((i * 0.618) % 1)), x = hx + sx * (rx + W * 1.6 * u), y = hy - ry * 0.6 - 6 * Math.sin(Math.PI * Math.min(1, u * 1.6)) + u * u * Hc * 0.7, r = (1.9 - u * 0.7) * (j.d ? 0.8 : 1);
+        const st = 1.1 + 1.2 * clamp((u - 0.3) / 0.7, 0, 1); // stretched as it falls
+        ctx.globalAlpha = 0.85; ctx.fillStyle = M.ink; ctx.beginPath(); ctx.ellipse(x, y - r * (st - 1) * 0.5 + 0.4, r * 0.9 + 0.5, r * st + 0.5, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = i % 2 ? M.body : M.core; ctx.beginPath(); ctx.ellipse(x, y - r * (st - 1) * 0.5, r * 0.9, r * st, 0, 0, TAU); ctx.fill();
+        if (i % 3 === 0) { ctx.fillStyle = M.lit; ctx.globalAlpha = 0.6; ctx.fillRect(Math.round(x - r * 0.4), Math.round(y - r * 0.7), 1, 1); }
+      }
+    }
+    if (a < j.rise + 0.03) { // shooting up: streaks of spray above the head
+      const u = clamp(a / j.rise, 0, 1);
+      for (let i = 0; i < 3; i++) { const dx = (i - 1) * rx * 0.6, L = (8 + i * 3) * (1 - u * 0.4), y0 = hy - ry - 2 - i * 2; ctx.globalAlpha = 0.6; ctx.strokeStyle = M.ink; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(hx + dx, y0); ctx.lineTo(hx + dx * 1.3, y0 - L); ctx.stroke(); ctx.strokeStyle = i === 1 ? M.lit : M.body; ctx.lineWidth = 1.2; ctx.stroke(); }
+    } else { // a drip sagging off the head's lip, stretching as the head wobbles and slumps
+      const u = clamp((a - j.rise) / (j.hold + j.fall * 0.6), 0, 1), dl = 2 + 7 * easeIn(u) * (j.d ? 0.7 : 1), px = hx + rx * 0.55 * (j.lean >= 0 ? 1 : -1), py = hy + ry * 0.6, br = 1.3 + 0.6 * u;
+      ctx.globalAlpha = 0.95; ctx.fillStyle = M.body; ctx.strokeStyle = M.ink; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px - 1.6, py - 1); ctx.quadraticCurveTo(px - 0.6, py + dl * 0.6, px - br, py + dl); ctx.arc(px, py + dl, br, Math.PI, 0, true); ctx.quadraticCurveTo(px + 0.6, py + dl * 0.6, px + 1.6, py - 1); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = M.lit; ctx.globalAlpha = 0.7; ctx.fillRect(Math.round(px - br * 0.5), Math.round(py + dl - br * 0.4), 1, 1);
+    }
+    ctx.globalCompositeOperation = 'lighter'; glow(ctx, hx, hy + h * 0.3, W * 2 + h * 0.25, deep(M.lit, 0.55), 0.1); // a faint sickly light round it
+  }
   jet(ctx, j) {
     const ph = this.phase(j), [bx, by] = P(j.x, j.y), M = this.M;
     this.foam(ctx, j, bx, by, j.W, true, ph);
-    if (!ph || ph[0] < 2) { this.foam(ctx, j, bx, by, j.W, false, ph); return; }
+    if (M.murky) this.crown(ctx, j, bx, by, true, ph);
+    if (!ph || ph[0] < 2) { this.foam(ctx, j, bx, by, j.W, false, ph); if (M.murky) this.crown(ctx, j, bx, by, false, ph); return; }
     const [h, sx, sy, slump] = ph, W = j.W, t = this.t, lean = j.lean * (h / j.H);
     const hr = Math.max(1.5, W * 0.95 * (1 - 0.5 * slump)), rx = hr * sx, ry = hr * sy, hx = bx + lean, hy = by - h + ry, top = Math.max(1, h - ry), N = 8, C = [];
     for (let i = 0; i <= N; i++) { // the column's profile: a wide flared foot, thinning up its neck, bulges travelling up it
       const u = i / N, cx = bx + lean * u * u + noise2(t * 6 - u * 3, j.ph) * 1.5 * u;
-      let hw = W * (0.6 + 0.95 * Math.exp(-u * 7) + 0.2 * (1 - u)) * (1 + 0.6 * slump * (1 - u)) * (1 + 0.1 * Math.sin(u * 10 - t * 28 + j.ph));
+      let hw = W * (0.6 + (M.murky ? 0.6 : 0.95) * Math.exp(-u * (M.murky ? 5 : 7)) + 0.2 * (1 - u)) * (1 + 0.6 * slump * (1 - u)) * (1 + (M.murky ? 0.2 : 0.1) * Math.sin(u * 10 - t * 28 + j.ph));
       if (i === N) hw = Math.min(hw, rx * 0.8);
       C.push([cx, by - u * top, hw]);
     }
@@ -897,6 +958,7 @@ class GooBurst {
     ctx.save(); ctx.clip(path); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     const axis = (f, w, col, al, op = 'source-over') => { ctx.globalCompositeOperation = op; ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); C.forEach(([x, y, hw], i) => ctx[i ? 'lineTo' : 'moveTo'](x + f * hw, y + (i ? 0 : 3))); ctx.lineTo(hx + f * rx * 0.6, hy); ctx.stroke(); };
     axis(0.85, W * 1.1, M.deep, 0.8); // the shaded right side
+    if (M.murky) { this.murk(ctx, j, C, W, hx, hy, rx, ry, h, top, axis); this.foam(ctx, j, bx, by, j.W, false, ph); this.crown(ctx, j, bx, by, false, ph); done(ctx); return; }
     axis(-0.1, W * 0.9, deep(M.core, 0.35), 0.55 * fxK(), 'lighter'); // the bright core, lit from within
     axis(-0.25, Math.max(1, W * 0.32), M.core, 0.5, 'lighter');
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.55; ctx.fillStyle = M.core; ctx.beginPath(); ctx.ellipse(hx - rx * 0.2, hy - ry * 0.15, rx * 0.6, ry * 0.58, 0, 0, TAU); ctx.fill(); // the head, fuller and lit
@@ -1090,12 +1152,17 @@ const ZONES = {
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.4 * k; ctx.fillStyle = M.ink; ctx.fill(body); // its thickness: a dark under-edge
         ctx.translate(0, -1.5 / ISO);
         const gr = ctx.createRadialGradient(-R * 0.1, -R * 0.15, R * 0.05, 0, 0, Rg); // dark at its heart, lighter toward the meniscus
-        gr.addColorStop(0, 'rgba(1,6,24,0.86)'); gr.addColorStop(0.45, 'rgba(5,22,74,0.72)'); gr.addColorStop(0.8, 'rgba(26,84,190,0.5)'); gr.addColorStop(1, 'rgba(120,186,255,0.62)');
+        gr.addColorStop(0, 'rgba(24,70,150,0.78)'); gr.addColorStop(0.45, 'rgba(18,58,138,0.7)'); gr.addColorStop(0.78, 'rgba(34,98,200,0.56)'); gr.addColorStop(0.92, 'rgba(70,140,235,0.6)'); gr.addColorStop(1, 'rgba(150,205,255,0.72)');
         ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fill(body);
         ctx.globalAlpha = 0.5 * k; ctx.strokeStyle = M.lit; ctx.lineWidth = 1.5; ctx.stroke(body); // the meniscus
+        ctx.globalAlpha = 0.85 * k; ctx.strokeStyle = M.ink; ctx.lineWidth = 1; ctx.save(); ctx.scale(1.012, 1.012); ctx.stroke(body); ctx.restore(); // a dark hairline outside it, so the edge holds on any floor
         ctx.restore();
         ctx.save(); ctx.translate(x, y); ctx.scale(1, ISO); ctx.clip(body); ctx.scale(1, 1 / ISO); ctx.translate(-x, -y);
-        ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x + R * 0.25, y - 2, R * 0.75, M.body, 0.16 * k); // the gel's own glow, so it reads as lit liquid, not a hole
+        ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x + R * 0.1, y - 2, R * 0.85, M.body, 0.24 * k); // the gel's own glow, so it reads as lit liquid, not a hole
+        ctx.save(); ctx.translate(x, y); ctx.scale(1, ISO); // the meniscus: a band of light just inside the rim where the gel climbs the floor, brightest on the far side
+        ctx.strokeStyle = M.lit; ctx.lineJoin = 'round'; ctx.globalAlpha = 0.28 * k * fxK(); ctx.lineWidth = 5; ctx.stroke(path(0.95));
+        ctx.globalAlpha = 0.5 * k * fxK(); ctx.lineWidth = 1.5; ctx.stroke(path(0.965));
+        ctx.restore();
         const sh = 0.75 + 0.25 * Math.sin(t * 1.3 + sd); // a soft wet specular streak across its far side, shimmering slowly
         for (const [w, al, col] of [[8, 0.12, M.lit], [4, 0.24, M.lit], [1.5, 0.55, M.hot]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.globalAlpha = al * sh * k * fxK(); ctx.beginPath(); ctx.ellipse(x - R * 0.06, y - R * 0.04 * ISO, R * 0.6, R * 0.6 * ISO, 0, Math.PI * (1.12 + 0.02 * w), Math.PI * (1.5 - 0.02 * w)); ctx.stroke(); }
         ctx.restore(); ctx.globalCompositeOperation = 'lighter';
@@ -1438,7 +1505,10 @@ function nadoTick(ar, dt) {
     const name = (SKILLS[ar.o && ar.o.sk] || {}).name || '', dir = Math.random() < 0.5 ? -1 : 1;
     ar._gc = { V: NADO[kind], kind, H: 62 + ar.r * 28, seed: rand(60), h: -1, bolts: [], lean: rand(12, 20) * (Math.random() < 0.5 ? -1 : 1) };
     ar._gc.acc = clsOf(ar.o) === 'boomerang_knight' ? '#6ad4b4' : null; // the class's accent on its blades
-    if (kind !== 'blade' && /Razor|Blade|Saw|Shred|Scyth/i.test(name)) ar._gc.razor = [[0.18, 9, 9], [0.42, 7, 12], [0.64, 10, 10], [0.86, 8, 9]].map(([u, w, sz]) => ({ u, w: w * dir, s: sz, q: rand(TAU), ph: rand(TAU) }));
+    if (kind !== 'blade' && /Razor|Blade|Saw|Shred|Scyth|Slic/i.test(name)) { // steel boomerangs whirled at three heights (low ones fastest)
+      const n = fxN(8), q0 = rand(TAU);
+      ar._gc.razor = Array.from({ length: n }, (_, i) => { const lv = i % 3, u = [0.2, 0.48, 0.76][lv]; return { u, w: (9.5 - lv * 1.6) * dir * rand(0.92, 1.08), s: rand(8, 9.4), q: q0 + (i / n) * TAU * 2.6 + rand(-0.2, 0.2), ph: rand(TAU), sp: rand(18, 26) * dir }; });
+    }
     if (NADO[kind].dusty) ar._gc.deb = Array.from({ length: fxN(12) }, () => ({ q: rand(TAU), rr: rand(0.78, 1.05), h: rand(1, 10), s: rand(1.6, 3), sp: rand(2.6, 4.2) * dir, ph: rand(TAU), n: randi(4, 5) })); // a ring of debris whirled round its foot
     if (kind === 'locust' || kind === 'crow') ar._gc.b = Array.from({ length: fxN(kind === 'crow' ? 8 : 60) }, () => ({ q: rand(TAU), h: Math.random(), sp: rand(3.5, 6.5) * (Math.random() < 0.15 ? -1 : 1), ph: rand(TAU), r: rand(0.5, 1.15) }));
     ar.fxDraw = nadoDraw;
@@ -1460,15 +1530,20 @@ function nadoDraw(ctx, ar) {
   ctx.globalCompositeOperation = 'source-over'; floorGlow(ctx, cx, cy, R * 1.15, '#000000', 0.28 * k); // its shadow
   if (V.swarm || V.crows) { swarmDraw(ctx, ar, cx, cy, R, H, k); return true; }
   // the axis leans and a sway travels up it; each layer's radius breathes on noise (no perfect stack)
-  const L = 8, col = V.dusty ? mixHex(V.col, tone(1.6), 0.35) : V.col;
+  const L = 8, rz = !!g.razor, col = rz ? mixHex('#d0c4b0', tone(1.8), 0.25) : V.dusty ? mixHex(V.col, tone(1.6), 0.35) : V.col; // razors: a dusty umber funnel so the steel pops
   const layer = (i) => { const u = i / (L - 1), sway = (noise2(t * 1.7 - u * 2.3, sd) * 8 + Math.sin(t * 2.3 + u * 2.6) * 3) * u; return [u, cx + g.lean * u * u + sway, cy - u * H, R * (0.17 + 0.83 * Math.pow(u, 0.8)) * (1 + 0.16 * noise2(u * 3.1 + sd, t * 1.4))]; };
-  const dust = V.dusty ? litDust() : V.dust;
+  const dust = V.dusty ? litDust() : V.dust, body = rz ? ['#6a5e52', '#62574b', '#4e453c'] : dust;
   for (const back of [true, false]) { // the far half of every layer first, then the near half over it
     if (dust) skirt(ctx, ar, cx, cy, R, k, dust, back);
     if (g.deb) debrisDraw(ctx, ar, cx, cy, R, k, back);
+    if (rz && back) razorsDraw(ctx, ar, layer, L, k, true); // the far razors behind the column
     if (back && V.dusty) { // the body: a column of churned dust behind the streaks, so it has volume, and a dark core of dirt at its foot
       ctx.globalCompositeOperation = 'source-over';
-      for (let i = 0; i < 10; i++) { const [u, x, y, rr] = layer(i * 0.75 + 0.2), s2 = rr * (1.05 + 0.15 * noise2(i, t * 2 + sd)) + 3; ctx.globalAlpha = (0.38 - u * 0.14) * k; ctx.drawImage(puffSprite(dust[1 + (i % 2)], (i + Math.floor(t * 6)) % 3), x - s2, y - s2 * 0.75, s2 * 2, s2 * 1.5); }
+      for (let i = 0; i < 10; i++) { const [u, x, y, rr] = layer(i * 0.75 + 0.2), s2 = rr * (1.05 + 0.15 * noise2(i, t * 2 + sd)) + 3; ctx.globalAlpha = (rz ? 0.8 - u * 0.22 : 0.38 - u * 0.14) * k; ctx.drawImage(puffSprite(body[1 + (i % 2)], (i + Math.floor(t * 6)) % 3), x - s2, y - s2 * 0.75, s2 * 2, s2 * 1.5); }
+      if (rz) { // a teal core down its axis, the wind lit by the steel
+        ctx.globalCompositeOperation = 'lighter'; const tc = deep(g.acc || '#9cc8d0', 0.35);
+        for (let i = 0; i < 5; i++) { const [u, x, y, rr] = layer(0.4 + i * 1.5); glow(ctx, x, y, rr * 0.6 + 5, tc, (0.5 - u * 0.18) * k * (0.85 + 0.15 * Math.sin(t * 9 + i))); }
+      }
     }
     if (!back && V.dusty) { // a dark core of churned dirt at its foot, over the near skirt, under the near streaks
       ctx.globalCompositeOperation = 'source-over';
@@ -1483,7 +1558,7 @@ function nadoDraw(ctx, ar) {
           const q0 = a0 + (span * c) / N, q1 = a0 + (span * (c + 1)) / N, mid = (q0 + q1) / 2;
           if ((Math.sin(mid) < 0) !== back) continue;
           const jr = 1 + 0.09 * noise2(c * 0.9 + j * 3, i * 1.3 + t * 3), jy = noise2(c + i, t * 4 + j) * 1.2;
-          const w = Math.max(1, Math.round((1 - c / N) * (2.4 + u * 2.4))), al = Math.min(1, (back ? 0.42 : 0.92) * k * (1 - (c / N) * 0.6) * (0.6 + 0.4 * u));
+          const w = Math.max(1, Math.round((1 - c / N) * (2.4 + u * 2.4))), al = Math.min(1, (back ? 0.42 : 0.92) * k * (1 - (c / N) * 0.6) * (0.6 + 0.4 * u)) * (rz ? 0.4 : 1);
           if (!V.add) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = V.ink; ctx.globalAlpha = al * 0.65; ctx.lineWidth = w + 2; ctx.beginPath(); ctx.ellipse(x, y + jy + 1.4, rr * jr, ry * jr, 0, q0, q1); ctx.stroke(); }
           ctx.globalCompositeOperation = V.add ? 'lighter' : 'source-over'; ctx.strokeStyle = V.add ? deep(col, 0.25) : col; ctx.globalAlpha = al * (V.add ? fxK() : 1); ctx.lineWidth = w;
           ctx.beginPath(); ctx.ellipse(x, y + jy, rr * jr, ry * jr, 0, q0, q1); ctx.stroke();
@@ -1491,7 +1566,7 @@ function nadoDraw(ctx, ar) {
       }
     }
     if (V.blades) bladesDraw(ctx, ar, cx, cy, R, H, k, back);
-    if (g.razor) razorsDraw(ctx, ar, layer, L, k, back);
+    if (rz && !back) razorsDraw(ctx, ar, layer, L, k, false);
   }
   if (V.bolts && g.bolts.length) { // lightning inside the funnel
     const [, x0, y0] = layer(L - 1), [, x1, y1] = layer(1);
@@ -1511,26 +1586,39 @@ function skirt(ctx, ar, cx, cy, R, k, ramp, back) {
     ctx.globalAlpha = (back ? 0.4 : 0.6) * k; ctx.drawImage(puffSprite(ramp[(i % 2) + (back ? 1 : 0)], i % 3), x - s, y - s * 0.7, s * 2, s * 1.4);
   }
 }
-/** razors in the wind: steel crescents orbiting at their own heights and rates, a pale trail behind, a white glint
- *  when one turns its edge to the camera */
+/** razors in the wind: small steel boomerangs orbiting at three heights, each spinning on itself, a smear of ghost
+ *  copies and a tapered trail behind it, a dark outline, bright steel, the class accent along its leading edge, glints */
+const RZ = [[-1, 0.36], [-0.46, -0.62], [0, -0.56], [0.46, -0.62], [1, 0.36], [0.76, 0.5], [0.3, 0.02], [0, 0.04], [-0.3, 0.02], [-0.76, 0.5]];
+function rzPath(x, y, s, rot) { // a boomerang: its outer edge (0-4), round the tip, the inner edge back (5-9)
+  const c = Math.cos(rot), sn = Math.sin(rot), p = RZ.map(([u, v]) => [x + (u * c - v * sn) * s, y + (u * sn + v * c) * s * 0.72]), B = new Path2D();
+  B.moveTo(...p[0]); B.quadraticCurveTo(...p[1], ...p[2]); B.quadraticCurveTo(...p[3], ...p[4]); B.quadraticCurveTo(x + (1.02 * c - 0.42 * sn) * s, y + (1.02 * sn + 0.42 * c) * s * 0.72, ...p[5]);
+  B.quadraticCurveTo(...p[6], ...p[7]); B.quadraticCurveTo(...p[8], ...p[9]); B.closePath();
+  const E = new Path2D(); E.moveTo(...p[0]); E.quadraticCurveTo(...p[1], ...p[2]); E.quadraticCurveTo(...p[3], ...p[4]); // the leading (outer) edge
+  return [B, E, p];
+}
 function razorsDraw(ctx, ar, layer, L, k, back) {
-  const g = ar._gc, t = ar.t;
+  const g = ar._gc, t = ar.t, acc = g.acc || '#a8d0d8', steel = '#e8f0f0';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   for (const b of g.razor) {
-    const [, ax, ay, rr0] = layer(b.u * (L - 1)), rr = rr0 * 1.08, q = b.q + t * b.w, sn = Math.sin(q);
+    const [, ax, ay, rr0] = layer(b.u * (L - 1)), rr = rr0 * 1.12 + 3, q = b.q + t * b.w, sn = Math.sin(q);
     if ((sn < 0) !== back) continue;
-    const x = ax + Math.cos(q) * rr, y = ay + sn * rr * 0.34, dir = Math.sign(b.w);
-    let tx = -Math.sin(q) * dir, ty = Math.cos(q) * 0.34 * dir; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-    const nx = Math.cos(q), ny = sn * 0.34, nl = Math.hypot(nx, ny) || 1, ox = nx / nl, oy = ny / nl, Lb = b.s, bulge = b.s * 0.42;
-    const a = k * (back ? 0.55 : 1), acc = g.acc;
-    ctx.globalCompositeOperation = acc ? 'lighter' : 'source-over'; ctx.lineCap = 'round';
-    ctx.strokeStyle = acc ? deep(acc, 0.2) : '#f0f4f8'; // the trail: the orbit just behind it (in the class's accent)
-    for (let s = 1; s <= (acc ? 5 : 3); s++) { const q0 = q - dir * 0.16 * s, q1 = q - dir * 0.16 * (s + 1); ctx.globalAlpha = (acc ? 0.7 : 0.32) * a * (1 - s / (acc ? 6 : 4)) * (acc ? fxK() : 1); ctx.lineWidth = Math.max(1, 3 - s * 0.5); ctx.beginPath(); ctx.ellipse(ax, ay, rr, rr * 0.34, 0, Math.min(q0, q1), Math.max(q0, q1)); ctx.stroke(); }
+    const x = ax + Math.cos(q) * rr, y = ay + sn * rr * 0.34, dir = Math.sign(b.w), a = k * (back ? 0.62 : 1), rot = b.ph + t * b.sp, s = b.s;
+    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(acc, 0.3); // the motion trail: a tapered arc of the orbit behind it
+    for (let j = 1; j <= 5; j++) { const q0 = q - dir * 0.13 * j, q1 = q - dir * 0.13 * (j + 1); ctx.globalAlpha = 0.6 * a * (1 - j / 6) * fxK(); ctx.lineWidth = Math.max(1, 4 - j * 0.7); ctx.beginPath(); ctx.ellipse(ax, ay, rr, rr * 0.34, 0, Math.min(q0, q1), Math.max(q0, q1)); ctx.stroke(); }
     ctx.globalCompositeOperation = 'source-over';
-    const p1 = [x - tx * Lb, y - ty * Lb], p2 = [x + tx * Lb, y + ty * Lb];
-    ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(x + ox * bulge * 2, y + oy * bulge * 2, p2[0], p2[1]); ctx.quadraticCurveTo(x + ox * bulge * 0.6, y + oy * bulge * 0.6, p1[0], p1[1]); ctx.closePath();
-    ctx.globalAlpha = a; ctx.fillStyle = back ? '#7a828c' : '#d4dae2'; ctx.fill(); ctx.strokeStyle = '#0e1216'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.strokeStyle = acc ? (back ? mixHex(acc, '#40504c', 0.4) : mixHex(acc, '#ffffff', 0.35)) : back ? '#a8b0ba' : '#f4f8fc'; ctx.globalAlpha = 0.95 * a; ctx.lineWidth = acc && !back ? 1.5 : 1; ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(x + ox * bulge * 2, y + oy * bulge * 2, p2[0], p2[1]); ctx.stroke(); // its honed edge
-    if (!back && Math.sin(t * 9 + b.ph) > (acc ? 0.2 : 0.55)) { ctx.globalCompositeOperation = 'lighter'; star(ctx, x + ox * bulge * 1.1 + tx * Lb * 0.4, y + oy * bulge * 1.1 + ty * Lb * 0.4, acc ? 9 : 7, acc || '#f4f8ff', 0.85 * k, 0.3); }
+    for (let j = 3; j >= 1; j--) { // the smear: ghost copies a step back along the orbit, fading
+      const qg = q - dir * 0.2 * j, [G2] = rzPath(ax + Math.cos(qg) * rr, ay + Math.sin(qg) * rr * 0.34, s, rot - b.sp * 0.012 * j);
+      ctx.globalAlpha = (0.26 - j * 0.07) * a; ctx.fillStyle = back ? '#6a7a7a' : mixHex(steel, acc, 0.2); ctx.fill(G2);
+    }
+    const [B, E, p] = rzPath(x, y, s, rot);
+    ctx.globalAlpha = 0.95 * a; ctx.strokeStyle = '#061010'; ctx.lineWidth = 1.6; ctx.stroke(B); // a dark outline: it holds on any floor
+    ctx.fillStyle = back ? '#8e9c9c' : steel; ctx.fill(B);
+    ctx.fillStyle = back ? '#5a6868' : '#a8b8b8'; ctx.globalAlpha = 0.5 * a; ctx.beginPath(); ctx.moveTo(...p[7]); ctx.lineTo(...p[5]); ctx.lineTo(...p[4]); ctx.lineTo(...p[2]); ctx.closePath(); ctx.fill(); // its shaded inner bevel
+    ctx.globalAlpha = a; ctx.strokeStyle = back ? mixHex(acc, '#304040', 0.45) : acc; ctx.lineWidth = back ? 1 : 1.6; ctx.stroke(E); // the honed edge in the accent
+    if (!back) {
+      const gl = Math.sin(t * 11 + b.ph * 3);
+      if (gl > 0.3) { ctx.globalCompositeOperation = 'lighter'; const tp = p[gl > 0.75 ? 4 : 0]; star(ctx, tp[0], tp[1], 7, '#f4fffc', 0.8 * k * (gl - 0.3) / 0.7, 0.4); star(ctx, tp[0], tp[1], 3, acc, 0.6 * k); ctx.globalCompositeOperation = 'source-over'; }
+    }
   }
   done(ctx);
 }
@@ -2195,10 +2283,21 @@ class RainFx {
       ctx.globalCompositeOperation = 'source-over'; floorGlow(ctx, cx, cy, R * R2PX, '#000000', 0.16 * k); // a dark bed so the colour reads on bright floors
       ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, cx, cy, R * R2PX * 1.05, deep(col, 0.5), 0.36 * k);
       const N = this.K.whole ? 0 : 13, rot = sd + t * 0.25;
-      if (this.K.whole) { // a whole 2 px ring at the target in the class's colour (warm steel-gold for a physical volley), a dark line under it
-        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.45 * k; ctx.lineWidth = 4; ringPath(ctx, cx, cy + 1, R, rc, 0, TAU, wob); ctx.stroke();
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * k; ctx.lineWidth = 2; ringPath(ctx, cx, cy, R, rc, 0, TAU, wob); ctx.stroke();
-        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mixHex(col, '#fff4d8', 0.5); ctx.globalAlpha = 0.4 * k * fxK(); ctx.lineWidth = 1; ringPath(ctx, cx, cy - 0.5, R, rc, 0.25, Math.PI - 0.25, wob); ctx.stroke(); // its near edge catching the light
+      const ell = (rr, dy = 0, a0 = 0, a1 = TAU) => { ctx.beginPath(); ctx.ellipse(cx, cy + dy, rr * R2PX, rr * R2PX * ISO, 0, a0, a1); };
+      if (this.K.whole) { // a closed iso ellipse on the impact area at the hitbox radius (the room's floor clips it), a faint fill, a dark line under the rim
+        const Rp = R * R2PX, prog = clamp(rn.spawned / Math.max(1, rn.n), 0, 1);
+        ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = col; ctx.globalAlpha = 0.06 * k; ell(R); ctx.fill();
+        ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.45 * k; ctx.lineWidth = 4; ell(R, 1); ctx.stroke();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * k; ctx.lineWidth = 2; ell(R); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mixHex(col, '#fff4d8', 0.5); ctx.globalAlpha = 0.4 * k * fxK(); ctx.lineWidth = 1; ell(R, -0.5, 0.25, Math.PI - 0.25); ctx.stroke(); // its near edge catching the light
+        const NT = clamp(Math.round(R * 6), 12, 26), tl = (4 + 14 * (1 - prog)) * (t < this.land0 ? 0.6 + 0.4 * clamp(t / this.land0, 0, 1) : 1); // inward ticks, shrinking as the spears come down
+        ctx.lineCap = 'round';
+        for (let i = 0; i < NT; i++) {
+          const f = (i / NT) * TAU + sd, c = Math.cos(f), sn = Math.sin(f), x0 = cx + c * Rp, y0 = cy + sn * Rp * ISO, x1 = cx + c * (Rp - tl), y1 = cy + sn * (Rp - tl) * ISO;
+          ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.45 * k; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(x0, y0 + 1); ctx.lineTo(x1, y1 + 1); ctx.stroke();
+          ctx.strokeStyle = col; ctx.globalAlpha = 0.9 * k; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo((x0 + x1) / 2, (y0 + y1) / 2); ctx.stroke();
+          ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo((x0 + x1) / 2, (y0 + y1) / 2); ctx.lineTo(x1, y1); ctx.stroke(); // tapering to its point
+        }
       }
       for (let j = 0; j < N; j++) { // brush strokes round the rim: their own length, width and wobble
         const a0 = rot + (j / N) * TAU + 0.2 * noise2(j * 2.1, sd), span = (TAU / N) * (0.35 + 0.5 * (0.5 + 0.5 * noise2(j * 1.3, sd))), w = 1 + ((j * 7 + Math.floor(sd)) % 3 === 0);
@@ -2210,9 +2309,10 @@ class RainFx {
       const L0 = this.land0, u = clamp(t / L0, 0, 1);
       if (t < L0 + 0.1) { // the closing ring: in from the rim, brighter as it tightens, gone as the first piece lands
         const rr = R * (1 - 0.9 * easeIn(u)), a = (0.3 + 0.6 * u) * (t < L0 ? 1 : 1 - (t - L0) / 0.1) * k;
-        if (this.K.whole) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = col; ctx.globalAlpha = 0.12 * (t < L0 ? 1 : 1 - (t - L0) / 0.1) * k; ctx.beginPath(); ctx.ellipse(cx, cy, rr * R2PX, rr * R2PX * ISO, 0, 0, TAU); ctx.fill(); } // a faint disc closing in with it
-        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(col, 0.25); ctx.globalAlpha = 0.5 * a * fxK(); ctx.lineWidth = 3; ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob); ctx.stroke();
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * a; ctx.lineWidth = this.K.whole ? 2 : 1; ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob); ctx.stroke();
+        const W = this.K.whole, rp = () => W ? ell(rr) : ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob);
+        if (W) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = col; ctx.globalAlpha = 0.12 * (t < L0 ? 1 : 1 - (t - L0) / 0.1) * k; ell(rr); ctx.fill(); } // a faint disc closing in with it
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(col, 0.25); ctx.globalAlpha = (W ? 0.25 : 0.5) * a * fxK(); ctx.lineWidth = 3; rp(); ctx.stroke();
+        ctx.strokeStyle = col; ctx.globalAlpha = (W ? 0.45 : 0.8) * a; ctx.lineWidth = 1; rp(); ctx.stroke(); // (a volley's: a thin line on the closing fill, the rim stays the main shape)
       } else if (t < L0 + 0.3) { const p = 1 - (t - L0) / 0.3; floorGlow(ctx, cx, cy, R * R2PX * 0.8, deep(col, 0.35), 0.35 * p * k); } // the landing pulse
     });
     done(ctx);
