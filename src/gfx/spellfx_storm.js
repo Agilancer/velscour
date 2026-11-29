@@ -684,63 +684,115 @@ function arcHit(src, tgt, dmg, el) {
 }
 
 // ---------------------------------------------------------------- L8 Static Field dome
-// A low hemisphere of tight crackle over the caster: no shell, no fog, only arcs. Its rim follows the room (in each
-// direction it stops short of the first wall) and its crown is capped low, so no arc ever crosses a wall's face or top.
-// Many short jagged arcs skitter over the skin (the far side dimmer), a few run the whole way from the crackling floor
-// rim to the crown, re-struck on frame holds; a small star flares at the crown as they meet.
-const DOME_N = 32;
-// floor no wall stands in front of (toward the camera): an arc over it is never drawn across a wall's face or top
-const clearAt = (m, x, y) => m.isFloor(x, y) && m.isFloor(x + 0.9, y) && m.isFloor(x, y + 0.9) && m.isFloor(x + 0.9, y + 0.9);
-function clearRay(m, x, y, a, len) { const c = Math.cos(a), s = Math.sin(a); for (let d = 0.2; d <= len; d += 0.2) if (!clearAt(m, x + c * d, y + s * d)) return Math.max(0, d - 0.2); return len; }
+// A faint shell at the field's exact radius (a low hemisphere: a whisper of fill, its edge brighter on the near side than
+// the far), a crisp ring on the floor at that radius, and 3-6 short jagged arcs at any moment climbing the shell's curve
+// toward its crown, where a small star flares as they arrive. The shell and its arcs are clipped to the air over the
+// room's floor (a column over every floor tile, as high as the dome there): nothing shows over a wall or the void.
+function domeClip(x, y, r, H) {
+  const m = G.world && G.world.map, cx = Math.floor(x), cy = Math.floor(y);
+  if (!m || !m.isFloor(cx + 0.5, cy + 0.5)) return null;
+  const p = new Path2D(), seen = new Set(), q = [[cx, cy]], lim = (r + 0.9) ** 2;
+  while (q.length) {
+    const [tx, ty] = q.pop(), k = ty * 100003 + tx;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const d2 = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
+    if (d2 > lim || !m.isFloor(tx + 0.5, ty + 0.5)) continue;
+    const d = Math.max(0, Math.sqrt(d2) - 0.75), h = H * Math.sqrt(Math.max(0, 1 - (d / r) ** 2)) + 6, px = isoX(tx, ty), py = isoY(tx, ty);
+    p.moveTo(px, py - h - 0.6); p.lineTo(px + HW + 0.6, py + HH - h); p.lineTo(px + HW + 0.6, py + HH); p.lineTo(px, py + 2 * HH + 0.6); p.lineTo(px - HW - 0.6, py + HH); p.lineTo(px - HW - 0.6, py + HH - h); p.closePath();
+    q.push([tx + 1, ty], [tx - 1, ty], [tx, ty + 1], [tx, ty - 1]);
+  }
+  return p;
+}
 class StaticDome {
   constructor(x, y, r) {
-    Object.assign(this, { x, y, r, t: 0, dur: 0.5, add: true, arcs: [] }); this.R = r * R2PX; this.H = Math.min(60, this.R * 0.4);
-    const map = G.world && G.world.map;
-    this.reach = Float32Array.from({ length: DOME_N }, (_, i) => (map ? Math.max(0.15, (clearRay(map, x, y, (i / DOME_N) * TAU, r) - 0.2) / r) : 1));
-    addFx({ add: true, update: () => this.t < this.dur, draw: (ctx) => { // the rim on the floor layer: walls in front hide it
-      const k = this.t / this.dur, [x, y] = wp(this.x, this.y);
-      onFloor(ctx, this.x, this.y, this.r, () => crackle(ctx, x, y, this.R, k < 0.08 ? k / 0.08 : 1 - (k - 0.08) / 0.92, LIGHT, this.t, 2));
-    } }, 'ground');
+    Object.assign(this, { x, y, r, t: 0, dur: 0.6, add: true, arcs: [], crown: -1 });
+    this.R = r * R2PX; this.H = clamp(this.R * 0.5, 36, 92);
+    this.clip = domeClip(x, y, r, this.H);
+    const dome = this;
+    addFx({ add: true, update: () => dome.t < dome.dur, draw: (ctx) => dome.floorRing(ctx) }, 'ground'); // bodies stand on it
   }
-  rf(th) { return this.reach[Math.round((((th % TAU) + TAU) % TAU) / TAU * DOME_N) % DOME_N]; }
-  at(th, ph) { const [x, y] = wp(this.x, this.y), q = this.rf(th) * this.R * Math.cos(ph); return [x + Math.cos(th) * q, y + Math.sin(th) * q * ISO - this.H * Math.sin(ph)]; }
-  path(arc) { // along the dome from ph0 to ph1, every span jagged tight
-    const out = [], n = arc.long ? 6 : 3;
+  e() { const q = Math.min(1, this.t / 0.3); return 1 - (1 - q) * (1 - q); } // the shell spreads with the damage
+  a() { const t = this.t; return t < 0.05 ? t / 0.05 : t < 0.36 ? 1 : Math.max(0, 1 - (t - 0.36) / 0.24); }
+  at(th, ph) { const [x, y] = wp(this.x, this.y), e = this.e(), q = this.R * e * Math.cos(ph); return [x + Math.cos(th) * q, y + Math.sin(th) * q * ISO - this.H * e * Math.sin(ph)]; }
+  floorRing(ctx) { // the exact radius on the floor: bright on the near half, dimmer behind
+    const [x, y] = wp(this.x, this.y), R = this.R * this.e(), a = this.a(), K = fxK();
+    if (R < 4) return;
+    onFloor(ctx, this.x, this.y, this.r + 0.3, () => {
+      ctx.lineCap = 'round';
+      for (const [a0, a1, s] of [[Math.PI, TAU, 0.45], [0, Math.PI, 1]]) {
+        const arc = () => { ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, a0, a1); ctx.stroke(); };
+        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#03050c'; ctx.globalAlpha = 0.4 * a * s; ctx.lineWidth = 4; arc();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = deep(BLUE, 0.35); ctx.globalAlpha = 0.5 * a * s * K; ctx.lineWidth = 3; arc();
+        ctx.strokeStyle = '#bcd8ff'; ctx.globalAlpha = 0.6 * a * s; ctx.lineWidth = 1; arc();
+      }
+    });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+  path(arc) { // up the shell from ph0 to ph1, every span jagged, a short fork off its middle
+    const out = [], n = 4;
     let [px, py] = this.at(arc.th, arc.ph0);
     out.push(px, py);
     for (let i = 1; i <= n; i++) {
-      const f = i / n, ph = arc.ph0 + (arc.ph1 - arc.ph0) * f, [x, y] = this.at(arc.th + arc.tw * f, ph);
-      const seg = jagPts(px, py, x, y, 0.42, 3); for (let j = 2; j < seg.length; j++) out.push(seg[j]);
+      const f = i / n, [x, y] = this.at(arc.th + arc.tw * f, arc.ph0 + (arc.ph1 - arc.ph0) * f);
+      const seg = jagPts(px, py, x, y, 0.45, 4); for (let j = 2; j < seg.length; j++) out.push(seg[j]);
       px = x; py = y;
     }
-    return out;
+    const segs = [{ p: out, w: 1 }], m = out.length / 2;
+    if (arc.fork && m > 4) {
+      const j = randi(1, m - 3), fx = out[j * 2], fy = out[j * 2 + 1], dx = out[j * 2 + 2] - fx, dy = out[j * 2 + 3] - fy, b = Math.atan2(dy, dx) + (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 1.1), l = rand(7, 13);
+      segs.push({ p: jagPts(fx, fy, fx + Math.cos(b) * l, fy + Math.sin(b) * l, 0.4, 3), w: 0.5 });
+    }
+    return segs;
   }
   update(dt) {
     this.t += dt;
-    const go = (long) => {
-      const th = rand(TAU), ph0 = long ? 0 : rand(0, 1.2);
-      if (!long && this.rf(th) < 0.35) return; // (no skin to skitter on where a wall stands close)
-      const arc = { th, long, ph0, ph1: long ? Math.PI / 2 * 0.98 : Math.min(Math.PI / 2, ph0 + rand(0.25, 0.5)), tw: long ? rand(-0.3, 0.3) : rand(-0.35, 0.35), t: 0, life: rand(0.05, 0.11), hold: 0 };
-      arc.far = Math.sin(th) < -0.2; // the far side of the dome, behind the caster: dimmer
-      arc.p = this.path(arc); this.arcs.push(arc);
-      if (long && Math.random() < 0.6) { const [tx, ty] = tileOf(...this.at(th, 0)); sparks(tx, ty, 0, 2, LIGHT, 0.6); }
-    };
-    if (this.t < 0.32 && Math.random() < dt * 18) go(true); // the whole way, rim to crown
-    if (this.t < 0.36) for (let i = 0; i < 3; i++) if (Math.random() < dt * 40) go(false); // skittering over the skin
-    for (const a of this.arcs) { a.t += dt; if ((a.hold -= dt * 60) <= 0) { a.hold = HOLDS[randi(0, 4)]; a.p = this.path(a); } }
+    if (this.t < 0.42) { // keep 3-6 arcs alive on the shell
+      const want = 3 + Math.round(3 * Math.min(1, this.t / 0.1) * (0.5 + 0.5 * Math.sin(this.t * 37)));
+      while (this.arcs.length < want) {
+        const th = rand(TAU), top = Math.random() < 0.4, ph0 = top ? rand(0.5, 0.9) : rand(0, 0.8);
+        const arc = { th, ph0, ph1: top ? Math.PI / 2 : Math.min(Math.PI / 2, ph0 + rand(0.4, 0.7)), tw: rand(-0.3, 0.3), t: 0, life: rand(0.06, 0.12), hold: 0, fork: Math.random() < 0.7, top };
+        arc.far = Math.sin(th) < -0.15; // behind the caster, seen through the shell: dimmer
+        this.arcs.push(arc);
+        if (top) this.crown = this.t;
+        if (ph0 < 0.12 && Math.random() < 0.4) { const [tx, ty] = tileOf(...this.at(th, 0)); sparks(tx, ty, 0, 2, LIGHT, 0.5); }
+      }
+    }
+    for (const a of this.arcs) { a.t += dt; if ((a.hold -= dt * 60) <= 0) { a.hold = HOLDS[randi(0, 4)]; a.segs = this.path(a); } }
     this.arcs = this.arcs.filter((a) => a.t < a.life);
-    light(this.x, this.y, this.r * 1.3, 0.9 * (1 - this.t / this.dur), 30, LIGHT);
+    light(this.x, this.y, this.r * 1.2, 0.7 * this.a(), 40, LIGHT);
     return this.t < this.dur;
   }
   draw(ctx) {
-    const k = this.t / this.dur, a = k < 0.08 ? k / 0.08 : 1 - (k - 0.08) / 0.92, [x, y] = wp(this.x, this.y);
-    ctx.globalCompositeOperation = 'lighter'; // (the radius is a crackling rim on the floor layer, not a halo)
-    for (const arc of this.arcs) drawBolt(ctx, [{ p: arc.p, w: arc.long ? 0.8 : 0.55 }], LIGHT, (1 - arc.t / arc.life) * (arc.far ? 0.45 : 1), 2.4, '#ffffff', 1, 0.5, deep(BLUE, 0.3));
-    const st = this.t - 0.2;
-    if (st > 0 && st < 0.22) { const q = st / 0.22, [cx, cy] = this.at(0, Math.PI / 2); glow(ctx, cx, cy, 12, BLUE, 0.6 * (1 - q)); star(ctx, cx, cy, 18 * (0.7 + 0.5 * q), LIGHT, 0.85 * (1 - q), 0.3); }
-    ctx.globalAlpha = 1;
+    const a = this.a(), e = this.e(), [x, y] = wp(this.x, this.y), R = this.R * e, V = Math.hypot(R * ISO, this.H * e), K = fxK();
+    if (R < 4) return;
+    ctx.save();
+    if (this.clip) ctx.clip(this.clip);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = deep(BLUE, 0.4); ctx.globalAlpha = 0.08 * a * K; // the shell: a whisper of fill
+    ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, 0, Math.PI); ctx.ellipse(x, y, R, V, 0, Math.PI, TAU); ctx.fill();
+    ctx.strokeStyle = deep(BLUE, 0.35); ctx.globalAlpha = 0.1 * a * K; ctx.lineWidth = 9; // its skyline: a soft fresnel band, a thin far edge
+    ctx.beginPath(); ctx.ellipse(x, y + 3, R - 3, V - 3, 0, Math.PI * 1.04, Math.PI * 1.96); ctx.stroke();
+    ctx.strokeStyle = '#9cc0ff'; ctx.globalAlpha = 0.22 * a; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(x, y, R, V, 0, Math.PI, TAU); ctx.stroke();
+    for (const arc of this.arcs) { // the arcs climbing it
+      if (!arc.segs) continue;
+      const f = arc.t / arc.life, al = (f < 0.2 ? 1 : 1 - (f - 0.2) / 0.8) * (arc.far ? 0.45 : 1) * a;
+      underlay(ctx, arc.segs, 1.6, al * 0.8, LINK);
+      drawBoltP(ctx, arc.segs, LIGHT, al, 1.7, '#f2f8ff', 0.7, deep(BLUE, 0.25), LINK);
+    }
+    const [cx, cy] = this.at(0, Math.PI / 2), u = this.t - this.crown, pulse = this.crown >= 0 && u < 0.12 ? 1 - u / 0.12 : 0; // the crown
+    glow(ctx, cx, cy, 9, BLUE, (0.25 + 0.35 * pulse) * a);
+    star(ctx, cx, cy, 8 + 6 * pulse, LIGHT, (0.35 + 0.5 * pulse) * a, this.t * 3);
+    ctx.restore();
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
-  drawCore(ctx) { const st = this.t - 0.2; if (st > 0 && st < 0.05) { const [cx, cy] = this.at(0, Math.PI / 2); hot(ctx, cx, cy, 3.5, '#ffffff', 1); ctx.globalAlpha = 1; } }
+  drawCore(ctx) {
+    const u = this.t - this.crown;
+    if (this.crown < 0 || u > 0.05 || this.t > 0.45) return;
+    const [cx, cy] = this.at(0, Math.PI / 2); hot(ctx, cx, cy, 2.5, '#ffffff', 1 - u / 0.05); ctx.globalAlpha = 1;
+  }
 }
 
 // ---------------------------------------------------------------- L9 spark shower (lightning blasts)
@@ -767,42 +819,50 @@ function sparkBlast(x, y, r, el, fx, opts) {
 }
 
 // ---------------------------------------------------------------- L10 braided lightning beam
-// Three bolts braid round the beam's line on noisy turns (no even sine), tapering to both ends, a dark hairline under
-// them; pulses run down it, a small star caps the far end. No white bar: the braid itself is the beam.
-const BRAID = [[], [], []], BRAID_C = ['#7fd8ff', '#5b8cff', '#9a84ff'];
-function braidDraw(ctx, bm, ax, ay, bx, by) {
-  const t = bm.t, L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L, n = Math.max(8, Math.floor(L / 8));
-  // (the Lancer's own energy lance fills the line itself: the braid winds round it, never over its middle)
-  const lance = !!SKILLS[bm.o?.sk]?.m?.lance, amp = lance ? 20 : 12, step = Math.floor(t * 30);
-  for (let s = 0; s < 3; s++) {
-    const pts = BRAID[s]; pts.length = 0;
-    for (let i = 0; i <= n; i++) {
-      const f = i / n, env = Math.sin(Math.PI * Math.min(1, f * 1.12)), ph = f * L * 0.045 - t * 22 + (s * TAU) / 3;
-      const off = (Math.sin(ph + 0.8 * noise2(f * 4 + s * 7, t * 3)) * 0.75 + noise2(f * L * 0.05 + s * 11, step * 0.7) * 0.45) * amp * env;
-      pts.push(ax + (bx - ax) * f + nx * off, ay + (by - ay) * f + ny * off);
-    }
+// Three strands of the canonical jagged bolt wound round the beam's line (a helix seen side on: each crosses the line
+// and back), each re-jagged on its own 2-1-3 frame hold with 2-3 short side forks, thin at both ends over a dark
+// hairline; coloured pulses ride the strands, a small star caps the far end. No white bar: the braid is the beam.
+// A strand is built in the beam's own frame (f along it, v px across), so between holds it rides the beam as it swings.
+const BRAID_C = ['#7fd8ff', '#5b8cff', '#9a84ff'];
+function braidStrand(s, L, amp, t) {
+  const n = Math.max(5, Math.round(L / 26)), ph0 = -t * 22 + (s * TAU) / 3, g = [];
+  for (let i = 0; i <= n; i++) {
+    const f = i / n, env = Math.sin(Math.PI * Math.min(1, f * 1.12));
+    g.push(f * L, (Math.sin(f * L * 0.045 + ph0 + 0.7 * noise2(f * 3 + s * 7, t * 2)) * amp + rand(-3, 3)) * env);
   }
-  const run = (pts, w, prof) => { // tapered: chunks of a few points, thick mid-beam, thin at both ends
-    const m = pts.length / 2 - 1;
-    for (let c = 0; c < m; c += 3) {
-      const e = Math.sin(Math.PI * Math.min(1, ((c + 1.5) / m) * 1.12));
-      ctx.lineWidth = Math.max(1, Math.round(w * (prof + (1 - prof) * e)));
-      ctx.beginPath(); ctx.moveTo(pts[c * 2], pts[c * 2 + 1]);
-      for (let i = c + 1; i <= Math.min(m, c + 3); i++) ctx.lineTo(pts[i * 2], pts[i * 2 + 1]);
-      ctx.stroke();
-    }
-  };
+  const trunk = [g[0], g[1]];
+  for (let i = 1; i <= n; i++) jagPts(g[i * 2 - 2], g[i * 2 - 1], g[i * 2], g[i * 2 + 1], 0.36, 5, trunk);
+  const segs = [{ p: trunk, w: 1 }], m = trunk.length / 2;
+  for (let k = randi(2, 3); k > 0; k--) { // short side forks, leaning forward and out from the line
+    const j = randi(Math.floor(m * 0.15), Math.floor(m * 0.85)), u = trunk[j * 2], v = trunk[j * 2 + 1], side = Math.abs(v) > 3 ? Math.sign(v) : Math.random() < 0.5 ? -1 : 1;
+    const b = side * rand(0.5, 1.05), l = rand(9, 18);
+    segs.push({ p: jagPts(u, v, u + Math.cos(b) * l, v + Math.sin(b) * l, 0.42, 4), w: 0.45 });
+  }
+  for (const sg of segs) for (let i = 0; i < sg.p.length; i += 2) sg.p[i] /= L; // u px -> share of the beam
+  return segs;
+}
+function braidDraw(ctx, bm, ax, ay, bx, by) {
+  const t = bm.t, L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+  // (the Lancer's own energy lance fills the line itself: the braid winds round it, never over its middle)
+  const lance = !!SKILLS[bm.o?.sk]?.m?.lance, amp = lance ? 18 : 11;
+  const st = bm._braid || (bm._braid = { t, s: [0, 1, 2].map((i) => ({ hold: 0, hi: i * 2, segs: null, w: [] })) }), fr = clamp((t - st.t) * 60, 0, 4);
+  st.t = t;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#060818'; ctx.globalAlpha = 0.4; // a dark hairline under each strand: crisp over the lance
-  for (const pts of BRAID) run(pts, 3.5, 0.4);
-  ctx.globalCompositeOperation = 'lighter';
-  if (!lance) { ctx.strokeStyle = deep(BLUE, 0.5); ctx.globalAlpha = 0.16; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
-  const K = fxK();
-  BRAID.forEach((pts, s) => { // three coloured strands (cyan, blue, violet): saturated bodies, thin cores, no white
-    ctx.strokeStyle = deep(BRAID_C[s], 0.35); ctx.globalAlpha = 0.55 * K; run(pts, 3.5, 0.3);
-    ctx.strokeStyle = BRAID_C[s]; ctx.globalAlpha = 0.95; run(pts, 1.6, 0.5);
+  if (!lance) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(BLUE, 0.5); ctx.globalAlpha = 0.14; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); }
+  st.s.forEach((sd, s) => {
+    if ((sd.hold -= fr) <= 0 || !sd.segs) { sd.hold = HOLDS[sd.hi++ % HOLDS.length]; sd.segs = braidStrand(s, L, amp, t); }
+    const W = sd.segs.map((sg, i) => { // into world px along the beam as it is now
+      const q = sd.w[i] || (sd.w[i] = { p: [], w: sg.w }), p = q.p; p.length = sg.p.length;
+      for (let k = 0; k < sg.p.length; k += 2) { const f = sg.p[k], v = sg.p[k + 1]; p[k] = ax + (bx - ax) * f + nx * v; p[k + 1] = ay + (by - ay) * f + ny * v; }
+      return q;
+    });
+    W.length = sd.segs.length;
+    const a = 0.85 + 0.15 * Math.sin(t * 50 + s * 2);
+    underlay(ctx, W, 1.9, 1.1, LINK); // (a dark hairline: crisp over the lance and a bright floor)
+    drawBoltP(ctx, W, BRAID_C[s], a, 2.1, '#eef6ff', 0.75, deep(BRAID_C[s], 0.3), LINK);
+    const P = W[0].p, n = P.length / 2 - 1, f = 0.12 + ((t * 3 + s / 3) % 1) * 0.76, i = Math.round(f * n) * 2; // a pulse riding the strand
+    hot(ctx, P[i], P[i + 1], 3.5, BRAID_C[s], 0.7);
   });
-  for (let j = 0; j < 3; j++) { const f = 0.12 + ((t * 3 + j / 3) % 1) * 0.8, i = Math.round(f * n) * 2, pts = BRAID[j]; hot(ctx, pts[i], pts[i + 1], 3.5, BRAID_C[j], 0.75); } // pulses riding the strands
   glow(ctx, bx, by, 13, BLUE, 0.5); star(ctx, bx, by, 11 + 3 * noise2(t * 20, 1), LIGHT, 0.75, t * 5); hot(ctx, bx, by, 2.5, '#ffffff', 0.9); // (nothing at the hand: the hero stays visible)
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   return true;

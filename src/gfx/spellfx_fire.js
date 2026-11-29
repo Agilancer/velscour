@@ -900,8 +900,8 @@ function nadoDraw(ctx, ar) {
   g.addColorStop(0, 'rgba(70,20,6,0.25)'); g.addColorStop(0.35, 'rgba(60,18,8,0.6)'); g.addColorStop(0.7, 'rgba(40,26,20,0.82)'); g.addColorStop(1, 'rgba(46,36,30,0.9)');
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.fillStyle = g; shape(1); ctx.fill();
   g = ctx.createLinearGradient(0, Yf, 0, Yf - H);
-  g.addColorStop(0, pal[1]); g.addColorStop(0.2, pal[2]); g.addColorStop(0.5, pal[4]); g.addColorStop(0.85, 'rgba(0,0,0,0)');
-  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55 * k; ctx.fillStyle = g; shape(0.62); ctx.fill();
+  g.addColorStop(0, pal[2]); g.addColorStop(0.2, pal[2]); g.addColorStop(0.5, pal[4]); g.addColorStop(0.85, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * k; ctx.fillStyle = g; shape(0.62); ctx.fill();
   ctx.lineJoin = 'round'; // its flanks lit by the fire inside, fading up the funnel
   for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
     const f0 = i / N, f1 = (i + 1) / N;
@@ -918,7 +918,7 @@ function nadoDraw(ctx, ar) {
     ctx.drawImage(tongueSprite(pal[f < 0.25 ? 1 : f < 0.5 ? 2 : 3], (i + b) % 3), -L * 0.45, -L, L * 0.9, L);
     ctx.setTransform(T);
   }
-  hot(ctx, X, Yf - 4, 7, pal[0], 0.85 * k); glow(ctx, X, Yf - 6, 16, pal[2], 0.5 * k); // the white-yellow foot, ~12 px
+  hot(ctx, X, Yf - 4, 4.5, pal[0], 0.7 * k); glow(ctx, X, Yf - 6, 10, pal[2], 0.38 * k); // the white-yellow foot, small (its targets stay in view)
   crown(true);
   debris(true);
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
@@ -938,7 +938,7 @@ const RAMPS = new Map();
 function serpRamp(pal) { // the body's heat ramp, neck to tail: lit (dorsal) and shaded (belly) tones
   let r = RAMPS.get(pal);
   if (r) return r;
-  const keys = [pal[0], pal[1], pal[2], pal[3], pal[4], pal[5], '#3a2c26', '#2a221e'], N = 24;
+  const keys = [pal[1], pal[2], pal[3], pal[4], pal[5], '#3a2c26', '#2a221e'], N = 24;
   const top = Array.from({ length: N }, (_, i) => { const u = (i / (N - 1)) * (keys.length - 1), j = Math.min(keys.length - 2, Math.floor(u)); return mixHex(keys[j], keys[j + 1], u - j); });
   r = { top, belly: top.map((c, i) => mixHex(c, '#1a0502', 0.55 + 0.2 * (i / N))) };
   RAMPS.set(pal, r);
@@ -1032,15 +1032,19 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
     ctx.globalCompositeOperation = 'lighter'; // the heat round it, kept low
     for (let i = 1; i < n; i += 3) glow(ctx, p[i * 2], p[i * 2 + 1], W(i / n) * 2.4 + 4, pal[3], 0.22 * (1 - i / n));
     ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
-    for (let i = n - 2; i >= 0; i--) { // a soft dark edge, then the shaded belly, then the lit back: a tube of fire
-      const f = i / (n - 1);
-      ctx.strokeStyle = '#140502'; ctx.globalAlpha = 0.5 * Math.min(1, f * 5, (1 - f) * 3); seg(i, W(f) * 2 + 2.5, 0.8);
-    }
-    ctx.globalAlpha = 1;
-    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.belly, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.8); }
+    for (let i = n - 2; i >= 0; i -= 2) glow(ctx, p[i * 2], p[i * 2 + 1] + 3, W(i / n) * 1.7 + 3, '#140502', 0.3 * Math.min(1, (1 - i / n) * 3)); // a soft shadow under it (no outline)
+    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.belly, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.8); } // the shaded belly, then the lit back
     for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.top, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.05, -W(f) * 0.34); }
-    ctx.globalCompositeOperation = 'lighter'; // the hot spine
-    for (let i = 0; i < n - 1; i++) { const f = i / (n - 1); if (f > 0.7) break; ctx.strokeStyle = col(RMP.top, Math.max(0, f - 0.12)); ctx.globalAlpha = 0.55 * (1 - f / 0.7); seg(i, Math.max(1, W(f) * 0.38), -W(f) * 0.45); }
+    for (let i = 1; i < n - 1; i++) { // its plates: a dark seam across the body between each two, a bright centre on each
+      const f = i / (n - 1);
+      if (f > 0.8) break;
+      let tx = p[i * 2 + 2] - p[i * 2 - 2], ty = p[i * 2 + 3] - p[i * 2 - 1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const w = W(f), cx = p[i * 2], cy = p[i * 2 + 1] - w * 0.3;
+      if (i % 2) {
+        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#3a0c04'; ctx.globalAlpha = 0.6 * (1 - f * 0.6); ctx.lineWidth = Math.max(1, Math.round(w * 0.3));
+        ctx.beginPath(); ctx.moveTo(cx + ty * w * 0.95 - tx, cy - tx * w * 0.95 - ty); ctx.quadraticCurveTo(cx + tx * 1.5, cy + ty * 1.5, cx - ty * w * 0.8 - tx, cy + tx * w * 0.8 - ty); ctx.stroke();
+      } else { ctx.globalCompositeOperation = 'lighter'; glow(ctx, cx, cy - w * 0.15, w * 1.05, col(RMP.top, Math.max(0, f - 0.15)), 0.5 * (1 - f)); }
+    }
     // the dorsal ridge: a dark plate every other point; flame tongues stream back off every plate and between them (~0.25 s
     // licks, each on its own clock), smaller ones off the belly: the silhouette is flame, not a tube
     for (let i = 1; i < n - 2; i++) {
@@ -1071,30 +1075,40 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
   const poly = (q, f = pt) => { ctx.beginPath(); q.forEach(([u, v], i) => { const [qx, qy] = f(u, v); ctx[i ? 'lineTo' : 'moveTo'](qx, qy); }); ctx.closePath(); };
   const tri = (q, f = pt) => { const [ax, ay] = f(q[0], q[1]), [bx, by] = f(q[2], q[3]), [dx, dy] = f(q[4], q[5]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx, dy); ctx.closePath(); };
   ctx.globalCompositeOperation = 'lighter';
-  const [gx, gy] = pt(0.35, 0.05);
+  const [gx, gy] = pt(0.35, 0.05), [hx0, hy0] = pt(-0.6, -0.5);
   glow(ctx, gx, gy, 30 * s, pal[3], 0.36); // its glow: under 1.5x the head
+  glow(ctx, hx0, hy0, 22 * s, pal[4], 0.4); // the fire behind the horns: they stand dark against it on any floor
+  { const T = ctx.getTransform(); // flames licking back off the crown, behind the skull: the silhouette is fire
+    for (let j = 0; j < 4; j++) {
+      const [fx, fy] = pt(-0.4 + j * 0.2, -0.36 - 0.08 * Math.sin(j * 2.1)), L = (12 + 6 * Math.sin(t * (13 + j * 3) + j * 1.9)) * s * (j === 3 ? 0.6 : 1);
+      ctx.translate(fx, fy); ctx.rotate(Math.atan2(-c * (0.5 + 0.12 * j), sn * 0.5 + 0.75)); // (back along it and up) ctx.globalAlpha = 0.8; ctx.drawImage(tongueSprite(j % 2 ? pal[3] : pal[2], j % 3), -L * 0.32, -L, L * 0.64, L); ctx.setTransform(T);
+    }
+  }
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#160602';
   for (const h of HORNS) { // horns and a jaw spike swept back, dark
     const [ax, ay] = pt(h[0], h[1]), [bx, by] = pt(h[2], h[3]), [tx2, ty2] = pt(h[4], h[5]), [dx, dy] = pt(h[6], h[7]);
     ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(bx, by, tx2, ty2); ctx.quadraticCurveTo((bx + dx) / 2, (by + dy) / 2, dx, dy); ctx.closePath(); ctx.fill();
   }
-  ctx.fillStyle = '#2a0c05'; poly(HEAD_LO, lo); ctx.fill(); // the lower jaw, dropped
+  ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = pal[3]; ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.5; // their undersides lit from the fire below
+  for (const h of HORNS.slice(0, 2)) { const [tx2, ty2] = pt(h[4], h[5]), [dx, dy] = pt(h[6], h[7]), [bx, by] = pt(h[2], h[3]); ctx.beginPath(); ctx.moveTo(dx, dy); ctx.quadraticCurveTo((bx + dx) / 2, (by + dy) / 2, tx2, ty2); ctx.stroke(); }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  { const [ax, ay] = lo(0.4, 0.08), [bx, by] = lo(0.4, 0.3), g = ctx.createLinearGradient(ax, ay, bx, by); // the lower jaw, dropped: hot inside, dark below
+    g.addColorStop(0, pal[3]); g.addColorStop(0.45, pal[5]); g.addColorStop(1, '#2a0c05'); ctx.fillStyle = g; poly(HEAD_LO, lo); ctx.fill(); }
   ctx.globalCompositeOperation = 'lighter'; // the fire in its throat, between the jaws, and a lick of it out of the mouth
   const [mx, my] = pt(0.5, 0.2);
   glow(ctx, mx, my, 11 * s, pal[2], 0.7); hot(ctx, mx, my, 5 * s, pal[1], 0.75);
   { const T = ctx.getTransform(), [fx, fy] = pt(0.8, 0.16), L = (13 + 4 * Math.sin(t * 23)) * s; ctx.translate(fx, fy); ctx.rotate(a + Math.PI / 2 + 0.25 * fl); ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[2], 1), -L * 0.3, -L, L * 0.6, L); ctx.globalAlpha = 0.8; ctx.drawImage(tongueSprite(pal[1], 2), -L * 0.14, -L * 0.6, L * 0.28, L * 0.6); ctx.setTransform(T); }
   ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#f2dcb0'; ctx.globalAlpha = 0.95; // fangs, catching the fire's light
   for (const q of LFANGS) { tri(q, lo); ctx.fill(); }
-  { // the skull: crusted dark, lit hot from the neck behind it
-    const [ax, ay] = pt(-0.52, 0), [bx, by] = pt(1.05, 0), g = ctx.createLinearGradient(ax, ay, bx, by);
-    g.addColorStop(0, pal[3]); g.addColorStop(0.14, pal[5]); g.addColorStop(0.45, '#3e1207'); g.addColorStop(1, '#2a0b05');
+  { // the skull: a dark crown, lit hot along the jaw line and underside from the fire in its throat
+    const [ax, ay] = pt(0.3, -0.5), [bx, by] = pt(0.3, 0.12), g = ctx.createLinearGradient(ax, ay, bx, by);
+    g.addColorStop(0, '#1a0703'); g.addColorStop(0.42, '#3a1006'); g.addColorStop(0.75, pal[5]); g.addColorStop(1, pal[3]);
     ctx.globalAlpha = 1; ctx.fillStyle = g; poly(HEAD_UP); ctx.fill();
+    const [nx0, ny0] = pt(-0.42, 0.06); ctx.globalCompositeOperation = 'lighter'; glow(ctx, nx0, ny0, 12 * s, pal[3], 0.45); ctx.globalCompositeOperation = 'source-over'; // the neck's heat on the back of it
   }
   ctx.fillStyle = '#f2dcb0'; for (const q of FANGS) { tri(q); ctx.fill(); }
   ctx.fillStyle = '#4e1a0a'; poly([[0.06, -0.42], [0.62, -0.26], [0.98, -0.12], [0.6, -0.16], [0.2, -0.24]]); ctx.fill(); // the snout ridge catching light
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; // the crown and snout rim-lit by the fire behind it, the burning eye slit
-  ctx.strokeStyle = pal[2]; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.75; ctx.beginPath(); for (let i = 1; i <= 8; i++) { const [qx, qy] = pt(HEAD_UP[i][0], HEAD_UP[i][1]); ctx[i > 1 ? 'lineTo' : 'moveTo'](qx, qy); } ctx.stroke();
-  ctx.strokeStyle = pal[3]; ctx.lineWidth = 1; ctx.globalAlpha = 0.6; ctx.beginPath(); for (let i = 2; i <= 5; i++) { const [qx, qy] = lo(HEAD_LO[i][0], HEAD_LO[i][1]); ctx[i > 2 ? 'lineTo' : 'moveTo'](qx, qy); } ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; // the burning eye slit
   { const [e0x, e0y] = pt(0.12, -0.3), [e1x, e1y] = pt(0.32, -0.25); ctx.strokeStyle = pal[1]; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.beginPath(); ctx.moveTo(e0x, e0y); ctx.lineTo(e1x, e1y); ctx.stroke(); hot(ctx, (e0x + e1x) / 2, (e0y + e1y) / 2, 3.5 * s, '#fff2b0', 0.9); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
@@ -1204,69 +1218,89 @@ function breathTick(bm, dt) {
 }
 
 // ---------------------------------------------------------------- F8 molten splash
-// The column: stacked lumpy blobs of lava, each in a dark crust shell, punching up and falling back; a ragged crown of
-// blobs splashing off its top and a round splash of lumps at its foot.
+// The column: overlapping lumpy blobs of lava punching up and falling back, each with a dark crust rim (heavier on its
+// shadowed lower right) round a hot core, hottest at the root; a ragged top flinging globs of 2-8 px on arcs, stretched
+// along their flight, that land as glowing spots; a flat splash at its foot and a cooling puddle the crust forms over.
 const LAVA = ['#fff0a0', '#ffc850', '#ff9428', '#f0601a', '#c8380c', '#8a2008'];
-const LAVA_CRUST = ['#3a1206', '#2a0c04', '#1c0803'];
+const LAVA_CRUST = ['#24090a', '#1c0803', '#140602'];
+const gTop = (g, t) => g.H * easeOut3(Math.min(1, t / 0.16)) * (1 - clamp((t - 0.32) / 0.6, 0, 1) ** 2);
 class Geyser {
   constructor(x, y, r) {
-    Object.assign(this, { x, y, r, t: 0, dur: 1.1, add: false, H: 40 + r * 30, W: clamp(11 + r * 4, 11, 18), ph: rand(9) });
-    const nb = 10;
-    this.blobs = Array.from({ length: nb }, (_, i) => ({ f: i / (nb - 1), v: i % 4, j: rand(-1, 1), s: rand(0.85, 1.15) }));
-    this.floes = Array.from({ length: 5 }, (_, i) => ({ f: rand(0.15, 0.85), x: rand(-0.6, 0.6), v: i % 4, s: rand(0.22, 0.36) }));
-    this.crown = Array.from({ length: 6 }, (_, i) => ({ a: (i / 6) * TAU + rand(-0.3, 0.3), sp: rand(0.6, 1.2), up: rand(0.5, 1), v: i % 4, s: rand(0.4, 0.62) }));
-    this.foot = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * TAU + rand(-0.25, 0.25), d: rand(0.85, 1.25), v: (i + 1) % 4, s: rand(0.35, 0.55), h: rand(0.6, 1.2) }));
+    Object.assign(this, { x, y, r, t: 0, dur: 1.1, add: false, H: 40 + r * 30, W: clamp(9 + r * 4, 9, 16), ph: rand(9), globs: [], made: 0, nGlob: fxN(Math.round(Math.min(16, 7 + r * 6))) });
+    const nb = 12;
+    this.blobs = Array.from({ length: nb }, (_, i) => ({ f: i / (nb - 1), v: i % 4, j: rand(-1, 1), s: rand(0.72, 1.22) * (i > nb - 4 ? rand(0.6, 0.9) : 1), dx: i > nb - 4 ? rand(-0.5, 0.5) : 0 }));
+    this.floes = Array.from({ length: 5 }, (_, i) => ({ f: rand(0.2, 0.9), x: rand(-0.5, 0.5), v: i % 4, s: rand(0.16, 0.26) }));
+    this.foot = Array.from({ length: 11 }, (_, i) => ({ a: (i / 11) * TAU + rand(-0.25, 0.25), d: rand(0.75, 1.25), s: rand(0.22, 0.48) }));
   }
-  update(dt) { this.t += dt; light(this.x, this.y, 2 + this.r * 2, 1.3 * (1 - this.t / this.dur), 30, '#ff7a18'); light(this.x, this.y, 1.2 + this.r, 0.9 * (1 - this.t / this.dur), this.H * 0.7); return this.t < this.dur; }
+  update(dt) {
+    const t = (this.t += dt), k = Math.max(0, 1 - t / this.dur);
+    if (k > 0) { light(this.x, this.y, 2 + this.r * 2, 1.3 * k, 30, '#ff7a18'); light(this.x, this.y, 1.2 + this.r, 0.9 * k, this.H * 0.7); }
+    const want = Math.round(this.nGlob * clamp((t - 0.06) / 0.34, 0, 1)), top = gTop(this, t);
+    while (this.made < want) { // globs flung off the ragged top
+      this.made++;
+      const a = rand(TAU), sp = rand(0.5, 2.1), s = 1 + 3 * Math.random() ** 1.6;
+      this.globs.push({ x: this.x + Math.cos(a) * 0.08, y: this.y + Math.sin(a) * 0.08, z: top * rand(0.8, 1), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(40, 140), s, age: 0 });
+    }
+    const map = G.world && G.world.map;
+    this.globs = this.globs.filter((q) => {
+      q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt; q.vz -= 430 * dt;
+      if (map && map.solid(q.x, q.y)) return false;
+      if (q.z <= 0) { spot(q.x, q.y, 1 + q.s * 0.9, 1.6); return false; }
+      return true;
+    });
+    return (t < this.dur || this.globs.length > 0) && t < 3;
+  }
   draw(ctx) {
-    const t = this.t, [x, y] = P(this.x, this.y), up = easeOut3(Math.min(1, t / 0.16)), fall = clamp((t - 0.32) / 0.6, 0, 1);
-    const top = this.H * up * (1 - fall * fall), a = 1 - fall * fall * fall, heat = Math.max(0, 1 - t / 0.95), W = this.W, hi = Math.min(3, Math.floor((1 - heat) * 3.2));
-    // every lump of the splash: [x, y, size, variant, cool]; drawn as one mass: all the crust shells first, then all the
-    // molten bodies inside them (no rims between lumps: one lumpy column with a crusted edge)
-    const L = [], C = [], sk = easeOut3(Math.min(1, t / 0.3)), sa = Math.min(1, (this.dur - t) * 3);
-    const foot = (near) => { for (const q of this.foot) if ((Math.sin(q.a) >= 0) === near) { const d = W * (0.6 + 1.3 * sk) * q.d; L.push([x + Math.cos(q.a) * d, y + Math.sin(q.a) * d * ISO - Math.sin(Math.PI * sk) * 8 * q.h, W * q.s * (1 - fall * 0.4), q.v, 1, sa]); } };
-    foot(false);
-    if (top > 3) {
-      for (const b of this.blobs) { // the column's spine: wobbling on noise, narrowing up
-        const z = top * b.f, bx = x + Math.sin(t * 7 + b.f * 4 + this.ph) * 4 * b.f + b.j * 1.5, w = W * (1 - 0.35 * b.f) * (0.85 + 0.2 * noise2(t * 6 + b.f * 3, this.ph)) * b.s;
-        C.push([bx, y - 3 - z, w, b.v]);
+    const t = this.t, [x, y] = P(this.x, this.y), fall = clamp((t - 0.32) / 0.6, 0, 1), top = gTop(this, t), a = 1 - fall ** 3, heat = Math.max(0, 1 - t / 0.95), W = this.W;
+    const cool = Math.min(2, Math.floor((1 - heat) * 2.4)), sk = easeOut3(Math.min(1, t / 0.28)), sa = Math.min(1, (this.dur - t) * 3);
+    if (t < this.dur) {
+      ctx.globalCompositeOperation = 'source-over';
+      floorGlow(ctx, x, y, W * 2.6, '#140806', 0.55 * (1 - fall * 0.6));
+      ctx.globalCompositeOperation = 'lighter';
+      floorGlow(ctx, x, y, W * 2.6, LAVA[3], 0.35 * heat);
+      // lumps: [x, y, w, h, variant, core colour, alpha]; each drawn as a dark crust (offset down-right) and its hot core
+      const lump = (px, py, w, h, v, ci, al) => {
+        if (w < 0.6 || al <= 0.01) return;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.95 * al; ctx.drawImage(puffSprite(LAVA_CRUST[v % 3], v), px - w * 1.12 + 0.8, py - h * 1.12 + 1, w * 2.24, h * 2.24);
+        ctx.globalAlpha = al; ctx.drawImage(puffSprite(LAVA[ci], (v + 1) % 4), px - w * 0.78 - 0.6, py - h * 0.78 - 0.8, w * 1.56, h * 1.56);
+      };
+      const foot = (near) => { // the flat splash: low lumps sliding out over the floor and settling
+        for (const q of this.foot) if ((Math.sin(q.a) >= 0) === near) {
+          const d = W * (0.5 + 1.4 * sk) * q.d, w = W * q.s * (1 - fall * 0.5);
+          lump(x + Math.cos(q.a) * d, y + Math.sin(q.a) * d * ISO - 1, w, w * 0.5, (q.a * 3) | 0, Math.min(5, 2 + cool + (q.d > 1 ? 1 : 0)), sa);
+        }
+      };
+      foot(false);
+      if (top > 3) for (const b of this.blobs) { // the column: lumps up a wobbling spine, narrowing and cooling up it, the top ones ragged
+        const z = top * b.f, w = W * (1 - 0.32 * b.f) * (0.85 + 0.2 * noise2(t * 6 + b.f * 3, this.ph)) * b.s * 0.62;
+        lump(x + Math.sin(t * 7 + b.f * 4 + this.ph) * 4 * b.f + b.j * 1.5 + b.dx * W, y - 3 - z, w, w, b.v, Math.min(5, 1 + cool + Math.floor(b.f * 2.2)), a);
       }
-      const ct = Math.max(0, t - 0.08), cx = C[C.length - 1][0], cy = C[C.length - 1][1];
-      for (const c of this.crown) { // the ragged crown: lumps splashing off the top on short arcs, sinking as the column falls
-        const d = W * (0.4 + 1.5 * c.sp * easeOut(Math.min(1, ct / 0.45))), h = 12 * c.up * Math.sin(Math.min(Math.PI, ct * 5)) - 30 * ct * ct;
-        L.push([cx + Math.cos(c.a) * d, cy + Math.sin(c.a) * d * 0.4 - h, W * c.s * (1 - fall * 0.5), c.v, fall > 0.3 ? 2 : 1, a]);
+      foot(true);
+      ctx.globalCompositeOperation = 'source-over';
+      if (top > 3) for (const q of this.floes) { // crust floes riding its surface
+        const z = top * q.f, w = W * (1 - 0.32 * q.f) * 0.62;
+        ctx.globalAlpha = 0.85 * a; ctx.drawImage(puffSprite(LAVA_CRUST[0], q.v), x + q.x * w + Math.sin(t * 7 + q.f * 4 + this.ph) * 4 * q.f - w * q.s * 1.2, y - 3 - z - w * q.s, w * q.s * 2.4, w * q.s * 2);
       }
+      ctx.globalCompositeOperation = 'lighter'; // the white-yellow heart at the root, small
+      if (heat > 0) for (const b of this.blobs) { if (b.f > 0.5 || top < 3) break; const z = top * b.f; hot(ctx, x + b.j * 1.5, y - 3 - z, W * 0.34 * (1 - b.f), LAVA[0], 0.7 * heat * (1 - b.f * 1.6)); }
     }
-    foot(true);
-    ctx.globalCompositeOperation = 'source-over';
-    floorGlow(ctx, x, y, W * 2.6, '#140806', 0.55 * (1 - fall * 0.6));
-    ctx.globalCompositeOperation = 'lighter';
-    floorGlow(ctx, x, y, W * 2.8, LAVA[3], 0.4 * heat);
-    // one mass: the crust shells of every lump first (a lumpy dark silhouette), then the molten insides
-    ctx.globalCompositeOperation = 'source-over';
-    for (const [px, py, sz, v] of C) lumpAt(ctx, puffSprite(LAVA_CRUST[fall > 0.2 ? 1 : 0], v), px + 0.5, py + 0.5, sz * 1.3, a);
-    for (const [px, py, sz, v, c, al] of L) lumpAt(ctx, puffSprite(LAVA_CRUST[c], v), px + 0.5, py + 1, sz * 1.28, al);
-    if (C.length > 1) { // the molten column: a continuous tube, yellow-orange at the root cooling to red up the jet
-      ctx.lineCap = 'round'; ctx.globalAlpha = a;
-      for (let i = 0; i < C.length - 1; i++) {
-        ctx.strokeStyle = LAVA[Math.min(5, hi + 1 + Math.floor((i / C.length) * 2.6))]; ctx.lineWidth = (C[i][2] + C[i + 1][2]) * 0.82;
-        ctx.beginPath(); ctx.moveTo(C[i][0], C[i][1]); ctx.lineTo(C[i + 1][0], C[i + 1][1]); ctx.stroke();
-      }
-    }
-    for (const [px, py, sz, v, c, al] of L) lumpAt(ctx, puffSprite(LAVA[Math.min(5, hi + 2 + c)], (v + 1) % 4), px - 0.5, py - 0.5, sz * 0.95, al);
-    if (C.length > 1) {
-      for (const q of this.floes) { const i = Math.min(C.length - 1, Math.round(q.f * (C.length - 1))); lumpAt(ctx, puffSprite(LAVA_CRUST[0], q.v), C[i][0] + q.x * C[i][2] * 0.7, C[i][1], C[i][2] * q.s * 1.4, 0.8 * a); } // crust floes riding the surface
-      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = LAVA[hi]; ctx.lineCap = 'round'; // the hot core up the jet, low-alpha
-      for (let i = 0; i < C.length - 2; i++) { ctx.globalAlpha = 0.5 * heat * a * (1 - i / C.length); ctx.lineWidth = Math.max(1, C[i][2] * 0.5); ctx.beginPath(); ctx.moveTo(C[i][0] - 1, C[i][1]); ctx.lineTo(C[i + 1][0] - 1, C[i + 1][1]); ctx.stroke(); }
+    for (const q of this.globs) { // globs: crusted ellipses stretched along their flight, a hot core leading; a shadow under each
+      const [gx, gy] = P(q.x, q.y, q.z), [fx, fy] = P(q.x, q.y), vx = (q.vx - q.vy) * 32, vy = (q.vx + q.vy) * 16 - q.vz, v = Math.hypot(vx, vy) || 1;
+      const st = 1 + Math.min(1.3, v / 170), ang = Math.atan2(vy, vx), ux = vx / v, uy = vy / v, h = Math.max(0, 1 - q.age / 1.1);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.3; ctx.fillStyle = '#0a0402'; ctx.beginPath(); ctx.ellipse(fx, fy, q.s + 1, (q.s + 1) * ISO, 0, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.95; ctx.fillStyle = LAVA_CRUST[1]; ctx.beginPath(); ctx.ellipse(gx, gy, q.s * st + 0.7, q.s + 0.7, ang, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1; ctx.fillStyle = LAVA[Math.min(5, 2 + Math.round((1 - h) * 3))]; ctx.beginPath(); ctx.ellipse(gx + ux * q.s * 0.3, gy + uy * q.s * 0.3, q.s * st * 0.68, q.s * 0.58, ang, 0, TAU); ctx.fill();
+      if (q.s > 2.4 && h > 0.3) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * h; ctx.fillStyle = LAVA[1]; ctx.beginPath(); ctx.ellipse(gx + ux * q.s * 0.45, gy + uy * q.s * 0.45, q.s * st * 0.32, q.s * 0.28, ang, 0, TAU); ctx.fill(); }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 function magmaSplash(x, y, r, o = {}) {
   addFx(new Geyser(x, y, r));
-  addFx(new FireBlast(x, y, r * 0.5, { noRing: true, sparks: false, heart: 0.55 })); // (molten droplets, not sparks)
-  droplets(x, y, 16, Math.min(14, 5 + r * 5), 1.8 + r * 1.2, EMBER, 1);
-  addFx(new Crust(x, y, r * 0.65, 3, EMBER), 'ground');
+  addFx(new FireBlast(x, y, r * 0.5, { noRing: true, sparks: false, heart: 0.45 })); // (molten globs, not sparks)
+  addFx(new Crust(x, y, r * 0.7, 3, EMBER, { pool: 0.9 }), 'ground'); // the puddle at its foot, crusting over
   for (let i = 0; i < fxN(4); i++) spawn({ type: 'puff', x: x + rand(-0.3, 0.3), y: y + rand(-0.3, 0.3), z: 20, vz: rand(18, 36), life: rand(1.2, 2), size: 6, size1: 18, ramp: SMOKE, alpha: 0.5, v: randi(0, 3), rot: rand(TAU) });
   boom(r, o, 'explode');
 }
