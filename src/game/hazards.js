@@ -717,6 +717,7 @@ export class Dash {
   update(dt) {
     const s = this.src;
     if (s.dead) return false;
+    if (dt <= 0) return true; // a held frame (hit-stop, a stepped test) isn't a wall
     this.t += dt;
     const step = Math.min(this.left, this.speed * dt);
     const moved = this.world.map.move(s, Math.cos(this.ang) * step, Math.sin(this.ang) * step, false);
