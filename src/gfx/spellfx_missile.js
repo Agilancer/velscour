@@ -2,16 +2,19 @@
 // every user (heroes, pets and monsters; orbits and rains draw the same shapes without a trail): fletched arrows on a
 // fine ribbon, hot tracers, spears with a wake, lumpy fireballs licking back, arcane orbs with motes, crackling bolts,
 // wobbling goo, rockets and fused bombs, faceted ice, ghost skulls and wisps, flapping crows, feathers, moths, stars,
-// runes, wind crescents, spinning steel and tumbling stones; light impact bits by family (rate-limited). A monster's
+// runes, wind crescents, spinning steel and tumbling stones; light impact bits by family (rate-limited), goo splats.
+// Skill looks: the Prism Bolt's crystal and split light, the rockets' billowing blasts under a rising smoke ring. A monster's
 // shot keeps its element's colours over a dark bed with a faint hostile halo (a physical orb, bolt or tracer of a
 // monster is hostile red-orange).
 import { G } from '../state.js';
-import { spawn } from './vfx.js';
+import { spawn, addDecal } from './vfx.js';
+import { camera } from '../core/view.js';
+import { sfx } from '../core/audio.js';
 import { Projectile } from '../game/hazards.js';
 import { castSkill } from '../game/skillrun.js';
 import { SKILLS } from '../data/skills.js';
-import { glow, hot, ring, star, streakSprite, puffSprite, tongueSprite, jagPts, runePath, noise1, fxK, deep, light,
-  rand, randi, TAU, clamp, mixHex, HOSTILE, HOSTILE_DARK, HOSTILE_HOT } from './fxkit.js';
+import { glow, hot, ring, star, floorGlow, onFloor, addFx, streakSprite, puffSprite, tongueSprite, jagPts, runePath, noise1, fxK, fxN, deep, light,
+  easeOut, easeOut3, isoX, isoY, ISO, R2PX, rand, randi, TAU, clamp, mixHex, HOSTILE, HOSTILE_DARK, HOSTILE_HOT } from './fxkit.js';
 
 const FIRE = ['#fff8d8', '#ffd860', '#ff9a28', '#ff5a10', '#c02008', '#4a0a04'];
 const ICE = ['#f2fcff', '#a8dcff', '#4a9ae8', '#0c2c66'];
@@ -144,29 +147,26 @@ function bulletDraw(ctx, x, y, a, s, E, t, ex) {
   const L = 30 * s * (pr ? clamp(pr.t * 26, 0.25, 1) : 1); // the tracer stretches out of the muzzle over two frames
   ctx.save(); ctx.translate(x, y); ctx.rotate(a);
   NRM(ctx); ctx.lineCap = 'round';
-  line(ctx, -L * 0.75, 1.1 * s, -2 * s, 0.7 * s, '#160802', 1.6 * s, 0.28); // a hairline under it
-  ADD(ctx);
-  comet(ctx, 0, 0, L, 4.2 * s, C[3], 0.75);
-  comet(ctx, 0, 0, L * 0.7, 2.4 * s, C[2], 0.9);
-  comet(ctx, 0, 0, L * 0.38, 1.5 * s, C[1], 1);
-  glow(ctx, 0, 0, 7 * s, C[3], 0.55);
-  hot(ctx, 0, 0, 3.4 * s, C[1], 0.9);
-  hot(ctx, 0.5 * s, 0, 1.5 * s, C[0], 1);
+  line(ctx, -L * 0.8, 0.8 * s, -1.5 * s, 0.6 * s, '#160802', 1.2 * s, 0.3); // a hairline under it, along its line
+  ADD(ctx); // a thin hot tracer: the brightest at the slug, fading back toward the muzzle
+  comet(ctx, 0, 0, L, 2.6 * s, C[3], 0.7);
+  comet(ctx, 0, 0, L * 0.72, 1.4 * s, C[2], 0.95);
+  comet(ctx, 0, 0, L * 0.4, 0.9 * s, C[1], 1);
+  glow(ctx, 0, 0, 3 * s, C[2], 0.5);
+  hot(ctx, 0.4 * s, 0, 1.5 * s, C[0], 0.95);
   ctx.restore();
 }
-function bulletTrail(x, y, z, E, dt, s) {
+function bulletTrail(x, y, z, E, dt, s) { // a rare mote off the slug, flat (no vertical streaks)
   const q = busy(), P = pal(E, false), C = P.phys ? TRACER : [P.core, P.core, P.glow, P.deep];
-  if (chance(dt * 16 * q)) {
-    const a = rand(TAU), v = rand(0.5, 1.6);
-    spawn({ type: 'spark', x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: rand(-10, 40), g: 160, drag: 2, life: rand(0.1, 0.2), size: 0.7 * s, ramp: [C[1], C[2], C[3]], hot: C[0], hotV: 120, len: 6, add: true });
-  }
+  if (chance(dt * 5 * q)) spawn({ type: 'ember', x, y, z, vx: rand(-0.3, 0.3), vy: rand(-0.3, 0.3), vz: rand(-4, 4), drag: 3, life: rand(0.08, 0.16), size: 0.5 * s, ramp: [C[1], C[2], C[3]], add: true, seed: rand(9) });
 }
 
 // ================================================================ spears, javelins, bones: a shaft with a wake
 function spearDraw(ctx, x, y, a, s, E, t, ex, kind) {
   const pr = ex.pr, P = pal(E, isFoe(ex)), K = fxK(), el = !P.phys, ice = E.name === 'Cold';
   const bone = kind === 'bone' || !!(pr && pr.src && pr.src.classId === 'necromancer'), L = (kind === 'javelin' ? 16 : 19) * s;
-  const wc = el ? P.glow : bone ? '#e4d8c0' : '#c8d8ea', wd = el ? P.deep : bone ? '#5a5040' : '#34465a';
+  const gh = P.foe ? HOSTILE : '#8a62e0'; // a bone's ghost rim: necromantic violet (a monster's: hostile)
+  const wc = el ? P.glow : bone ? '#e4d8c0' : '#c8d8ea', wd = el ? P.deep : bone ? deep(gh, 0.3) : '#34465a';
   if (pr) { const h = hist(pr, x, y, 7); ADD(ctx); tail(ctx, h, 3.6 * s, wd, 0.5 * K); tail(ctx, h, 1.3 * s, wc, 0.42 * K, 5); }
   ctx.save(); ctx.translate(x, y); ctx.rotate(a); if (Math.cos(a) < 0) ctx.scale(1, -1);
   ADD(ctx); // the wake: slivers peeling back from the point like water round a prow
@@ -183,7 +183,9 @@ function spearDraw(ctx, x, y, a, s, E, t, ex, kind) {
     poly(ctx, ICE[1], 1, L * 1.12, 0, L * 0.3, -2.7 * s, L * 0.1, 0.3 * s);
     poly(ctx, ICE[0], 0.9, -L * 0.3, -1 * s, -L * 0.65, -4.4 * s, -L * 0.45, -0.8 * s); // a splinter crystal off its back
     line(ctx, L * 1.05, 0, -L * 0.8, 0.2 * s, '#ffffff', 0.7 * s, 0.8);
-  } else if (bone) { // a knuckled bone shaft and a sharp ivory point
+  } else if (bone) { // a knuckled bone shaft and a sharp ivory point, a faint ghost-violet rim round it
+    ADD(ctx); line(ctx, -L * 1.05, 0, L * 1.2, 0, deep(gh, 0.25), 7.5 * s, 0.34 * K); line(ctx, -L * 0.95, 0, L * 1.15, 0, gh, 5 * s, 0.3 * K); glow(ctx, L * 0.9, 0, 9 * s, deep(gh, 0.3), 0.5);
+    NRM(ctx);
     line(ctx, -L, 0, L * 0.62, 0, '#2a2018', 3.8 * s, 0.85);
     line(ctx, -L, 0, L * 0.62, 0, '#d4c6a6', 2.4 * s, 1);
     line(ctx, -L * 0.9, -0.7 * s, L * 0.55, -0.7 * s, '#f2e8d2', 0.8 * s, 0.9);
@@ -214,35 +216,78 @@ function spearTrail(x, y, z, E, dt, s) {
   if (E.name === 'Poison' && chance(dt * 5 * q)) drip(x, y, z, P.glow, 1);
 }
 
-// ================================================================ the fireball: a lumpy burning head, licks streaming back
+// ================================================================ the fireball: a lumpy burning head licking up and back,
+// a trail of puffs cooling yellow -> orange -> red -> smoke, a pool of its light on the floor
+/** the point d px back along a head-first path (and the path's direction there), or null past its end */
+function along(h, d) {
+  for (let i = 0; i + 3 < h.length; i += 2) {
+    const dx = h[i] - h[i + 2], dy = h[i + 1] - h[i + 3], L = Math.hypot(dx, dy);
+    if (d <= L) { const k = L ? d / L : 0; return [h[i] - dx * k, h[i + 1] - dy * k, L ? dx / L : 1, L ? dy / L : 0]; }
+    d -= L;
+  }
+  return null;
+}
+const FBT = ['#ffd860', '#ffbc40', '#ff9426', '#ff6a18', '#e8400e', '#b02a0a']; // the trail's puffs, cooling back
 function fireballDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, P = pal(E, isFoe(ex)), F = P.fire, K = fxK(), r = 8.5 * s, sd = pid(pr), ca = Math.cos(a), sa = Math.sin(a), lo = LO, nt = lo ? 3 : 5;
-  bed(ctx, x - ca * r * 0.5, y - sa * r * 0.5 + r * 0.2, r * 1.7, P, 0.32); // a smoky dark bed, a little behind
+  const pr = ex.pr, P = pal(E, isFoe(ex)), F = P.fire, K = fxK(), r = 10 * s, sd = pid(pr), ca = Math.cos(a), sa = Math.sin(a), lo = LO, nt = lo ? 3 : 5;
+  const ramp = E.name === 'Fire' ? FBT : [F[1], F[1], F[2], F[2], F[3], F[4]], fr = ((t * 14) | 0);
+  if (pr && pr.z > 4 && !lo && G.world && G.world.map.isFloor(pr.x, pr.y)) { ADD(ctx); floorGlow(ctx, x, y + pr.z, r * 2.8, deep(F[3], 0.3), 0.42 * clamp(1.3 - pr.z / 90, 0.4, 1)); } // its light on the floor
+  bed(ctx, x - ca * r * 0.3, y - sa * r * 0.3 + r * 0.15, r * 1.6, P, 0.3);
+  if (pr) { // the trail: puffs at even steps back along its path, each on its own noisy offset, cooling into smoke
+    const h = hist(pr, x, y, 14), n = lo ? 5 : 8, pts = [];
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1), q = along(h, r * 0.45 + i * 6 * s * (lo ? 1.5 : 1));
+      if (!q) break;
+      const o = noise1(t * 5 + i * 1.7, sd) * r * 0.55 * (0.3 + k), rr = r * (0.55 + 0.6 * k) * (0.7 + 0.5 * Math.abs(noise1(t * 9 + i * 2.3, sd + 3)));
+      pts.push(q[0] - q[3] * o, q[1] + q[2] * o - k * k * 8 * s, rr, k, i);
+    }
+    const puff = (j, col, sc, al, ox = 0, oy = 0) => { // a lumpy puff, turned on its own spin so no two read as the same round bead
+      const rr = pts[j + 2] * sc; if (rr < 0.6) return;
+      ctx.save(); ctx.translate(pts[j] + ox, pts[j + 1] + oy); ctx.rotate(pts[j + 4] * 2.1 + t * (pts[j + 4] % 2 ? 3 : -3)); ctx.globalAlpha = al;
+      ctx.drawImage(puffSprite(col, (pts[j + 4] + fr) % 4), -rr, -rr * 0.85, rr * 2, rr * 1.7); ctx.restore();
+    };
+    NRM(ctx); // the cooled part: grey smoke with volume (normal blend), and soot under the older flame so the trail has dark gaps
+    for (let j = pts.length - 5; j >= 0; j -= 5) {
+      const k = pts[j + 3];
+      if (k > 0.6) puff(j, k > 0.85 ? '#5a4c44' : '#6a5a4e', 1.2, 0.55 * (1.3 - k));
+      else if (k > 0.2) puff(j, '#2a1008', 1.1, 0.4 * k + 0.1, 1.5 * s, 2 * s);
+    }
+    ADD(ctx); // the fire puffs, back to front, cooling yellow -> orange -> red
+    for (let j = pts.length - 5; j >= 0; j -= 5) {
+      const k = pts[j + 3]; if (k > 0.86) continue;
+      puff(j, ramp[Math.min(5, (k * 6.4) | 0)], 1 - 0.4 * k, (0.78 - 0.5 * k) * K * (pts[j + 4] % 2 ? 0.8 : 1));
+    }
+  }
   ADD(ctx);
-  if (pr) { const h = hist(pr, x, y, 7); tail(ctx, h, r * 0.95, F[4], 0.42 * K); tail(ctx, h, r * 0.55, F[3], 0.5 * K, 5); }
-  glow(ctx, x, y, r * 2.7, deep(F[3], 0.4), lo ? 0.25 : 0.5);
+  glow(ctx, x, y, r * 2.6, deep(F[3], 0.22), lo ? 0.4 : 0.75); // the ball's halo: as big and warm as the old look's
   const T = ctx.getTransform();
   for (let i = 5 - nt; i < 5; i++) { // licks streaming back: pointed tips, round bellies, each on its own noisy beat
     const off = (i - 2) * 0.3 + noise1(t * 6 + i * 3.1, sd) * 0.28, mid = i === 1 || i === 2 || i === 3;
-    const len = r * (mid ? 2.3 : 1.6) * (0.8 + 0.35 * noise1(t * 9 + i * 1.7, sd + 5)), w = r * (mid ? 1.15 : 0.85), q = a + Math.PI + off;
+    const len = r * (mid ? 2 : 1.4) * (0.8 + 0.35 * noise1(t * 9 + i * 1.7, sd + 5)), w = r * (mid ? 1.1 : 0.8), q = a + Math.PI + off;
     ctx.setTransform(T); ctx.translate(x + Math.cos(q) * r * 0.25, y + Math.sin(q) * r * 0.25); ctx.rotate(q + Math.PI / 2);
-    ctx.globalAlpha = (mid ? 0.85 : 0.7) * K; ctx.drawImage(tongueSprite(F[i === 2 ? 2 : 3], i % 3), -w / 2, -len, w, len);
+    ctx.globalAlpha = (mid ? 0.8 : 0.65) * K; ctx.drawImage(tongueSprite(F[i === 2 ? 2 : 3], i % 3), -w / 2, -len, w, len);
+  }
+  if (!lo) for (let i = 0; i < 4; i++) { // licks off the ball's rim, bent upward (flame rises)
+    const b = a + Math.PI + (i - 1.5) * 0.85 + noise1(t * 7 + i * 2.2, sd + 9) * 0.35, q = Math.atan2(Math.sin(b) - 0.9, Math.cos(b));
+    const len = r * (0.9 + 0.6 * Math.max(0, noise1(t * 11 + i * 1.3, sd + 11))), w = r * 0.62;
+    ctx.setTransform(T); ctx.translate(x + Math.cos(b) * r * 0.55, y + Math.sin(b) * r * 0.5); ctx.rotate(q + Math.PI / 2);
+    ctx.globalAlpha = 0.75 * K; ctx.drawImage(tongueSprite(F[i % 2 ? 2 : 1], (i + fr) % 3), -w / 2, -len, w, len);
   }
   ctx.setTransform(T);
   for (let i = 0; i < nt; i++) { // the churning body: lumpy puffs rolling round a leading core
-    const q = t * (5 + i * 1.3) * (i % 2 ? 1 : -1) + i * 1.26 + noise1(t * 4 + i, sd) * 1.2, d = r * (0.28 + 0.1 * noise1(t * 7 + i * 2, sd + 1)), rr = r * (0.7 + 0.12 * noise1(t * 8 + i, sd + 2));
-    ctx.globalAlpha = 0.62 * K; ctx.drawImage(puffSprite(F[1 + (i % 3)], i % 4), x + Math.cos(q) * d - rr, y + Math.sin(q) * d * 0.85 - rr, rr * 2, rr * 2);
+    const q = t * (5 + i * 1.3) * (i % 2 ? 1 : -1) + i * 1.26 + noise1(t * 4 + i, sd) * 1.2, d = r * (0.28 + 0.1 * noise1(t * 7 + i * 2, sd + 1)), rr = r * (0.72 + 0.12 * noise1(t * 8 + i, sd + 2));
+    ctx.globalAlpha = 0.66 * K; ctx.drawImage(puffSprite(F[1 + (i % 3)], i % 4), x + Math.cos(q) * d - rr, y + Math.sin(q) * d * 0.85 - rr, rr * 2, rr * 2);
   }
-  hot(ctx, x + ca * r * 0.18, y + sa * r * 0.18, r * 0.72, F[1], 0.75);
-  hot(ctx, x + ca * r * 0.3, y + sa * r * 0.3, Math.max(1.6, r * 0.26), F[0], 0.95); // the only white-hot: a small heart at the front
+  hot(ctx, x + ca * r * 0.16, y + sa * r * 0.16, r * 0.8, F[1], 0.85);
+  hot(ctx, x + ca * r * 0.3, y + sa * r * 0.3, Math.max(1.6, r * 0.22), F[0], 0.9); // the only white-hot: a small heart at the front
   NRM(ctx);
 }
 function fireballTrail(x, y, z, E, dt, s) {
   const q = busy(), F = pal(E, false).fire;
   if (chance(dt * 34 * q)) embers(x, y, z, [F[1], F[2], F[3], F[4]], 1, { vz: rand(8, 34), life: rand(0.25, 0.55), size: rand(0.6, 1.1) * s, fl: rand(18, 30) });
   if (chance(dt * 24 * q)) spawn({ type: 'puff', x: x + rand(-0.04, 0.04), y: y + rand(-0.04, 0.04), z: z + rand(-2, 2), vz: rand(4, 16), life: rand(0.12, 0.22), size: rand(3.5, 5.5) * s, size1: rand(1, 2) * s, ramp: [F[1], F[2], F[3], F[4]], v: randi(0, 3), alpha: 0.5, add: true });
-  if (chance(dt * 9 * q)) spawn({ type: 'puff', x, y, z: z + rand(0, 4), vz: rand(10, 22), drag: 1, life: rand(0.45, 0.75), size: rand(2, 3) * s, size1: rand(5, 8) * s, ramp: ['#4a3a30', '#2e2622', '#1c1816'], v: randi(0, 3), alpha: 0.2, rot: rand(TAU) });
-  lit(x, y, z, 2.4, 0.7, F[2]);
+  if (chance(dt * 13 * q)) spawn({ type: 'puff', x: x + rand(-0.04, 0.04), y: y + rand(-0.04, 0.04), z: z + rand(2, 6), vx: rand(-0.2, 0.2), vy: rand(-0.2, 0.2), vz: rand(10, 22), drag: 1, life: rand(0.6, 1), size: rand(3, 4.5) * s, size1: rand(8, 12) * s, ramp: ['#5a4a40', '#3e3430', '#2a2420'], v: randi(0, 3), alpha: 0.36, rot: rand(TAU), vr: rand(-1, 1) });
+  lit(x, y, z, 2.6, 0.8, F[2]);
 }
 
 // ================================================================ orbs: an inner swirl, a broken skin, orbiting motes
@@ -250,18 +295,27 @@ function orbDraw(ctx, x, y, a, s, E, t, ex) {
   const pr = ex.pr, P = pal(E, isFoe(ex) || E.name === 'Physical'), K = fxK(), r = 7.5 * s, sd = pid(pr), dark = E.name === 'Shadow', lo = LO;
   bed(ctx, x, y, r * 1.7, P, dark ? 0.6 : 0.4);
   ADD(ctx);
-  if (pr) { const h = hist(pr, x, y, 6); tail(ctx, h, r * 0.75, P.deep, 0.45 * K); tail(ctx, h, r * 0.3, P.glow, 0.45 * K, 4); }
+  if (pr) { const h = hist(pr, x, y, 5); tail(ctx, h, r * 0.6, P.deep, 0.32 * K); tail(ctx, h, r * 0.25, P.glow, 0.35 * K, 4); }
   glow(ctx, x, y, r * 2.8, P.deep, lo ? 0.25 : 0.5);
-  if (dark) { NRM(ctx); ctx.globalAlpha = 0.9; ctx.fillStyle = '#0c0012'; ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, TAU); ctx.fill(); ADD(ctx); } // void: a dark body, a bright rim
-  else glow(ctx, x, y, r * 1.5, P.glow, lo ? 0.3 : 0.5);
-  ctx.lineCap = 'round';
-  for (let k = 0; k < 2; k++) for (let j = 0; j < (lo ? 1 : 3); j++) { // the swirl: two arms winding in, thinning to the centre
-    const b = t * 7 + k * Math.PI + sd + j * 0.7, rr = r * (0.78 - j * 0.2);
-    ctx.strokeStyle = j ? P.glow : P.core; ctx.globalAlpha = (0.85 - j * 0.15) * K; ctx.lineWidth = (2 - j * 0.5) * s;
-    ctx.beginPath(); ctx.ellipse(x, y, rr, rr * 0.85, 0, b, b + 1.1); ctx.stroke();
+  glow(ctx, x, y, r * 1.5, P.glow, lo ? 0.3 : dark ? 0.35 : 0.45);
+  NRM(ctx); // a body of the element's mid tone: the swirl reads against it like veins in a marble
+  ctx.globalAlpha = 0.92; ctx.fillStyle = mixHex(P.dark, '#000000', 0.55); ctx.beginPath(); ctx.arc(x, y, r * 1.02, 0, TAU); ctx.fill();
+  ctx.globalAlpha = dark ? 0.9 : 0.85; ctx.fillStyle = dark ? '#0c0012' : mixHex(P.dark, P.glow, 0.45); ctx.beginPath(); ctx.arc(x, y, r * 0.92, 0, TAU); ctx.fill();
+  ADD(ctx); ctx.lineCap = 'round';
+  const arms = lo ? 2 : 3;
+  for (let k = 0; k < arms; k++) { // the swirl: arms winding out of the heart, widening to the rim
+    const b = t * 6.5 + (k * TAU) / arms + sd;
+    let x0 = x, y0 = y;
+    for (let j = 1; j <= 6; j++) {
+      const u = j / 6, q = b + u * 2.4, rr = r * 0.9 * u, x1 = x + Math.cos(q) * rr, y1 = y + Math.sin(q) * rr * 0.88;
+      ctx.strokeStyle = u < 0.5 ? P.hi : P.glow; ctx.globalAlpha = (0.7 - u * 0.3) * K; ctx.lineWidth = (0.6 + u * 1.5) * s;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); x0 = x1; y0 = y1;
+    }
   }
-  hot(ctx, x, y, r * 0.55, P.core, dark ? 0.55 : 0.75);
-  hot(ctx, x, y, Math.max(1.4, r * 0.2), '#ffffff', 0.9);
+  ctx.strokeStyle = P.glow; ctx.globalAlpha = 0.7 * K; ctx.lineWidth = 1.2 * s; ctx.beginPath(); ctx.arc(x, y, r * 0.95, 0, TAU); ctx.stroke(); // its rim, lit
+  glow(ctx, x, y, r * 1.1, P.glow, 0.3); // a veil of its own light over the swirl, so it reads as depth in a sphere, not a printed spiral
+  hot(ctx, x, y, r * 0.55, P.core, dark ? 0.6 : 0.8);
+  hot(ctx, x, y, Math.max(1.4, r * 0.18), '#ffffff', 0.9);
   ctx.strokeStyle = dark ? P.glow : P.core; ctx.globalAlpha = (dark ? 0.85 : 0.45) * K; ctx.lineWidth = dark ? 1.4 : 1; // the broken skin
   ctx.beginPath(); ctx.ellipse(x, y, r * 1.08, r, 0, t * 3 + sd, t * 3 + sd + (dark ? 4.2 : 3.4)); ctx.stroke();
   for (let i = 0; i < (lo ? 1 : 3); i++) { // motes on tilted orbits, dimmer behind
@@ -275,6 +329,135 @@ function orbTrail(x, y, z, E, dt, s) {
   if (chance(dt * 26 * q)) embers(x, y, z, [P.core, P.glow, P.deep], 1, { size: rand(0.6, 1) * s });
   lit(x, y, z, 2, 0.5, P.glow);
 }
+
+// ================================================================ the prism bolt: a spinning crystal splitting its light
+const RGB = [['#ff2848', '#a00818'], ['#38ff70', '#0a8030'], ['#3c70ff', '#1028b0']];
+/** a head-first path pushed sideways by d px, more the further back (light fanning out of a prism) */
+function fan(h, d, grow) {
+  const n = h.length >> 1, o = [];
+  for (let i = 0; i < n; i++) {
+    const i0 = i ? i - 1 : 0, i1 = i < n - 1 ? i + 1 : n - 1, dx = h[i0 * 2] - h[i1 * 2], dy = h[i0 * 2 + 1] - h[i1 * 2 + 1], L = Math.hypot(dx, dy) || 1, k = d * (1 + i * grow);
+    o.push(h[i * 2] - (dy / L) * k, h[i * 2 + 1] + (dx / L) * k);
+  }
+  return o;
+}
+function prismDraw(ctx, x, y, a, s, E, t, ex) {
+  const pr = ex.pr, P = pal(E, isFoe(ex)), K = fxK(), r = 6.2 * s, sp = t * 8 + pid(pr) * 3, lo = LO;
+  bed(ctx, x, y, r * 1.9, P, 0.45);
+  ADD(ctx);
+  if (pr) { // the trail split into red, green and blue fringes, fanning apart behind it; white only where they still overlap
+    const h = hist(pr, x, y, 9);
+    for (let c = 0; c < 3; c++) { const f = fan(h, (c - 1) * 1.6 * s, 0.22); tail(ctx, f, 2.4 * s, RGB[c][1], 0.5 * K); tail(ctx, f, 1.2 * s, RGB[c][0], 0.75 * K, 7); }
+    tail(ctx, h, 0.9 * s, '#ffffff', 0.4 * K, 3);
+  }
+  glow(ctx, x, y, r * 2.5, P.deep, lo ? 0.3 : 0.55);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  const cw = Math.cos(sp), hw = r * 0.62 * (0.3 + 0.7 * Math.abs(cw)), L = r * 1.25; // a spinning bipyramid: its width beats as it turns
+  NRM(ctx);
+  poly(ctx, '#1a0830', 0.95, L + 1.5 * s, 0, 0, -hw - 1.4 * s, -L * 0.75 - 1.5 * s, 0, 0, hw + 1.4 * s);
+  const lit = cw > 0; // the facet facing the light swaps sides as it turns
+  poly(ctx, lit ? '#fff4ff' : P.hi, 1, L, 0, 0, -hw, 0, 0);
+  poly(ctx, lit ? P.hi : '#fff4ff', 1, L, 0, 0, 0, 0, hw);
+  poly(ctx, lit ? P.glow : mixHex(P.glow, P.dark, 0.4), 1, -L * 0.75, 0, 0, -hw, 0, 0);
+  poly(ctx, lit ? mixHex(P.glow, P.dark, 0.4) : P.glow, 1, -L * 0.75, 0, 0, 0, 0, hw);
+  ADD(ctx); // the colours running along its edges
+  line(ctx, L, 0, 0, -hw, RGB[0][0], 0.8 * s, 0.7); line(ctx, 0, hw, -L * 0.75, 0, RGB[2][0], 0.8 * s, 0.7); line(ctx, 0, -hw, -L * 0.75, 0, RGB[1][0], 0.7 * s, 0.55);
+  ctx.restore();
+  if (!lo) for (let c = 0; c < 3; c++) { const q = sp * 0.8 + (c * TAU) / 3, mx = x + Math.cos(q) * r * 1.5, my = y + Math.sin(q) * r * 0.6, f = Math.sin(q) > 0 ? 1 : 0.45; hot(ctx, mx, my, 2.2 * s, RGB[c][0], 0.85 * f); } // three coloured motes round it
+  const gl = Math.pow(Math.abs(Math.sin(sp * 0.5)), 6); // the facet glint: a sharp star each half turn
+  star(ctx, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * (1.2 + 1.8 * gl), '#ffffff', 0.35 + 0.6 * gl, sp * 0.3);
+  hot(ctx, x, y, Math.max(1.4, r * 0.22), '#ffffff', 0.85);
+  NRM(ctx);
+}
+function prismTrail(x, y, z, E, dt, s) {
+  const q = busy();
+  if (chance(dt * 30 * q)) { const c = RGB[randi(0, 2)]; embers(x, y, z, ['#ffffff', c[0], c[1]], 1, { size: rand(0.55, 0.9) * s, vz: rand(-8, 12) }); }
+  lit(x, y, z, 2, 0.5, E.glow);
+}
+
+// ================================================================ the rocket's blast: orange-red billows, a rising smoke ring
+const BILLOW = ['#ffae40', '#ff8c26', '#ff6a18', '#e84810', '#b82c0a', '#7a1a06'];
+class RocketBlast {
+  constructor(x, y, r, o = {}) {
+    const R = r * R2PX, n = r >= 1.2 ? 9 : 7;
+    Object.assign(this, { x, y, r, R, t: 0, dur: 1.7, add: false });
+    this.lumps = Array.from({ length: n }, (_, i) => { // a cauliflower: big lumps low in the middle, smaller ones higher and further out, rising faster
+      const d = i ? Math.sqrt(rand(0.15, 1)) : 0, h = i ? rand(0, 1) : 0.2;
+      return { q: rand(TAU), d, h, s: (i ? 0.58 - d * 0.2 - h * 0.12 : 0.66) * rand(0.9, 1.1), v: i % 4, up: 0.5 + h * 1.1 + rand(0, 0.3), lag: i ? rand(0, 0.06) : 0 };
+    }).sort((a, b) => a.h - b.h);
+    const np = fxN(r >= 1.2 ? 12 : 9);
+    this.puffs = Array.from({ length: np }, (_, i) => ({ q: (i / np) * TAU + rand(-0.12, 0.12), s: rand(0.8, 1.2), v: i % 4, rot: rand(TAU), vr: rand(0.6, 1.4) * (i % 2 ? 1 : -1) }));
+    this.chunks = Array.from({ length: fxN(7) }, () => { const vz = rand(80, 160); return { q: rand(TAU), v: rand(0.6, 1.3) * r, vz, tl: (vz + Math.sqrt(vz * vz + 8400)) / 420, s: rand(1.3, 2.3), rot: rand(TAU), vr: rand(-14, 14) }; });
+    for (let i = 0; i < fxN(14); i++) { // sparks: fast and flat-ish, falling (no vertical hairlines)
+      const q = rand(TAU), v = rand(2.5, 6.5) * (0.7 + r * 0.25);
+      spawn({ type: 'spark', x, y, z: rand(8, 18), vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(20, 90), g: 420, drag: 1.4, life: rand(0.22, 0.45), size: rand(1, 1.5), ramp: ['#ffe8a0', '#ffa030', '#e05010'], hot: '#fff0c8', len: 12, add: true });
+    }
+    embers(x, y, 18, ['#ffe07a', '#ffa030', '#e05010', '#601004'], fxN(8), { vx: rand(-1, 1), vy: rand(-1, 1), vz: rand(30, 70), life: rand(0.6, 1.1), fl: rand(14, 24) });
+    if (G.world && G.world.map.isFloor(x, y)) addDecal(x, y, 'rgba(14,8,4,0.8)', r * 0.85, 'scorch', 0.85);
+    if (o.shake !== false) camera.shake(Math.min(12, 2 + r * 3 * (o.shakeMul ?? 1)));
+    if (o.sound !== false) sfx('explode', Math.min(1, 0.5 + r * 0.25));
+  }
+  update(dt) {
+    const t0 = this.t; this.t += dt;
+    if (t0 < 0.07 && this.t >= 0.07) for (let i = 0; i < fxN(8); i++) { // dust kicked out along the floor by the shock
+      const q = rand(TAU), d = this.r * rand(0.5, 0.8);
+      spawn({ type: 'puff', x: this.x + Math.cos(q) * d, y: this.y + Math.sin(q) * d, z: 3, vx: Math.cos(q) * 1.4, vy: Math.sin(q) * 1.4, vz: rand(4, 12), drag: 2.2, life: rand(0.7, 1.1), size: 4, size1: 10, ramp: ['#8a7864', '#6a5a4a', '#4e4438'], v: randi(0, 3), alpha: 0.42, rot: rand(TAU) });
+    }
+    if (this.t < 0.35) light(this.x, this.y, (2.4 + this.r * 1.8) * (1 - this.t / 0.35), 1.3, 24, '#ff8a3a');
+    return this.t < this.dur;
+  }
+  draw(ctx) {
+    const t = this.t, R = this.R, x = isoX(this.x, this.y), y = isoY(this.x, this.y), K = fxK();
+    const fb = Math.min(1, t / 0.55), fade = clamp(1 - (t - 0.5) / 0.3, 0, 1), rt = (t - 0.04) / 0.24;
+    onFloor(ctx, this.x, this.y, this.r * 1.15, (c) => { // on the floor: a dark underlay, the fire's light, the shock ring inside the blast radius
+      c.globalCompositeOperation = 'source-over'; floorGlow(c, x, y, R * 1.05, '#120604', 0.5 * clamp(1 - t / 0.9, 0, 1));
+      c.globalCompositeOperation = 'lighter'; floorGlow(c, x, y, R * 1.1, '#ff5a14', 0.5 * clamp(1 - t / 0.5, 0, 1));
+      if (rt > 0 && rt < 1) ring(c, x, y, R * (0.3 + 0.7 * easeOut3(rt)), '#ffb070', 0.6 * (1 - rt) * (1 - rt));
+    });
+    ctx.globalCompositeOperation = 'lighter';
+    if (t < 0.034) { glow(ctx, x, y - 14, R * 0.75, '#c85a18', 0.45); hot(ctx, x, y - 14, 5, '#fff0cc', 0.8); } // the flash: two frames, never a white sheet
+    const ks = clamp((t - 0.14) / 1.5, 0, 1), rr = R * (0.36 + 0.5 * easeOut(ks)), rz = 10 + R * 0.55 + R * 0.55 * easeOut(ks); // the smoke ring, born from the billows' top
+    const ringPuff = (front) => {
+      if (ks <= 0) return;
+      ctx.globalCompositeOperation = 'source-over';
+      const al = 0.9 * Math.min(1, ks * 5) * Math.min(1, (1 - ks) * 2.2);
+      for (const p of this.puffs) {
+        const sn = Math.sin(p.q); if ((sn > 0) !== front) continue;
+        const px = x + Math.cos(p.q) * rr, py = y - rz + sn * rr * 0.42, sz = R * 0.2 * p.s * (0.85 + 0.5 * ks);
+        ctx.save(); ctx.translate(px, py); ctx.rotate(p.rot + t * p.vr * 1.6); ctx.globalAlpha = al * (front ? 1 : 0.8);
+        ctx.drawImage(puffSprite(ks < 0.25 ? '#34221a' : '#3a3230', p.v), -sz, -sz, sz * 2, sz * 2);
+        ctx.globalAlpha = al * 0.55; ctx.drawImage(puffSprite('#9a8676', (p.v + 1) % 4), -sz * 0.6, -sz * 0.95, sz * 1.2, sz * 1.1); ctx.restore(); // the torus's lit top
+        if (t < 0.6 && front) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, px, py + sz * 0.4, sz * 0.9, '#c04010', 0.3 * (1 - t / 0.6)); ctx.globalCompositeOperation = 'source-over'; } // lit from below
+      }
+    };
+    ringPuff(false);
+    if (fade > 0) { // the billows: soot rims behind, orange-red fire puffs cooling and shrinking into them
+      const g = (L) => easeOut3(clamp((t - L.lag) / 0.16, 0, 1));
+      const at = (L) => { const gg = g(L), d = L.d * R * 0.5 * (0.45 + 0.55 * gg + 0.25 * fb); return [x + Math.cos(L.q) * d, y - 8 - R * (0.18 + L.h * 0.42) * (0.5 + 0.5 * gg) - L.up * R * 0.3 * easeOut(fb) + Math.sin(L.q) * d * 0.35, R * L.s * (0.45 + 0.55 * gg) * (1 + 0.3 * fb)]; };
+      ctx.globalCompositeOperation = 'source-over';
+      for (const L of this.lumps) { const [lx, ly, sz] = at(L); ctx.globalAlpha = Math.min(0.9, 0.45 + fb * 0.9) * fade; ctx.drawImage(puffSprite('#2a0e06', L.v), lx - sz * 1.15 + 2, ly - sz * 1.15 + 2, sz * 2.3, sz * 2.3); }
+      ctx.globalCompositeOperation = 'lighter';
+      for (const L of this.lumps) {
+        const [lx, ly, sz] = at(L), ci = Math.min(5, ((fb * 0.9 + L.d * 0.3) * 5.5) | 0), fs = sz * (0.82 - 0.4 * fb); // smaller than its soot: a dark rim round every billow
+        ctx.globalAlpha = 0.46 * (1 - fb * 0.5) * fade * K; ctx.drawImage(puffSprite(BILLOW[ci], L.v), lx - fs, ly - fs, fs * 2, fs * 2);
+      }
+      hot(ctx, x, y - 10 - R * 0.3, R * 0.22 * (1 - fb), '#ffc060', 0.5 * (1 - fb)); // a heart, not a white sheet
+    }
+    ringPuff(true);
+    ctx.globalCompositeOperation = 'source-over'; // debris on parabolas, each over its shadow, glowing while hot
+    for (const c of this.chunks) {
+      const tt = Math.min(t, c.tl), d = c.v * (1 - Math.exp(-tt * 2.6)), z = Math.max(0, 10 + c.vz * tt - 210 * tt * tt);
+      const gx = this.x + Math.cos(c.q) * d, gy = this.y + Math.sin(c.q) * d, sx = isoX(gx, gy), sy = isoY(gx, gy), ca = clamp(1.6 - t, 0, 1);
+      if (ca <= 0) continue;
+      ctx.globalAlpha = 0.3 * ca; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(sx, sy, c.s * 1.4, c.s * 0.6, 0, 0, TAU); ctx.fill();
+      ctx.save(); ctx.translate(sx, sy - z); ctx.rotate(c.rot + c.vr * tt); ctx.globalAlpha = ca; ctx.fillStyle = '#1e1610'; ctx.fillRect(-c.s, -c.s * 0.7, c.s * 2, c.s * 1.4);
+      if (t < 0.7) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.9 * (1 - t / 0.7); ctx.fillStyle = '#ff7a20'; ctx.fillRect(-c.s * 0.5, -c.s * 0.35, c.s, c.s * 0.7); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+const rocketBlast = { blast(x, y, r, el, fx, o) { if (o && o.lightFx) return false; addFx(new RocketBlast(x, y, r, o || {})); return true; } };
 
 // ================================================================ bolts and sparks: a crackling head, a short forked trail
 function boltDraw(ctx, x, y, a, s, E, t, ex, spark) {
@@ -319,43 +502,89 @@ function boltTrail(x, y, z, E, dt, s) {
 
 // ================================================================ goo: a wobbling, glossy ball dropping strings and drips
 function blobDraw(ctx, x, y, a, s, E, t, ex, kind) {
-  const pr = ex.pr, foe = isFoe(ex), P = kind === 'blood' ? BLOOD : pal(E, foe), K = fxK(), r = 5.6 * s, sd = pid(pr);
-  if (pr) { const h = hist(pr, x, y, 5); NRM(ctx); tail(ctx, h, r * 0.62, P.dark, 0.5); tail(ctx, h, r * 0.4, P.glow, 0.5, 3); }
+  const pr = ex.pr, foe = isFoe(ex), P = kind === 'blood' ? BLOOD : pal(E, foe), K = fxK(), r = 7 * s, sd = pid(pr), ink = mixHex(P.dark, '#000000', 0.7);
+  // squash and stretch: drawn out along its flight and wobbling; flattened for a few frames when it bounces
+  let st = 1.24 + 0.16 * Math.sin(t * 17 + sd * 3);
+  if (pr) {
+    const B = pr._mb || (pr._mb = { a, t0: -9 });
+    let d = Math.abs(a - B.a); if (d > Math.PI) d = TAU - d;
+    if (d > 0.6) B.t0 = pr.t; B.a = a;
+    const k = clamp(1 - (pr.t - B.t0) / 0.14, 0, 1); if (k > 0) st = st * (1 - k) + 0.66 * k;
+    shadow(ctx, x, y, pr.z, r * 0.95, 0.24);
+    const h = hist(pr, x, y, 9);
+    NRM(ctx); tail(ctx, h, r * 0.6, ink, 0.7, 4); tail(ctx, h, r * 0.38, P.glow, 0.75, 3); // a neck of goo pulled out behind
+    for (const [j, rr] of [[3, 0.42], [5, 0.3], [7, 0.22]]) if (h.length > j * 2 + 1) { // drops shed from the string, sagging as they fall behind
+      const dx = h[j * 2], dy = h[j * 2 + 1] + (j - 2) * 1.6 * s + noise1(t * 3 + j, sd) * 1.5 * s, R = r * rr;
+      ctx.globalAlpha = 0.9; ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(dx, dy, R * 1.25, R * 1.45, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.glow; ctx.beginPath(); ctx.ellipse(dx, dy + R * 0.1, R * 0.85, R * 1.05, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.core; ctx.globalAlpha = 0.75; ctx.fillRect(dx - R * 0.45, dy - R * 0.55, Math.max(1, R * 0.5), Math.max(1, R * 0.5));
+    }
+  }
   if (foe) bed(ctx, x, y, r * 1.8, pal(E, true));
-  ADD(ctx); if (!LO) glow(ctx, x, y, r * 2.3, P.deep, 0.45);
-  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  ADD(ctx); if (!LO) glow(ctx, x, y, r * 2.4, P.deep, 0.5);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(st, 1 / st);
   const path = (k, ox, oy) => { // nine wobbling points, the back drawn out into a tear, smoothed through midpoints
     const pts = [];
     for (let i = 0; i < 9; i++) {
-      const q = (i / 9) * TAU, c = Math.cos(q), rr = r * k * (1 + 0.13 * noise1(t * 8 + i * 1.3, sd)) * (c < 0 ? 1 - 0.32 * c : 1);
-      pts.push(ox + c * rr * 1.1, oy + Math.sin(q) * rr * 0.88);
+      const q = (i / 9) * TAU, c = Math.cos(q), rr = r * k * (1 + 0.15 * noise1(t * 8 + i * 1.3, sd)) * (c < 0 ? 1 - 0.3 * c : 1);
+      pts.push(ox + c * rr, oy + Math.sin(q) * rr * 0.9);
     }
     ctx.beginPath(); ctx.moveTo((pts[16] + pts[0]) / 2, (pts[17] + pts[1]) / 2);
     for (let i = 0; i < 9; i++) { const j = (i + 1) % 9; ctx.quadraticCurveTo(pts[i * 2], pts[i * 2 + 1], (pts[i * 2] + pts[j * 2]) / 2, (pts[i * 2 + 1] + pts[j * 2 + 1]) / 2); }
   };
   NRM(ctx);
-  path(1.12, 0, 0); ctx.globalAlpha = 0.9; ctx.fillStyle = mixHex(P.dark, '#000000', 0.55); ctx.fill(); // its dark skin
-  path(1, 0, 0.3 * s); ctx.fillStyle = P.dark; ctx.fill(); // the shaded underside
-  path(0.84, -0.4 * s, -0.5 * s); ctx.globalAlpha = 0.95; ctx.fillStyle = P.glow; ctx.fill(); // the lit body
+  path(1.24, 0, 0); ctx.globalAlpha = 0.92; ctx.fillStyle = ink; ctx.fill(); // a dark outline: it holds on any floor
+  path(1.04, 0, 0.3 * s); ctx.globalAlpha = 1; ctx.fillStyle = P.dark; ctx.fill(); // the shaded underside
+  path(0.86, -0.4 * s, -0.6 * s); ctx.globalAlpha = 0.95; ctx.fillStyle = P.glow; ctx.fill(); // the lit body
+  path(0.5, -1.4 * s, -1.4 * s); ctx.globalAlpha = 0.6; ctx.fillStyle = P.hi; ctx.fill();
   ctx.restore();
+  const dc = (t * 1.9 + sd) % 1, dl = r * (0.25 + 1.3 * dc * dc), dy0 = y + r * 0.62; // a drop swelling under it, stretching, letting go
+  NRM(ctx); ctx.globalAlpha = 0.95 * (dc < 0.9 ? 1 : (1 - dc) * 10);
+  ctx.fillStyle = ink; ctx.beginPath(); ctx.moveTo(x - 1.6 * s, dy0); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x - 1.4 * s, dy0 + dl); ctx.arc(x, dy0 + dl, 1.9 * s, Math.PI, 0, true); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x + 1.6 * s, dy0); ctx.fill();
+  ctx.fillStyle = P.glow; ctx.beginPath(); ctx.arc(x, dy0 + dl, 1.15 * s, 0, TAU); ctx.fill();
   ADD(ctx);
   hot(ctx, x, y, r * 0.75, P.glow, LO ? 0.2 : 0.35); // lit from inside
   if (!LO) for (let i = 0; i < 2; i++) { const q = t * (3 + i) + i * 2.5 + sd; hot(ctx, x + Math.cos(q) * r * 0.4, y + Math.sin(q) * r * 0.35, 1.1 * s, P.core, 0.55); } // bubbles
-  NRM(ctx); // the gloss: a crisp highlight up-left, a small second one
-  ctx.globalAlpha = 0.8; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(x - r * 0.38, y - r * 0.42, r * 0.3, r * 0.17, -0.6, 0, TAU); ctx.fill();
-  ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(x - r * 0.05, y - r * 0.62, r * 0.08, 0, TAU); ctx.fill();
+  NRM(ctx); // the gloss: a crisp highlight up-left, a small second one, a lit rim along its top
+  ctx.globalAlpha = 0.85; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(x - r * 0.4, y - r * 0.44, r * 0.32, r * 0.17, -0.6, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(x - r * 0.02, y - r * 0.66, r * 0.09, 0, TAU); ctx.fill();
+  ctx.strokeStyle = P.core; ctx.globalAlpha = 0.7; ctx.lineWidth = 1 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.ellipse(x, y, r * 0.95 * st, r * 0.86 / st, 0, 3.6, 5.6); ctx.stroke();
   ctx.globalAlpha = 1;
 }
 const BLOOD = { core: '#ffb0a0', glow: '#c01010', dark: '#4a0000', deep: '#5a0404', hi: '#ff6050', bed: '#1a0000' };
 /** a drop falling off goo: a splash ring where it lands */
-function drip(x, y, z, col, s = 1) {
-  spawn({ type: 'dot', x: x + rand(-0.05, 0.05), y: y + rand(-0.05, 0.05), z: z - 2, vz: rand(-30, -5), g: 320, life: 1.2, size: rand(1.2, 1.8) * s, color: col,
+function drip(x, y, z, col, s = 1, o = {}) {
+  spawn({ type: 'dot', x: x + rand(-0.05, 0.05), y: y + rand(-0.05, 0.05), z: z - 2, vz: rand(-30, -5), g: 320, life: 1.2, size: rand(1.5, 2.3) * s, color: col, ...o,
     upd: (p) => { if (p.z > 0 || p.vz > 0) return true; spawn({ type: 'pop', x: p.x, y: p.y, z: 0, life: rand(0.25, 0.4), size: 1, size1: rand(3, 5), ramp: [col], w: 1.2, alpha: 0.75 }); return false; } });
 }
 function blobTrail(x, y, z, E, dt, s) {
   const q = busy(), P = pal(E, false);
-  if (chance(dt * 9 * q)) drip(x, y, z, E.name === 'Physical' ? '#a00808' : P.glow, s);
+  if (chance(dt * 14 * q)) drip(x, y, z, E.name === 'Physical' ? '#a00808' : P.glow, s);
   if (chance(dt * 10 * q)) spawn({ type: 'ember', x, y, z, vz: rand(-6, 10), drag: 2, life: rand(0.2, 0.35), size: rand(0.5, 0.8) * s, ramp: [P.core, P.glow], add: true, seed: rand(9) });
+}
+/** goo bursting on what it hit: a lumpy splat on the floor (dark rim, lit body, a gloss), satellite drops, a crown */
+class GooSplat {
+  constructor(x, y, P, s = 1) {
+    Object.assign(this, { x, y, P, s, t: 0, dur: rand(1.4, 1.9), add: false, ink: mixHex(P.dark, '#000000', 0.6) });
+    this.lobes = Array.from({ length: 11 }, () => rand(0.6, 1.25));
+    this.sats = Array.from({ length: 5 }, () => [rand(TAU), rand(1.4, 2.1), rand(0.14, 0.28)]);
+  }
+  update(dt) { this.t += dt; return this.t < this.dur; }
+  draw(ctx) {
+    const k = this.t / this.dur, g = easeOut3(Math.min(1, this.t / 0.09)), fa = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45, R = 8.5 * this.s * g, x = isoX(this.x, this.y), y = isoY(this.x, this.y), P = this.P;
+    const blob = (sc, ox, oy) => { ctx.beginPath(); for (let i = 0; i <= 11; i++) { const q = (i / 11) * TAU, rr = R * sc * this.lobes[i % 11]; ctx.lineTo(x + ox + Math.cos(q) * rr, y + oy + Math.sin(q) * rr * ISO); } ctx.closePath(); };
+    ctx.globalCompositeOperation = 'source-over';
+    blob(1.18, 0, 0.5); ctx.globalAlpha = 0.75 * fa; ctx.fillStyle = this.ink; ctx.fill();
+    blob(1, 0, 0); ctx.globalAlpha = 0.85 * fa; ctx.fillStyle = P.dark; ctx.fill();
+    blob(0.72, -0.8, -0.6); ctx.globalAlpha = 0.8 * fa; ctx.fillStyle = P.glow; ctx.fill();
+    for (const [q, d, rr] of this.sats) { // drops thrown out round it
+      const sx = x + Math.cos(q) * R * d, sy = y + Math.sin(q) * R * d * ISO, sr = R * rr;
+      ctx.globalAlpha = 0.8 * fa; ctx.fillStyle = this.ink; ctx.beginPath(); ctx.ellipse(sx, sy + 0.4, sr * 1.3, sr * 0.8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.glow; ctx.beginPath(); ctx.ellipse(sx, sy, sr, sr * 0.6, 0, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 0.7 * fa; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(x - R * 0.3, y - R * 0.18, R * 0.22, R * 0.08, -0.2, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
 }
 
 // ================================================================ rockets: a flame jet, a smoke contrail; bombs: a fuse spark
@@ -508,28 +737,50 @@ function ghostTrail(x, y, z, E, dt, s) {
 // ================================================================ crows, feathers, moths
 /** draw in the ground plane (a bird seen from the camera's height): local +x along the flight */
 function groundFrame(ctx, x, y, a, sq = 0.62) { ctx.translate(x, y); ctx.scale(1, sq); ctx.rotate(Math.atan2(Math.sin(a) / sq, Math.cos(a))); }
-function crowDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, P = pal(E, isFoe(ex)), sd = pid(pr), f = Math.sin(t * 24 + sd * 7), w = 1.3 * s;
-  if (pr) shadow(ctx, x, y, pr.z, 6 * s, 0.22);
-  ADD(ctx); glow(ctx, x, y, 15 * s, P.glow, 0.3);
+/** one crow in the ground plane (local +x along its flight), wings in one of three beats: 0 up, 1 level, 2 down */
+function crow(ctx, x, y, a, w, pose, rim, body, cov) {
   ctx.save(); groundFrame(ctx, x, y, a);
+  const span = [5.2, 10.5, 8.6][pose] * w, ch = [0.7, 1, 0.85][pose], fw = [-1.2, 0, 1.4][pose] * w; // raised wings foreshorten; lowered ones curl forward
   NRM(ctx);
-  const span = (7.5 + 2.8 * f) * w, sw = (2.4 - 1.8 * f) * w, body = '#0e0812';
-  for (const k of [-1, 1]) { // the wings: a fingered trailing edge, swept back as they beat down
-    poly(ctx, body, 1, 2 * w, 0, 1 * w - sw * 0.3, k * span * 0.55, -sw, k * span, -sw - 1.8 * w, k * span * 0.86, -sw - 0.6 * w, k * span * 0.7, -sw - 2 * w, k * span * 0.55, -sw - 0.9 * w, k * span * 0.4, -2.8 * w, k * 1.3 * w);
-    poly(ctx, P.foe ? '#3a1c18' : '#2e2240', 1, 2 * w, k * 0.3 * w, 1 * w - sw * 0.3, k * span * 0.55, -sw * 0.6, k * span * 0.66, -2.2 * w, k * 1.3 * w); // the coverts, catching the light
-    line(ctx, 2 * w, k * 0.4 * w, -sw, k * span, P.foe ? '#8a3a28' : '#8a64b8', 0.8 * w, 0.9); // the lit leading edge
+  for (const k of [-1, 1]) { // a long wing: a straight leading edge to the wrist, splayed primaries, a soft trailing edge back to the body
+    poly(ctx, body, 1, 2.2 * w, k * 1 * w, 2 * w + fw, k * span * 0.45, -1.4 * w + fw, k * span, -3 * w * ch + fw, k * span * 0.9, -1.9 * w * ch + fw, k * span * 0.78, -3.6 * w * ch + fw * 0.5, k * span * 0.7,
+      -2.4 * w * ch + fw * 0.5, k * span * 0.58, -3.9 * w * ch, k * span * 0.42, -3.2 * w, k * 1.2 * w);
+    poly(ctx, cov, 1, 2 * w, k * 1.1 * w, 1.8 * w + fw, k * span * 0.44, -0.6 * w * ch + fw * 0.5, k * span * 0.5, -2 * w, k * 1.3 * w); // the coverts, catching the light
   }
-  poly(ctx, body, 1, -3 * w, 0, -8 * w, -2.8 * w, -8.8 * w, 0, -8 * w, 2.8 * w); // the tail fan
+  poly(ctx, body, 1, -3 * w, 0, -7.6 * w, -2.6 * w, -7 * w, 0, -7.6 * w, 2.6 * w); // the tail fan
   ctx.globalAlpha = 1; ctx.fillStyle = body;
-  ctx.beginPath(); ctx.ellipse(-0.5 * w, 0, 4.8 * w, 2.1 * w, 0, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(4.2 * w, 0, 2 * w, 0, TAU); ctx.fill();
-  poly(ctx, '#3c3238', 1, 5.6 * w, -0.8 * w, 8.6 * w, 0, 5.6 * w, 0.8 * w); // the beak
-  ADD(ctx); hot(ctx, 4.6 * w, -1.1 * w, 1.2 * w, '#ff4858', 0.9); hot(ctx, 4.6 * w, 1.1 * w, 1.2 * w, '#ff4858', 0.9);
-  ctx.restore(); NRM(ctx);
+  ctx.beginPath(); ctx.ellipse(-0.4 * w, 0, 4.4 * w, 1.8 * w, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(3.6 * w, 0, 1.65 * w, 0, TAU); ctx.fill();
+  poly(ctx, '#4a4048', 1, 4.8 * w, -0.6 * w, 7.4 * w, 0, 4.8 * w, 0.6 * w); // the beak
+  ADD(ctx); ctx.lineCap = 'round'; // the rim light: the leading edges, the crown and the back
+  for (const k of [-1, 1]) { line(ctx, 2.2 * w, k * 1 * w, 2 * w + fw, k * span * 0.45, rim, 0.9 * w, 0.8 * fxK()); line(ctx, 2 * w + fw, k * span * 0.45, -1.4 * w + fw, k * span, rim, 0.7 * w, 0.6 * fxK()); }
+  line(ctx, -3.5 * w, -1.1 * w, 3.6 * w, -1.5 * w, rim, 0.8 * w, 0.5 * fxK());
+  hot(ctx, 4 * w, -0.8 * w, 0.9 * w, rim, 0.9);
+  ctx.restore();
+}
+function crowDraw(ctx, x, y, a, s, E, t, ex) {
+  const pr = ex.pr, foe = isFoe(ex), sd = pid(pr), w = 1.5 * s, K = fxK(), rim = foe ? HOSTILE : '#b88cff', ca = Math.cos(a), sa = Math.sin(a);
+  const body = foe ? '#140808' : '#0c0814', cov = foe ? '#3a1c18' : '#2c2042';
+  const birds = [[x, y, a, 1, 0]]; // a lead crow and two in its wake, trailing on their own wobbles: a small murder per shot
+  let h = null;
+  if (pr) h = hist(pr, x, y, 12);
+  for (const [d, side, sc, ph] of [[15, 1, 0.82, 1.7], [26, -1, 0.72, 3.1]]) {
+    const q = h && along(h, d * s), o = side * (6 + 2 * noise1(t * 3 + ph, sd)) * s, bx = q ? q[0] : x - ca * d * s, by = q ? q[1] : y - sa * d * s, dx = q ? q[2] : ca, dy = q ? q[3] : sa;
+    birds.unshift([bx - dy * o, by + dx * o + Math.sin(t * 6 + ph) * 2 * s, Math.atan2(dy, dx) + side * 0.15, sc, ph]);
+  }
+  if (h) { NRM(ctx); tail(ctx, h, 4 * s, '#140a20', 0.28, 10); ADD(ctx); tail(ctx, h, 2.6 * s, foe ? deep(HOSTILE, 0.45) : '#3c1a66', 0.4 * K, 10); } // a dark-violet wisp behind
+  for (const [bx, by, ba, sc, ph] of birds) {
+    if (pr) shadow(ctx, bx, by, pr.z, 5.5 * s * sc, 0.2);
+    ADD(ctx); glow(ctx, bx, by, 11 * s * sc, foe ? deep(HOSTILE, 0.4) : '#4a2290', 0.4); // a faint violet aura: black birds still read on a dark floor
+    const pose = [0, 1, 2, 1][((t * 15 + ph * 2.3 + sd) | 0) % 4];
+    crow(ctx, bx, by, ba, w * sc, pose, rim, body, cov);
+  }
+  NRM(ctx);
 }
 function crowTrail(x, y, z, E, dt, s) {
-  if (chance(dt * 5 * busy())) spawn({ type: 'flake', x, y, z, vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-4, 10), g: 30, drag: 3, life: rand(0.7, 1.1), size: 1.3 * s, long: 2.6, rot: rand(TAU), vr: rand(-6, 6), ramp: ['#3a2a48', '#1a1020'] });
+  const q = busy();
+  if (chance(dt * 6 * q)) spawn({ type: 'flake', x, y, z, vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-4, 10), g: 30, drag: 3, life: rand(0.7, 1.1), size: 1.4 * s, long: 2.6, rot: rand(TAU), vr: rand(-6, 6), ramp: ['#3a2a48', '#1a1020'] });
+  if (chance(dt * 9 * q)) spawn({ type: 'puff', x: x + rand(-0.06, 0.06), y: y + rand(-0.06, 0.06), z: z + rand(-3, 3), vz: rand(2, 8), drag: 2, life: rand(0.4, 0.7), size: 2.5 * s, size1: 6 * s, ramp: ['#2a1440', '#1a0c28'], v: randi(0, 3), alpha: 0.3, rot: rand(TAU) });
 }
 function featherDraw(ctx, x, y, a, s, E, t, ex) {
   const pr = ex.pr, P = pal(E, isFoe(ex)), el = !P.phys, K = fxK(), L = 9 * s;
@@ -699,7 +950,7 @@ function rockTrail(x, y, z, E, dt, s) {
 // ================================================================ impacts by family (combat.hit, rate-limited)
 const FAM = { arrow: 'pierce', spear: 'pierce', javelin: 'pierce', bone: 'pierce', bullet: 'bullet', shard: 'ice', ice: 'ice', tooth: 'rock', blob: 'goo', acid: 'goo', blood: 'goo',
   skull: 'ghost', spirit: 'ghost', rock: 'rock', crow: 'feather', feather: 'feather', locust: 'magic', orb: 'magic', bolt: 'magic', spark: 'magic', missile: 'magic', star: 'magic', rune: 'magic',
-  axe: 'steel', blade: 'steel', wave: 'steel', fireball: 'fire' };
+  axe: 'steel', blade: 'steel', wave: 'steel', fireball: 'fire', prismbolt: 'prism' };
 let live = [], liveF = -1, hitF = -1, hitN = 0;
 /** remember what flew this frame (its hits look for it) */
 function track(pr) { if (G.frame !== liveF) { liveF = G.frame; live = []; } if (live.length < 160) live.push(pr); }
@@ -717,20 +968,27 @@ function missileHit(src, tgt, dmg, el, o) {
 }
 function impact(pr, tgt) {
   const fam = FAM[pr.fx], P = pal(pr.E, pr.team === 'enemy'), x = pr.x, y = pr.y, z = clamp(pr.z || 26, 12, 70), back = Math.atan2(pr.vy, pr.vx) + Math.PI, m = G.touch ? 0.5 : 1;
-  const sparks = (k, ramp, sp, life, g = 260) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) { const q = back + rand(-1.1, 1.1), v = rand(sp * 0.5, sp); spawn({ type: 'spark', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(-20, 60), g, drag: 2, life: rand(life * 0.6, life), size: rand(0.7, 1.1), ramp, len: 8, add: true }); } };
+  const sparks = (k, ramp, sp, life, g = 260, o = {}) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) { const q = back + rand(-1.1, 1.1), v = rand(sp * 0.5, sp); spawn({ type: 'spark', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(-20, 60), g, drag: 2, life: rand(life * 0.6, life), size: rand(0.7, 1.1), ramp, len: 8, add: true, ...o }); } };
   const bits = (k, ramp, o = {}) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) { const q = back + rand(-1.4, 1.4), v = rand(1, 3); spawn({ type: 'flake', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(20, 70), g: 240, drag: 1.5, life: rand(0.35, 0.6), size: rand(0.8, 1.3), long: 1.6, rot: rand(TAU), vr: rand(-14, 14), ramp, ...o }); } };
   const puffs = (k, ramp, a, add, sz = 3) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) spawn({ type: 'puff', x: x + rand(-0.1, 0.1), y: y + rand(-0.1, 0.1), z: z + rand(-4, 4), vx: Math.cos(back) * 0.6, vy: Math.sin(back) * 0.6, vz: rand(6, 18), drag: 2, life: rand(0.3, 0.5), size: sz, size1: sz * 2.2, ramp, v: randi(0, 3), alpha: a, add, rot: rand(TAU) }); };
   switch (fam) {
     case 'pierce': sparks(4, P.phys ? ['#ffffff', '#d8dce4', '#8a90a0'] : [P.core, P.glow, P.deep], 3.5, 0.18); if (pr.fx === 'arrow') bits(2, ['#a07850', '#5a3a20']); break;
-    case 'bullet': sparks(6, P.phys ? TRACER.slice(0, 3) : [P.core, P.glow, P.deep], 5, 0.2, 400); spawn({ type: 'ember', x, y, z, life: 0.07, size: 2.6, ramp: [P.phys ? TRACER[1] : P.core], add: true }); break;
+    case 'bullet': sparks(4, P.phys ? TRACER.slice(1, 4) : [P.core, P.glow, P.deep], 4, 0.14, 300, { vz: rand(-6, 18), len: 5, hot: P.phys ? TRACER[0] : P.core, size: rand(0.6, 0.9) }); spawn({ type: 'ember', x, y, z, life: 0.06, size: 1.8, ramp: [P.phys ? TRACER[1] : P.core], add: true }); break;
     case 'ice': bits(5, ICE.slice(0, 3)); puffs(1, ['#d8f0ff', '#9ccaf0'], 0.25, true); break;
-    case 'goo': for (let i = 0; i < Math.round(4 * m); i++) drip(x, y, z, pr.fx === 'blood' ? '#a00808' : P.glow, 1.1); spawn({ type: 'pop', x, y, z: 0, life: 0.35, size: 2, size1: 9, ramp: [P.glow], w: 1.6, alpha: 0.8 }); break;
+    case 'goo': {
+      const col = pr.fx === 'blood' ? '#a00808' : P.glow;
+      for (let i = 0; i < Math.round(5 * m); i++) { const q = rand(TAU), v = rand(1, 2.4); drip(x, y, z, col, 1.2, { vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(30, 80), drag: 1 }); }
+      spawn({ type: 'pop', x, y, z: 0, life: 0.35, size: 2, size1: 10, ramp: [P.glow], w: 1.8, alpha: 0.85 });
+      if (G.world && G.world.map.isFloor(x, y)) addFx(new GooSplat(x, y, pr.fx === 'blood' ? BLOOD : P, clamp(pr.size || 1, 0.7, 1.6)), 'ground');
+      break;
+    }
     case 'ghost': puffs(3, [P.glow, P.deep], 0.32, true, 3.5); embers(x, y, z, [P.core, P.glow, P.deep], Math.round(3 * m), { vz: rand(10, 30) }); break;
     case 'rock': puffs(3, ['#a89a84', '#6a5e50'], 0.35, false, 3.5); bits(3, ['#7a7068', '#4a4038'], { long: 1 }); break;
     case 'feather': bits(4, ['#3a2a48', '#1a1020'], { long: 2.6, g: 60, life: rand(0.6, 0.9) }); break;
     case 'steel': sparks(5, P.phys ? ['#ffffff', '#ffe0a0', '#c07030'] : [P.core, P.glow, P.deep], 4, 0.22); break;
     case 'fire': if (!pr.exp) { embers(x, y, z, [FIRE[1], FIRE[2], FIRE[3], FIRE[4]], Math.round(6 * m), { vz: rand(20, 50) }); puffs(2, [FIRE[1], FIRE[2], FIRE[3]], 0.5, true, 4); } break;
     case 'magic': sparks(3, [P.core, P.glow, P.deep], 3, 0.16, 120); embers(x, y, z, [P.core, P.glow, P.deep], Math.round(3 * m)); break;
+    case 'prism': for (const c of RGB) { sparks(2, ['#ffffff', c[0], c[1]], 3.4, 0.2, 120, { vz: rand(-10, 30) }); embers(x, y, z, ['#ffffff', c[0], c[1]], Math.round(2 * m), { vz: rand(5, 25) }); } break;
   }
 }
 
@@ -756,7 +1014,7 @@ const SH = {
   orb: shape(orbDraw, orbTrail),
   bolt: shape(boltDraw, boltTrail, false), missile: shape(boltDraw, boltTrail, false), spark: shape(boltDraw, boltTrail, true),
   blob: shape(blobDraw, blobTrail, 'blob'), acid: shape(blobDraw, blobTrail, 'acid'), blood: shape(blobDraw, blobTrail, 'blood'),
-  rocket: shape(rocketDraw, rocketTrail), bomb: shape(bombDraw, bombTrail),
+  rocket: shape(rocketDraw, rocketTrail), bomb: shape(bombDraw, bombTrail), prismbolt: shape(prismDraw, prismTrail),
   shard: shape(shardDraw, shardTrail, 'shard'), ice: shape(shardDraw, shardTrail, 'ice'), tooth: shape(shardDraw, () => {}, 'tooth'),
   skull: shape(skullDraw, ghostTrail), spirit: shape(spiritDraw, ghostTrail),
   crow: shape(crowDraw, crowTrail), feather: shape(featherDraw, featherTrail), locust: shape(mothDraw, mothTrail),
@@ -790,16 +1048,16 @@ export const DEFS = {
     },
     missile_fireball: {
       name: 'Burning Fireball', cat: 'missile', biome: 'void', cls: 'wizard', at: [6, 14, 26],
-      desc: 'A lumpy head of five fire puffs rolling round a yellow core with a white-hot heart at the front only, five flame tongues streaming back on their own noisy beats, a tapered flame ribbon through its path over a smoky dark bed; embers on curl, flame puffs and a thin smoke trail, lighting the floor as it goes.',
+      desc: 'A lumpy head of five fire puffs rolling round a yellow core with a white-hot heart at the front only, flame tongues streaming back and licks bent upward off its rim, a pool of its light on the floor under it; behind it eight noise-offset puffs along its path cooling yellow -> orange -> red -> grey smoke (soot in the gaps), embers on curl and a smoke trail.',
       uses: 'Fireball (Wizard), Fireball Spit (Dragon Knight), Flaming Lotus (Monk), Art of the Inferno and Fire Wheels (Ninja), every fire monster\'s shot.',
       demo(w, p, foes) { cast(p, 'wizard', 'Fireball', foes[3].x, foes[3].y); shot(w, p, foes[4], 'fireball', 'fire', { speed: 7 }); },
     },
     missile_orb: {
       name: 'Arcane Orbs and Bolts', cat: 'missile', biome: 'crystal', cls: 'wizard', at: [6, 14, 26],
-      desc: 'Orbs: a dark bed, a deep glow, two swirl arms thinning into a small hot heart, a broken skin and three motes on tilted orbits (dimmer behind); a shadow orb is a dark body with a bright rim. Bolts and sparks: a crackling head with arcs jumping off it and a short forked trail through their path, re-struck on 2-3 frame holds.',
+      desc: 'Orbs: a mid-tone body with three swirl arms widening out of a hot heart under a veil of its light, a lit rim, a broken skin and three motes on tilted orbits; a shadow orb is a dark body with a bright rim. The Prism Bolt: a spinning crystal bipyramid with a facet glint, its trail split into red, green and blue fringes fanning apart. Bolts and sparks: a crackling head with arcs and a short forked trail.',
       uses: 'Frozen Orb, Prism Bolt, Charged Bolt (Wizard), Arcane Orb, Holy Bolt, Chi Bolt, Elemental Shock, Piercing Void, arcane/holy/lightning monsters.',
       demo(w, p, foes) {
-        cast(p, 'wizard', 'Frozen Orb', foes[4].x, foes[4].y);
+        cast(p, 'wizard', 'Frozen Orb', foes[4].x, foes[4].y); cast(p, 'wizard', 'Prism Bolt', foes[1].x, foes[1].y);
         shot(w, p, foes[0], 'orb', 'arcane', { speed: 6 }); shot(w, p, foes[3], 'orb', 'shadow', { speed: 6 }); shot(w, p, foes[5], 'bolt', 'holy', { speed: 7 });
         for (let i = 0; i < 3; i++) shot(w, p, foes[2], 'spark', 'light', { speed: 6, wander: 1, size: 0.8 });
       },
@@ -812,6 +1070,9 @@ export const DEFS = {
     },
   },
   shapes: SH,
-  skill: {},
+  skill: { // the missile family's own few: the Prism Bolt flies its prism, the rockets burst in billows and a smoke ring
+    'wizard:Prism Bolt': { fx: 'prismbolt' },
+    'gunner:Rocket Launcher': rocketBlast, 'gunner:Rocket Barrage': rocketBlast, 'gunner:Incendiary Shell': rocketBlast,
+  },
   hooks: { hit: [missileHit] },
 };
