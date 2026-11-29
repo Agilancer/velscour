@@ -79,7 +79,7 @@ function rocks() { // the floor's own stone: [shaded side, lit side, top] (the t
   return [tone(0.3, c), tone(0.48, c), tone(0.8, c), tone(1.55, c)];
 }
 // a hero's telegraph / zone takes the class's colour (never the hostile red-orange); physical is never blue
-const TINT = { dragoon: '#8fb0e0', barbarian: '#ffb850', lancer: '#e8e4d4', rogue: '#e8a0b0', gunner: '#e0b870', boomerang_knight: '#9ce8d4' };
+const TINT = { dragoon: '#d8c08a', barbarian: '#ffb850', lancer: '#e8e4d4', rogue: '#e8a0b0', gunner: '#e0b870', boomerang_knight: '#9ce8d4' };
 function tintOf(o, el) {
   const cls = clsOf(o);
   if (el && el !== 'phys' && MAT[el]) return MAT[el].lit;
@@ -796,82 +796,128 @@ class Burst { // a ground eruption in a material: liquid fountains with a splash
     done(ctx);
   }
 }
-// a liquid geyser (acid, blood, poison): jets of thick goo, each a stack of 3-4 overlapping rounded blobs tapering up, the
-// lit side and a glossy highlight on it, no outline; a crown splashes off its head at the top; round droplets arc down and
-// splash; a lobed puddle spreads under it with bubbles popping
-const GLOSS = { acid: '#c4f6ff', blood: '#ffd8dc', poison: '#eaffb0' };
+// a liquid geyser (acid, blood, poison): each jet one smooth column, flared where it leaves the floor, thinning up its neck
+// to a round bulbous head with a few drops breaking off above it; it stretches as it shoots up, squashes and wobbles at
+// the top, then slumps into its foot as the head bursts into drops. Translucent: a dark body, a bright core lit from
+// within, a specular streak; foam churning at its foot, steam curling off, drops arcing down into a spreading puddle.
+const GOO = {
+  acid: { ink: '#020c16', deep: '#072a4a', body: '#0e5486', core: '#46d4ff', lit: '#9ceeff', spec: '#d8ff6a', steam: ['#a8d4dc', '#6a98a8', '#3a5a6a'] },
+  blood: { ink: '#1a0004', deep: '#4a000c', body: '#940c1e', core: '#ff3848', lit: '#ff8a92', spec: '#ffe0e4', steam: ['#c8a0a0', '#8a6060', '#4a3030'] },
+  poison: { ink: '#060e02', deep: '#163a0a', body: '#3a8414', core: '#98ff40', lit: '#ccff88', spec: '#f6ffc8', steam: ['#c0d8a0', '#80a060', '#40582c'] },
+};
 class GooBurst {
   constructor(x, y, r, el) {
-    const M = mat(el);
-    Object.assign(this, { x, y, r, el, M, t: 0, add: false, dur: 1.45, gl: GLOSS[el] || M.hot, sd: rand(60), rc: seenReach(x, y, r * 0.7), bub: [] });
+    const M = GOO[el] || GOO.acid;
+    Object.assign(this, { x, y, r, el, M, t: 0, add: false, dur: 1.45, sd: rand(60), rc: seenReach(x, y, r * 0.7), bub: [] });
     this.end = this.dur;
-    const k = clamp(r, 0.8, 2.4), jets = [{ q: 0, d: 0, H: 26 + 10 * k, W: 5.4 + 1.8 * k, t0: 0, lean: rand(-3, 3) }];
+    const k = clamp(r, 0.8, 2.4), jets = [{ q: 0, d: 0, H: 26 + 10 * k, W: 6 + 2 * k, t0: 0, lean: rand(-3, 3) }];
     for (let i = 0, n = 2 + (r > 1.3), a0 = rand(TAU); i < n; i++) { // smaller jets round it
       const q = a0 + (i / n) * TAU + rand(-0.4, 0.4), d = Math.min(r * rand(0.28, 0.45), reachAt(this.rc, q) - 0.2);
-      if (d > 0.1) jets.push({ q, d, H: (15 + 7 * k) * rand(0.75, 1.1), W: (3.6 + k) * rand(0.85, 1.1), t0: rand(0.03, 0.1), lean: Math.cos(q) * rand(4, 8) });
+      if (d > 0.1) jets.push({ q, d, H: (15 + 6 * k) * rand(0.75, 1.1), W: (4 + 1.3 * k) * rand(0.85, 1.1), t0: rand(0.04, 0.12), lean: Math.cos(q) * rand(4, 8) });
     }
-    for (const j of jets) { [j.x, j.y] = at(x, y, j.q, j.d); j.rise = 0.07; j.hold = rand(0.1, 0.16); j.fall = 0.32; j.crowned = false; j.ph = rand(TAU); }
+    for (const j of jets) { [j.x, j.y] = at(x, y, j.q, j.d); j.rise = 0.11; j.hold = rand(0.14, 0.2); j.fall = 0.34; j.broke = false; j.ph = rand(TAU); }
     this.jets = jets;
-    for (let i = 0; i < fxN(Math.min(22, 8 + r * 6)); i++) { const q = rand(TAU), s = rand(0.6, 2) * Math.min(1.5, r * 0.6); drop(x, y, i % 3 ? M.body : M.lit, Math.cos(q) * s, Math.sin(q) * s, rand(150, 250), rand(1, 1.5)); } // the spray as it bursts
+    for (let i = 0; i < fxN(Math.min(20, 8 + r * 5)); i++) { const q = rand(TAU), s = rand(0.6, 2) * Math.min(1.5, r * 0.6); bit({ kind: 'drop', x, y, z: 3, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(150, 250), g: 420, r: rand(1, 1.6), col: i % 3 ? M.body : M.core, hi: M.spec }); } // the spray as it bursts
   }
-  jetH(j) { const a = this.t - j.t0; if (a <= 0) return 0; if (a < j.rise) return j.H * easeOut(a / j.rise); if (a < j.rise + j.hold) return j.H * (1 + 0.05 * Math.sin(a * 40)); return j.H * Math.max(0, 1 - easeIn((a - j.rise - j.hold) / j.fall)); }
+  phase(j) { // [height, head squash x, head squash y, slump 0..1] of a jet now
+    const a = this.t - j.t0;
+    if (a <= 0) return null;
+    if (a < j.rise) { const u = easeOut(a / j.rise); return [j.H * u, 0.78, 1.32, 0]; } // stretched as it shoots up
+    const b = a - j.rise;
+    if (b < j.hold) { const w = Math.exp(-b * 9) * Math.cos(b * 32); return [j.H * (1 - 0.06 * w), 1 + 0.28 * w, 1 - 0.24 * w, 0]; } // squash on top, wobbling back
+    const p = (b - j.hold) / j.fall;
+    if (p >= 1) return null;
+    return [j.H * (1 - easeIn(p)), 1 + 0.3 * p, 1 - 0.3 * p, p]; // slumping into its foot
+  }
   update(dt) {
     this.t += dt;
     const M = this.M;
     for (const j of this.jets) {
-      const a = this.t - j.t0;
-      if (!j.crowned && a >= j.rise) { // the crown: droplets thrown off its head, arcing down
-        j.crowned = true;
-        for (let i = 0, n = fxN(j.d ? 4 : 7); i < n; i++) { const q = (i / n) * TAU + rand(-0.3, 0.3), s = rand(0.8, 1.6); bit({ kind: 'drop', x: j.x, y: j.y, z: j.H, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(30, 80), g: 520, r: rand(1, 1.5), col: i % 2 ? M.body : M.lit, hi: this.gl }); }
+      const a = this.t - j.t0, ph = this.phase(j);
+      if (!j.broke && a >= j.rise + j.hold) { // the head bursts into drops that arc back down
+        j.broke = true;
+        for (let i = 0, n = fxN(j.d ? 4 : 7); i < n; i++) { const q = (i / n) * TAU + rand(-0.3, 0.3), s = rand(0.7, 1.5); bit({ kind: 'drop', x: j.x, y: j.y, z: j.H, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(30, 90), g: 520, r: rand(1.1, 1.8), col: i % 2 ? M.body : M.core, hi: M.spec }); }
       }
-      if (a > j.rise + j.hold && a < j.rise + j.hold + j.fall && Math.random() < dt * 18) { const h = this.jetH(j); bit({ kind: 'drop', x: j.x + rand(-0.05, 0.05), y: j.y + rand(-0.05, 0.05), z: h * rand(0.4, 0.9), vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5), vz: rand(-20, 30), g: 480, r: rand(1, 1.4), col: M.body, hi: this.gl }); } // shed as it slumps
+      if (ph && ph[3] > 0 && Math.random() < dt * 14) bit({ kind: 'drop', x: j.x + rand(-0.05, 0.05), y: j.y + rand(-0.05, 0.05), z: ph[0] * rand(0.4, 0.9), vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5), vz: rand(-20, 30), g: 480, r: rand(1, 1.4), col: M.body, hi: M.spec }); // shed as it slumps
+      if (ph && Math.random() < dt * (j.d ? 3 : 6)) spawn({ type: 'puff', x: j.x + rand(-0.1, 0.1), y: j.y + rand(-0.1, 0.1), z: rand(2, ph[0] * 0.8), vx: rand(-0.2, 0.2), vy: rand(-0.2, 0.2), vz: rand(16, 30), drag: 1, life: rand(0.8, 1.2), size: 3, size1: 11, ramp: M.steam, alpha: 0.2, v: randi(0, 3), rot: rand(TAU), vr: rand(-1.5, 1.5), sq: 0.8 }); // steam curling off it
     }
-    if (this.t > 0.25 && this.t < this.dur - 0.3 && this.bub.length < 4 && Math.random() < dt * 5) { const q = rand(TAU), [bx, by] = at(this.x, this.y, q, Math.max(0, Math.min(this.r * 0.45, reachAt(this.rc, q) - 0.25)) * Math.sqrt(Math.random())); this.bub.push({ x: bx, y: by, t: 0, life: rand(0.3, 0.55), s: rand(2, 3.4) }); }
-    for (let i = this.bub.length - 1; i >= 0; i--) { const b = this.bub[i]; if ((b.t += dt) >= b.life) { this.bub.splice(i, 1); pop(b.x, b.y, b.s * 0.6, [M.hot, M.lit], 1); } }
-    light(this.x, this.y, 2 + this.r * 1.3, Math.max(0, 1 - this.t / 0.6), 20, M.lit);
+    if (this.t > 0.2 && this.t < this.dur - 0.3 && this.bub.length < 4 && Math.random() < dt * 5) { const q = rand(TAU), [bx, by] = at(this.x, this.y, q, Math.max(0, Math.min(this.r * 0.45, reachAt(this.rc, q) - 0.25)) * Math.sqrt(Math.random())); this.bub.push({ x: bx, y: by, t: 0, life: rand(0.3, 0.55), s: rand(2, 3.4) }); }
+    for (let i = this.bub.length - 1; i >= 0; i--) { const b = this.bub[i]; if ((b.t += dt) >= b.life) { this.bub.splice(i, 1); pop(b.x, b.y, b.s * 0.6, [M.lit, M.core], 1); } }
+    light(this.x, this.y, 2 + this.r * 1.3, Math.max(0, 1 - this.t / 0.6), 20, M.core);
     return this.t < this.dur;
   }
   floor(ctx) { // the puddle: lobed, translucent, darker at its heart, a lit lip, glints, bubbles
-    const [cx, cy] = P(this.x, this.y), M = this.M, t = this.t, f = Math.min(1, (this.dur - t) / 0.4), R0 = this.r * 0.6 * R2PX * easeOut(Math.min(1, t / 0.25));
+    const [cx, cy] = P(this.x, this.y), M = this.M, t = this.t, f = Math.min(1, (this.dur - t) / 0.4), R0 = this.r * 0.6 * R2PX * easeOut(Math.min(1, t / 0.3));
     if (R0 < 2 || f <= 0) return;
     const N = 28, pts = arr(N, (i) => { const q = (i / N) * TAU, rr = Math.min(R0, Math.max(0, reachAt(this.rc, q) - 0.15) * R2PX) * (0.86 + 0.1 * noise2(Math.cos(q) * 1.6 + this.sd, Math.sin(q) * 1.6 + t * 0.4)); return [cx + Math.cos(q) * rr, cy + Math.sin(q) * rr * ISO]; });
     onRoom(ctx, this.x, this.y, this.r + 0.3, () => {
       ctx.globalCompositeOperation = 'source-over'; ctx.beginPath(); pts.forEach(([a, b], i) => ctx[i ? 'lineTo' : 'moveTo'](a, b)); ctx.closePath();
-      ctx.globalAlpha = 0.5 * f; ctx.fillStyle = M.deep; ctx.fill();
-      ctx.globalAlpha = 0.35 * f; ctx.fillStyle = M.body; ctx.save(); ctx.translate(cx, cy); ctx.scale(0.7, 0.7); ctx.translate(-cx, -cy); ctx.fill(); ctx.restore(); // the deeper heart
-      ctx.globalAlpha = 0.55 * f; ctx.strokeStyle = M.lit; ctx.lineWidth = 1; ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = this.gl;
-      for (let i = 0; i < 2; i++) { const q = this.sd + i * 2.4 + t * 0.4, gx = Math.round(cx + Math.cos(q) * R0 * 0.45), gy = Math.round(cy + Math.sin(q) * R0 * 0.45 * ISO); ctx.globalAlpha = 0.7 * f; ctx.fillRect(gx - 1, gy, 3, 1); }
-      for (const b of this.bub) { const e = easeOut(Math.min(1, b.t / b.life)), [bx, by] = P(b.x, b.y), s = b.s * e; if (s < 0.8) continue; ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.75 * f; ctx.fillStyle = M.deep; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.4, s, s * 0.75, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = M.lit; ctx.stroke(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = this.gl; ctx.fillRect(Math.round(bx - s * 0.4), Math.round(by - s * 0.9), 1, 1); }
+      ctx.globalAlpha = 0.6 * f; ctx.fillStyle = M.deep; ctx.fill();
+      ctx.globalAlpha = 0.4 * f; ctx.fillStyle = M.body; ctx.save(); ctx.translate(cx, cy); ctx.scale(0.72, 0.72); ctx.translate(-cx, -cy); ctx.fill(); ctx.restore();
+      ctx.globalAlpha = 0.6 * f; ctx.strokeStyle = M.lit; ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.spec;
+      for (let i = 0; i < 2; i++) { const q = this.sd + i * 2.4 + t * 0.4, gx = Math.round(cx + Math.cos(q) * R0 * 0.45), gy = Math.round(cy + Math.sin(q) * R0 * 0.45 * ISO); ctx.globalAlpha = 0.6 * f; ctx.fillRect(gx - 1, gy, 3, 1); }
+      for (const b of this.bub) { const e = easeOut(Math.min(1, b.t / b.life)), [bx, by] = P(b.x, b.y), s = b.s * e; if (s < 0.8) continue; ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.75 * f; ctx.fillStyle = M.body; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.4, s, s * 0.75, 0, 0, TAU); ctx.fill(); ctx.strokeStyle = M.lit; ctx.stroke(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.spec; ctx.fillRect(Math.round(bx - s * 0.4), Math.round(by - s * 0.9), 1, 1); }
     });
     done(ctx);
   }
-  jet(ctx, j) { // 3-4 overlapping blobs, thick at the foot, a round head; shade on the right, lit on the left, a glossy streak
-    const h = this.jetH(j);
-    if (h < 2) return;
-    const [bx, by] = P(j.x, j.y), M = this.M, a = this.t - j.t0, slump = a > j.rise + j.hold, n = 4, B = [];
-    for (let k = 0; k < n; k++) {
-      const u = (k + 0.5) / n, w = j.W * (1.15 - 0.62 * u) * (1 + 0.14 * Math.sin(this.t * 30 + k * 1.7 + j.ph)), x = bx + j.lean * u + noise2(this.t * 9 + k * 1.3, j.ph) * 2.4;
-      B.push([x, by - u * h, w, Math.max(w * 1.3, (h / n) * 1.08)]);
+  foam(ctx, j, bx, by, W, back, ph) { // froth churning round its foot: small round bubbles, the far ones dimmer
+    const M = this.M, n = j.d ? 6 : 9, t = this.t, a = ph ? 1 : 0;
+    if (!a) return;
+    for (let i = 0; i < n; i++) {
+      const q = (i / n) * TAU + t * (2 + (i % 3)) * (i % 2 ? 1 : -1) + j.ph, sn = Math.sin(q);
+      if ((sn < 0) !== back) continue;
+      const rr = W * (1.45 + 0.25 * Math.sin(t * 7 + i * 2.1)), x = bx + Math.cos(q) * rr, y = by + sn * rr * 0.4 - 1, s = (1.3 + 1.1 * (0.5 + 0.5 * Math.sin(t * 11 + i * 1.7 + j.ph))) * (j.d ? 0.8 : 1) * (1 - 0.5 * ph[3]);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = back ? 0.6 : 0.85; ctx.fillStyle = M.deep; ctx.beginPath(); ctx.arc(x + 0.5, y + 0.6, s, 0, TAU); ctx.fill();
+      ctx.fillStyle = back ? M.body : M.lit; ctx.beginPath(); ctx.arc(x, y, s * 0.85, 0, TAU); ctx.fill();
+      if (!back) { ctx.fillStyle = M.spec; ctx.globalAlpha = 0.8; ctx.fillRect(Math.round(x - s * 0.4), Math.round(y - s * 0.6), 1, 1); }
     }
-    B.unshift([bx, by - 1, j.W * 1.7, j.W * 0.75]); // the foot, spreading where it leaves the floor
-    if (slump) { const p = Math.min(1, (a - j.rise - j.hold) / j.fall); B[n][1] -= p * 8; B[n - 1][1] -= p * 3; } // the head parting from the column as it falls
-    const fill = (col, al, dx = 0, sx = 1, sy = 1) => { ctx.globalAlpha = al; ctx.fillStyle = col; ctx.beginPath(); for (const [x, y, w, hh] of B) { ctx.moveTo(x + dx + w * sx, y); ctx.ellipse(x + dx, y, w * sx, hh * sy, 0, 0, TAU); } ctx.fill(); };
+  }
+  jet(ctx, j) {
+    const ph = this.phase(j), [bx, by] = P(j.x, j.y), M = this.M;
+    this.foam(ctx, j, bx, by, j.W, true, ph);
+    if (!ph || ph[0] < 2) { this.foam(ctx, j, bx, by, j.W, false, ph); return; }
+    const [h, sx, sy, slump] = ph, W = j.W, t = this.t, lean = j.lean * (h / j.H);
+    const hr = Math.max(1.5, W * 0.95 * (1 - 0.5 * slump)), rx = hr * sx, ry = hr * sy, hx = bx + lean, hy = by - h + ry, top = Math.max(1, h - ry), N = 8, C = [];
+    for (let i = 0; i <= N; i++) { // the column's profile: a wide flared foot, thinning up its neck, bulges travelling up it
+      const u = i / N, cx = bx + lean * u * u + noise2(t * 6 - u * 3, j.ph) * 1.5 * u;
+      let hw = W * (0.6 + 0.95 * Math.exp(-u * 7) + 0.2 * (1 - u)) * (1 + 0.6 * slump * (1 - u)) * (1 + 0.1 * Math.sin(u * 10 - t * 28 + j.ph));
+      if (i === N) hw = Math.min(hw, rx * 0.8);
+      C.push([cx, by - u * top, hw]);
+    }
+    const side = (path, sg, up) => { const pts = C.map(([x, y, w]) => [x + sg * w, y]); if (!up) pts.reverse(); path.lineTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length - 1; i++) path.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2); path.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]); };
+    const path = new Path2D(); // the column and its round head (both wound the same way: one shape)
+    path.moveTo(C[0][0] - C[0][2], by); side(path, -1, true); side(path, 1, false); path.closePath();
+    path.moveTo(hx + rx, hy); path.ellipse(hx, hy, rx, ry, 0, 0, TAU);
+    const Wf = C[0][2];
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.35; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(bx + 2, by + 1, j.W * 1.6, j.W * 0.6, 0, 0, TAU); ctx.fill(); // its shadow at the foot
-    fill(M.lit, 0.22, 0, 1.22, 1.08); // a thin wet sheath round it
-    fill(M.deep, 0.8, 1.2, 1.02, 1.0); // the shaded side
-    fill(M.body, 0.82, -0.4, 0.86, 0.98); // the body
-    fill(M.lit, 0.42, -j.W * 0.36, 0.38, 0.88); // the lit side
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75; ctx.strokeStyle = this.gl; ctx.lineWidth = 1; ctx.lineCap = 'round'; // a glossy streak up the lit side
-    ctx.beginPath(); ctx.moveTo(B[1][0] - B[1][2] * 0.45, B[1][1] + B[1][3] * 0.3); ctx.quadraticCurveTo(B[2][0] - B[2][2] * 0.5, B[2][1], B[3][0] - B[3][2] * 0.4, B[3][1] - B[3][3] * 0.3); ctx.stroke();
-    ctx.globalCompositeOperation = 'lighter'; glow(ctx, bx + j.lean * 0.5, by - h * 0.5, j.W * 2.4 + h * 0.3, deep(M.body, 0.3), 0.28); // lit from within
-    const [hx, hy, hw, hh] = B[n]; ctx.globalAlpha = 0.9; ctx.fillStyle = this.gl; ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(hx - hw * 0.4), Math.round(hy - hh * 0.55), 2, 1);
-    if (a >= j.rise && a < j.rise + 0.16) { // the crown on its head: little rounded lobes flung out in a ring
-      const c = (a - j.rise) / 0.16, rr = hw * (1.2 + 1.8 * easeOut(c));
-      ctx.globalCompositeOperation = 'source-over';
-      for (let i = 0; i < 6; i++) { const q = (i / 6) * TAU + j.ph, lx = hx + Math.cos(q) * rr, ly = hy - hh * 0.6 + Math.sin(q) * rr * 0.4 - Math.sin(Math.PI * c) * 3, s = 2.4 * (1 - c * 0.4); ctx.globalAlpha = 0.95 * (1 - c * 0.7); ctx.fillStyle = Math.sin(q) < 0 ? M.body : M.lit; ctx.beginPath(); ctx.arc(lx, ly, s, 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = 0.35; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(bx + 2, by + 1, Wf * 1.2, Wf * 0.45, 0, 0, TAU); ctx.fill(); // its shadow at the foot
+    ctx.globalAlpha = 0.8; ctx.strokeStyle = M.ink; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke(path); // a dark edge so it holds on any floor
+    ctx.globalAlpha = 0.95; ctx.fillStyle = M.body; ctx.fill(path);
+    ctx.save(); ctx.clip(path); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const axis = (f, w, col, al, op = 'source-over') => { ctx.globalCompositeOperation = op; ctx.globalAlpha = al; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath(); C.forEach(([x, y, hw], i) => ctx[i ? 'lineTo' : 'moveTo'](x + f * hw, y + (i ? 0 : 3))); ctx.lineTo(hx + f * rx * 0.6, hy); ctx.stroke(); };
+    axis(0.85, W * 1.1, M.deep, 0.8); // the shaded right side
+    axis(-0.1, W * 0.9, deep(M.core, 0.35), 0.55 * fxK(), 'lighter'); // the bright core, lit from within
+    axis(-0.25, Math.max(1, W * 0.32), M.core, 0.5, 'lighter');
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.55; ctx.fillStyle = M.core; ctx.beginPath(); ctx.ellipse(hx - rx * 0.2, hy - ry * 0.15, rx * 0.6, ry * 0.58, 0, 0, TAU); ctx.fill(); // the head, fuller and lit
+    ctx.restore();
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.strokeStyle = M.spec; ctx.globalAlpha = 0.8; ctx.lineWidth = 1; // the toxic specular: a streak up the lit side, a crescent on the head
+    ctx.beginPath(); for (let i = 1; i < N; i++) { const [x, y, hw] = C[i]; ctx[i > 1 ? 'lineTo' : 'moveTo'](Math.round(x - hw * 0.6) + 0.5, y); } ctx.stroke();
+    ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(hx, hy, rx * 0.7, ry * 0.7, 0, Math.PI * 1.05, Math.PI * 1.45); ctx.stroke();
+    ctx.globalAlpha = 0.95; ctx.fillStyle = M.spec; ctx.fillRect(Math.round(hx - rx * 0.45), Math.round(hy - ry * 0.6), 2, 1);
+    if (!slump && h > j.H * 0.6) { // drops breaking off above the head, rounder and smaller the higher they are
+      const a = this.t - j.t0;
+      for (let i = 0; i < (j.d ? 2 : 3); i++) {
+        const u = clamp((a - 0.04 - i * 0.03) / 0.2, 0, 1); if (u <= 0) continue;
+        const s = hr * (0.6 - i * 0.14), dx = lean * 0.3 + Math.sin(j.ph + i * 2.3) * 2, dy = hy - ry - s - 2 - (3 + i * 5) * easeOut(u) - i * s * 1.4;
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.75; ctx.fillStyle = M.ink; ctx.beginPath(); ctx.ellipse(hx + dx, dy + 0.6, s + 0.7, s * 1.1 + 0.7, 0, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 0.95; ctx.fillStyle = M.body; ctx.beginPath(); ctx.ellipse(hx + dx, dy, s, s * 1.1, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = M.core; ctx.beginPath(); ctx.ellipse(hx + dx - s * 0.2, dy - s * 0.1, s * 0.6, s * 0.65, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = M.spec; ctx.fillRect(Math.round(hx + dx - s * 0.45), Math.round(dy - s * 0.6), 1, 1);
+      }
     }
+    ctx.globalCompositeOperation = 'lighter'; glow(ctx, hx, by - h * 0.5, W * 2 + h * 0.3, deep(M.core, 0.3), 0.22); // light thrown round it
+    this.foam(ctx, j, bx, by, j.W, false, ph);
     done(ctx);
   }
   draw(ctx) { // the far jets first, the near ones over them
@@ -1019,15 +1065,15 @@ const ZONES = {
     },
     tick(ar, dt) {
       const g = ar._gz, k = zk(ar), M = MAT.acid;
-      if (g.bub.length < 8 && Math.random() < dt * 3.2 * clamp(ar.r * 0.6, 0.7, 1.6)) { // 2-4 bubbles a second
-        const q = rand(TAU), d = Math.sqrt(Math.random()) * Math.min(ar.r, reachAt(g.vr, q) - 0.35) * 0.8;
-        if (d > 0) { const [x, y] = at(ar.x, ar.y, q, d); g.bub.push({ x, y, t: 0, life: rand(0.45, 0.85), s: rand(2.6, 4.6) }); }
+      if (g.bub.length < 4 && ar.t < ar.dur - 0.6 && Math.random() < dt * 2.4 * clamp(ar.r * 0.6, 0.7, 1.4)) { // 3-4 big bubbles surfacing slowly at a time
+        const q = rand(TAU), d = Math.sqrt(Math.random()) * Math.min(ar.r, reachAt(g.vr, q) - 0.45) * 0.75;
+        if (d > 0) { const [x, y] = at(ar.x, ar.y, q, d); g.bub.push({ x, y, t: 0, life: rand(1.1, 1.8), s: rand(5, 8) }); }
       }
       for (let i = g.bub.length - 1; i >= 0; i--) {
         const b = g.bub[i];
         if ((b.t += dt) < b.life) continue;
-        g.bub.splice(i, 1); pop(b.x, b.y, b.s * 0.6, [M.hot, M.lit], 1);
-        for (let j = 0; j < 2; j++) { const q = rand(TAU), sp = rand(0.4, 1); drop(b.x, b.y, j ? M.lit : M.body, Math.cos(q) * sp, Math.sin(q) * sp, 50); }
+        g.bub.splice(i, 1); pop(b.x, b.y, b.s * 0.8, [M.hot, M.lit], 1.4);
+        for (let j = 0; j < 3; j++) { const q = rand(TAU), sp = rand(0.4, 1); drop(b.x, b.y, j ? M.lit : M.body, Math.cos(q) * sp, Math.sin(q) * sp, 50); }
       }
       if (Math.random() < dt * 6 * ar.r * k) { const q = rand(TAU), [x, y] = at(ar.x, ar.y, q, Math.sqrt(Math.random()) * Math.max(0, Math.min(ar.r, reachAt(g.vr, q) - 0.3)) * 0.85); mote(x, y, rand(1, 4), [M.hot, M.lit, M.body], 16, 1.3); } // glowing motes rising off it
       light(ar.x, ar.y, ar.r * 1.4, 0.4 * k, 10, '#4a90ff');
@@ -1044,12 +1090,14 @@ const ZONES = {
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.4 * k; ctx.fillStyle = M.ink; ctx.fill(body); // its thickness: a dark under-edge
         ctx.translate(0, -1.5 / ISO);
         const gr = ctx.createRadialGradient(-R * 0.1, -R * 0.15, R * 0.05, 0, 0, Rg); // dark at its heart, lighter toward the meniscus
-        gr.addColorStop(0, 'rgba(5,16,52,0.64)'); gr.addColorStop(0.45, 'rgba(14,46,130,0.52)'); gr.addColorStop(0.82, 'rgba(36,104,214,0.42)'); gr.addColorStop(1, 'rgba(120,186,255,0.55)');
+        gr.addColorStop(0, 'rgba(1,6,24,0.86)'); gr.addColorStop(0.45, 'rgba(5,22,74,0.72)'); gr.addColorStop(0.8, 'rgba(26,84,190,0.5)'); gr.addColorStop(1, 'rgba(120,186,255,0.62)');
         ctx.globalAlpha = k; ctx.fillStyle = gr; ctx.fill(body);
         ctx.globalAlpha = 0.5 * k; ctx.strokeStyle = M.lit; ctx.lineWidth = 1.5; ctx.stroke(body); // the meniscus
         ctx.restore();
         ctx.save(); ctx.translate(x, y); ctx.scale(1, ISO); ctx.clip(body); ctx.scale(1, 1 / ISO); ctx.translate(-x, -y);
-        ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y - 2, R * 0.9, M.body, 0.26 * k); // the gel's own glow, so it reads as lit liquid, not a hole
+        ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x + R * 0.25, y - 2, R * 0.75, M.body, 0.16 * k); // the gel's own glow, so it reads as lit liquid, not a hole
+        const sh = 0.75 + 0.25 * Math.sin(t * 1.3 + sd); // a soft wet specular streak across its far side, shimmering slowly
+        for (const [w, al, col] of [[8, 0.12, M.lit], [4, 0.24, M.lit], [1.5, 0.55, M.hot]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.globalAlpha = al * sh * k * fxK(); ctx.beginPath(); ctx.ellipse(x - R * 0.06, y - R * 0.04 * ISO, R * 0.6, R * 0.6 * ISO, 0, Math.PI * (1.12 + 0.02 * w), Math.PI * (1.5 - 0.02 * w)); ctx.stroke(); }
         ctx.restore(); ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.5 * k * fxK(); ctx.strokeStyle = deep(M.lit, 0.1); ctx.lineWidth = 1; ctx.beginPath(); // light caught on its near lip, inset a little
         for (let i = 2; i <= N / 2 - 2; i++) { const [a, b] = pts[i]; ctx[i > 2 ? 'lineTo' : 'moveTo'](x + a * 0.93, y + b * 0.93 * ISO - 1); }
@@ -1064,12 +1112,15 @@ const ZONES = {
           ctx.globalAlpha = 0.75 * a * k; ctx.fillStyle = M.hot; ctx.fillRect(gx - 1, gy, 3, 1); ctx.fillRect(gx, gy - 1, 1, 1);
           ctx.globalAlpha = 0.35 * a * k * fxK(); ctx.fillStyle = M.lit; ctx.fillRect(gx - 3, gy, 7, 1);
         }
-        for (const b of g.bub) { // bubbles: a dome swelling, its rim and a highlight, then it pops (tick)
-          const e = easeOut(Math.min(1, b.t / b.life)), [bx, by] = P(b.x, b.y), s = b.s * e;
+        for (const b of g.bub) { // bubbles surfacing: a dark ring of disturbed gel, a dome swelling slowly, its lit rim and a crescent of light, then it pops (tick)
+          const u = b.t / b.life, e = easeOut(Math.min(1, u * 1.25)), [bx, by] = P(b.x, b.y), s = b.s * e, wob = 1 + 0.06 * Math.sin(b.t * 14);
           if (s < 0.8) continue;
-          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.7 * k; ctx.fillStyle = M.deep; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.45, s, s * 0.8, 0, 0, TAU); ctx.fill();
-          ctx.strokeStyle = M.lit; ctx.globalAlpha = 0.75 * k; ctx.lineWidth = 1; ctx.stroke();
-          ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = M.hot; ctx.globalAlpha = 0.9 * k; ctx.fillRect(Math.round(bx - s * 0.4), Math.round(by - s * 0.9), 1, 1);
+          ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.45 * k; ctx.strokeStyle = M.ink; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(bx, by + 0.5, s * 1.5, s * 0.6, 0, 0, TAU); ctx.stroke();
+          ctx.globalAlpha = 0.8 * k; ctx.fillStyle = M.deep; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.45, s * wob, s * 0.8 / wob, 0, 0, TAU); ctx.fill();
+          ctx.globalAlpha = 0.45 * k; ctx.fillStyle = M.body; ctx.beginPath(); ctx.ellipse(bx + s * 0.15, by - s * 0.3, s * 0.6, s * 0.45, 0, 0, TAU); ctx.fill(); // light through its far wall
+          ctx.strokeStyle = M.lit; ctx.globalAlpha = 0.8 * k; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.45, s * wob, s * 0.8 / wob, 0, 0, TAU); ctx.stroke();
+          ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = M.hot; ctx.globalAlpha = 0.7 * k; ctx.beginPath(); ctx.ellipse(bx, by - s * 0.45, s * 0.68, s * 0.55, 0, Math.PI * 1.1, Math.PI * 1.55); ctx.stroke();
+          ctx.fillStyle = M.hot; ctx.globalAlpha = 0.95 * k; ctx.fillRect(Math.round(bx - s * 0.45), Math.round(by - s * 0.95), 2, 1);
         }
         ctx.globalCompositeOperation = 'source-over';
         for (const d of g.drip) { // drips beading at the edge, swelling out and drawn back
@@ -1198,42 +1249,134 @@ const ZONES = {
       done(ctx); return true;
     },
   },
-  earth: { // a quake: the floor breaks at once, then heaves in waves rolling out from the centre (a dark trough behind a lit
-    // crest, ending at walls), fresh breaks open, pebbles hop, dust churns along its edge where loose rubble lies
+  earth: { // a quake: the floor splits at once along radial cracks that glow hot in their seams (a lit lip on the far side
+    // of each), a dark shock ring races out under the pack, chunks of floor are thrown up out of the cracks and fall back,
+    // a two-tone dust ring is flung out; then the ground heaves in waves (each pulse re-lights the cracks), rubble jitters
     init(ar) {
-      const g = ar._gz;
-      groundSlam(ar.x, ar.y, ar.r * 0.8, { boom: false }); g.next = 0.9;
+      const g = ar._gz, R = ar.r, map = ar.world.map;
+      g.ember = clsOf(ar.o) === 'barbarian' ? '#ff9a38' : tintOf(ar.o, ar.el); g.pt = -9;
+      g.cr = []; // crack segments in tiles: a -> b, d = distance of b from the centre, w = width px
+      const walk = (x, y, q, len, w0, d0, br) => {
+        const st = 0.32, n = Math.max(2, Math.round(len / st)), bi = Math.round(n * rand(0.35, 0.6));
+        for (let i = 1; i <= n; i++) {
+          q += rand(-0.38, 0.38) * (i > 1 ? 1 : 0.4);
+          const nx = x + Math.cos(q) * st, ny = y + Math.sin(q) * st;
+          if (!map.isFloor(nx, ny) || !seen(nx, ny)) break;
+          const u = i / n, d = d0 + i * st;
+          g.cr.push({ ax: x, ay: y, bx: nx, by: ny, d, w: Math.max(1, w0 * (1 - u * 0.8)) });
+          if (br && i === bi) walk(nx, ny, q + (Math.random() < 0.5 ? -1 : 1) * rand(0.6, 0.95), len * rand(0.3, 0.45), w0 * 0.55, d, false);
+          x = nx; y = ny;
+        }
+      };
+      const n = 6 + (R > 2.4), a0 = rand(TAU);
+      for (let i = 0; i < n; i++) {
+        const q = a0 + ((i + rand(-0.28, 0.28)) / n) * TAU; // (a tile-space angle; reach is indexed by at()'s screen-turned angle)
+        const len = Math.min(R * rand(0.72, 0.95), reachAt(g.rc, q + Math.PI / 4) - 0.3);
+        if (len > 0.4) walk(ar.x, ar.y, q, len, rand(4.4, 6), 0, true);
+      }
       g.rub = [];
-      for (let i = 0; i < fxN(clamp(Math.round(ar.r * 7), 10, 24)); i++) {
-        const q = rand(TAU), d = Math.min(ar.r, reachAt(g.rc, q) - 0.25) * rand(0.86, 1.02);
+      for (let i = 0; i < fxN(clamp(Math.round(R * 7), 10, 24)); i++) {
+        const q = rand(TAU), d = Math.min(R, reachAt(g.rc, q) - 0.25) * rand(0.86, 1.02);
         if (d < 0.5) continue;
         const [x, y] = at(ar.x, ar.y, q, d);
         if (seen(x, y)) g.rub.push({ x, y, s: rand(2.6, 4.6), r: rand(TAU), n: randi(5, 7), ph: rand(TAU) });
       }
+      // chunks of floor thrown up out of the cracks (drawn over the bodies: they fly 20-30 px)
+      const cols = [tone(0.3), tone(0.95), tone(1.45), tone(2.1)], ch = []; // lighter than the floor they leave, so they read against it in flight
+      g.toss = (n, h0, h1, t0) => {
+        const segs = g.cr.filter((s) => s.d > R * 0.2 && s.d < R * 0.8);
+        for (let i = 0; i < n && segs.length && ch.length < 14; i++) {
+          const s = segs[randi(0, segs.length - 1)], out = Math.atan2(s.by - ar.y, s.bx - ar.x), sp = rand(0.4, 1.1), h = rand(h0, h1);
+          ch.push({ x: s.bx, y: s.by, z: 0, vx: Math.cos(out) * sp, vy: Math.sin(out) * sp, vz: Math.sqrt(2 * 560 * h), t0: ar.t + t0 + rand(0, 0.08), s: rand(6.5, 8.5) * (h0 > 15 ? 1 : 0.6), n: randi(5, 6), rot: rand(TAU), vr: rand(-9, 9), hop: false, rest: -1, sd: rand(9) });
+        }
+      };
+      g.toss(fxN(randi(4, 6)), 20, 30, 0.03);
+      addFx({ update(dt) {
+        const m = G.world && G.world.map;
+        for (let i = ch.length - 1; i >= 0; i--) {
+          const c = ch[i];
+          if (ar.t < c.t0) continue;
+          if (c.rest >= 0) { if ((c.rest += dt) > 1.3) ch.splice(i, 1); continue; }
+          c.vz -= 560 * dt; c.z += c.vz * dt; c.rot += c.vr * dt;
+          const nx = c.x + c.vx * dt, ny = c.y + c.vy * dt;
+          if (m && !m.isFloor(nx, ny)) { c.vx *= -0.3; c.vy *= -0.3; } else { c.x = nx; c.y = ny; }
+          if (c.z <= 0) { c.z = 0; if (!c.hop) { c.hop = true; c.vz *= -0.28; c.vx *= 0.4; c.vy *= 0.4; c.vr *= 0.3; dustPuff(c.x, c.y, 1, 0, 0, 0.4, litDust()); } else c.rest = 0; }
+        }
+        return ch.length > 0 && ar.t < ar.dur + 1.5;
+      }, draw(ctx) {
+        ctx.globalCompositeOperation = 'source-over';
+        for (const c of ch) {
+          if (ar.t < c.t0) continue;
+          const [x, y] = P(c.x, c.y), a = c.rest >= 0 ? clamp(1 - (c.rest - 0.9) / 0.4, 0, 1) : 1, s = c.s, sy = y - c.z;
+          ctx.globalAlpha = 0.45 * a * clamp(1 - c.z / 50, 0.25, 1); ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(x + 1, y + 0.5, s * (1.2 - Math.min(0.5, c.z / 60)), s * 0.5, 0, 0, TAU); ctx.fill(); // its shadow on the floor
+          ctx.globalAlpha = a; ctx.beginPath();
+          for (let i = 0; i < c.n; i++) { const q = c.rot + (i / c.n) * TAU, d = s * (0.72 + 0.28 * Math.sin(i * 2.7 + c.sd)); ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * d, sy - s * 0.5 + Math.sin(q) * d * 0.8); }
+          ctx.closePath(); ctx.fillStyle = cols[1]; ctx.fill(); ctx.strokeStyle = '#0a0705'; ctx.lineWidth = 1; ctx.stroke();
+          ctx.fillStyle = cols[2]; ctx.beginPath(); // its lit top face, a smaller facet of the same outline
+          for (let i = 0; i < c.n; i++) { const q = c.rot + (i / c.n) * TAU, d = s * 0.55 * (0.72 + 0.28 * Math.sin(i * 2.7 + c.sd)); ctx[i ? 'lineTo' : 'moveTo'](x - s * 0.15 + Math.cos(q) * d, sy - s * 0.85 + Math.sin(q) * d * 0.6); }
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = cols[3]; ctx.fillRect(Math.round(x - s * 0.5), Math.round(sy - s * 1.1), 2, 1);
+          if (c.z > 4 && c.t0 + 0.4 > ar.t) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55 * a * fxK(); ctx.fillStyle = deep(g.ember, 0.3); ctx.fillRect(Math.round(x - s * 0.6), Math.round(sy + s * 0.05), Math.round(s * 1.2), 1); ctx.globalCompositeOperation = 'source-over'; } // its underside, still hot from the seam
+        }
+        done(ctx);
+      } }, 'top');
+      // the dust ring flung out: two tones of the floor's own dust, alternating
+      const lit = litDust(), dk = [tone(0.78), tone(0.62), tone(0.5), tone(0.4)], nD = fxN(18);
+      for (let i = 0; i < nD; i++) {
+        const q = (i / nD) * TAU + rand(-0.12, 0.12), rD = Math.max(0.4, reachAt(g.rc, q) - 0.2), [sx, sy] = at(ar.x, ar.y, q, Math.min(0.35, rD * 0.5)), sp = Math.min(R, rD) * rand(2.1, 2.6), f = q - Math.PI / 4;
+        spawn({ type: 'puff', x: sx, y: sy, z: rand(0, 4), vx: Math.cos(f) * sp, vy: Math.sin(f) * sp, vz: rand(6, 18), drag: 2.6, life: rand(0.7, 1.1), size: 5, size1: 16, ramp: i % 2 ? dk : lit, alpha: i % 2 ? 0.5 : 0.45, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1), sq: 0.65 });
+      }
+      camera.shake(4); sfx('thud', 0.8);
     },
     tick(ar, dt) {
-      const g = ar._gz, k = zk(ar);
-      const pn = Math.floor(ar.t / QUAKE_P); if (pn !== g.pulse && ar.t < ar.dur - 0.3) { g.pulse = pn; camera.shake(rand(2, 4)); if (pn) sfx('thud', 0.35); } // each pulse jolts the view
-      if (ar.t > g.next && ar.t < ar.dur - 0.5) { g.next += rand(0.8, 1.2); const [x, y] = at(ar.x, ar.y, rand(TAU), rand(0.2, 0.7) * ar.r); if (seen(x, y)) groundSlam(x, y, ar.r * rand(0.3, 0.45), { boom: false }); }
-      if (Math.random() < dt * 14 * ar.r) { const [x, y] = at(ar.x, ar.y, rand(TAU), Math.sqrt(Math.random()) * ar.r); if (seen(x, y)) { chip(x, y, rocks(), 0, 0, rand(0.4, 0.8)); if (Math.random() < 0.3) dustPuff(x, y, 1.2, 0, 0, 0.32, litDust()); } }
-      if (Math.random() < dt * 9 * ar.r * k) { // dust rolling along its edge
-        const q = rand(TAU), d = Math.min(ar.r, reachAt(g.rc, q) - 0.2) * rand(0.82, 1), [x, y] = at(ar.x, ar.y, q, d);
+      const g = ar._gz, k = zk(ar), R = ar.r;
+      const pn = Math.floor(ar.t / QUAKE_P); if (pn !== g.pulse && ar.t < ar.dur - 0.3) { g.pulse = pn; camera.shake(rand(2, 4)); if (pn) { sfx('thud', 0.35); g.pt = ar.t; g.toss(fxN(2), 10, 16, 0); } } // each pulse jolts the view, re-lights the seams, throws a chunk or two
+      const heat = Math.max(Math.max(0, 1 - ar.t / 0.5), 0.4 * Math.max(0, 1 - (ar.t - g.pt) / 0.35));
+      if (heat > 0) light(ar.x, ar.y, R * 1.5, 0.9 * heat, 20, g.ember);
+      if (Math.random() < dt * 10 * R) { const [x, y] = at(ar.x, ar.y, rand(TAU), Math.sqrt(Math.random()) * R); if (seen(x, y)) { chip(x, y, rocks(), 0, 0, rand(0.4, 0.8)); if (Math.random() < 0.3) dustPuff(x, y, 1.2, 0, 0, 0.32, litDust()); } }
+      if (Math.random() < dt * 9 * R * k) { // dust rolling along its edge
+        const q = rand(TAU), d = Math.min(R, reachAt(g.rc, q) - 0.2) * rand(0.82, 1), [x, y] = at(ar.x, ar.y, q, d);
         if (d > 0.4 && seen(x, y)) spawn({ type: 'puff', x, y, z: rand(0, 4), vx: -Math.sin(q - Math.PI / 4) * 0.5, vy: Math.cos(q - Math.PI / 4) * 0.5, vz: rand(6, 16), drag: 1.4, life: rand(0.9, 1.5), size: 6, size1: 15, ramp: litDust(), alpha: 0.4, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1), sq: 0.65 });
       }
+      if (ar.t < 0.4 && g.cr.length && Math.random() < dt * 30) { const s = g.cr[randi(0, g.cr.length - 1)]; if (s.d < ar.t * 12) spawn({ type: 'ember', x: s.bx, y: s.by, z: 1, vx: rand(-0.3, 0.3), vy: rand(-0.3, 0.3), vz: rand(30, 70), g: 120, drag: 1, life: rand(0.3, 0.6), size: rand(0.6, 1), ramp: ['#ffd890', g.ember, '#7a2a08'], add: true, fl: 9, seed: rand(9) }); } // sparks spat from the seams
     },
     draw(ctx, ar) {
       const k = zk(ar), g = ar._gz, [x, y] = P(ar.x, ar.y), t = ar.t, R = ar.r, sd = g.seed, sh = Math.sin(t * 40) * 0.8, du = litDust();
       const wob = (f) => 1 + 0.05 * noise2(Math.cos(f) * 2 + sd, Math.sin(f) * 2 + t * 0.5);
+      const glowK = Math.max(Math.max(0, 1 - t / 0.45), 0.45 * Math.max(0, 1 - (t - g.pt) / 0.35)), lip = '#c89060';
       onRoom(ctx, ar.x, ar.y, R + 0.3, () => {
         ctx.globalCompositeOperation = 'source-over'; floorGlow(ctx, x, y, R * R2PX * 1.05, '#000000', 0.22 * k); // the shaken ground, sunk a shade
-        if (t < 0.55) { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R * R2PX * 0.55, deep(clsOf(ar.o) === 'barbarian' ? '#ff9a38' : tintOf(ar.o, ar.el), 0.35), 0.5 * (1 - t / 0.55)); } // heat from the cracks as the floor first breaks
+        if (t < 0.5) { // the shock ring: a dark band racing out under the pack, its leading edge catching the light
+          const u = t / 0.42, rr = R * easeOut(Math.min(1, u)), a = Math.max(0, 1 - u);
+          if (a > 0 && rr > 0.1) {
+            ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.5 * a; ctx.lineWidth = Math.round(3 + 7 * a); ringPath(ctx, x, y + 2, rr * 0.97, g.rc, 0, TAU, wob); ctx.stroke();
+            ctx.strokeStyle = du[0]; ctx.globalAlpha = 0.55 * a; ctx.lineWidth = 2; ringPath(ctx, x, y - 1, rr, g.rc, 0, TAU, wob); ctx.stroke();
+          }
+        }
         const trav = 0.8;
-        for (let n = Math.max(0, Math.floor((t - trav - 0.2) / QUAKE_P) + 1); n <= Math.floor(t / QUAKE_P); n++) for (let j = 0; j < 3; j++) { // each pulse: three heave rings rolling out
+        for (let n = Math.max(1, Math.floor((t - trav - 0.2) / QUAKE_P) + 1); n <= Math.floor(t / QUAKE_P); n++) for (let j = 0; j < 3; j++) { // each later pulse: three heave rings rolling out
           const u = (t - n * QUAKE_P - j * 0.09) / trav, rr = R * (0.12 + 0.88 * u), a = k * (1 - u) * Math.min(1, u * 6) * (1 - j * 0.22);
           if (u <= 0 || u >= 1 || a <= 0.02) continue;
           ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#050302'; ctx.globalAlpha = 0.6 * a; ctx.lineWidth = 8 - j * 2; ringPath(ctx, x + sh, y + 3, rr * 0.95, g.rc, 0, TAU, wob); ctx.stroke(); // the trough
           ctx.strokeStyle = du[0]; ctx.globalAlpha = 0.8 * a; ctx.lineWidth = 4 - j; ringPath(ctx, x + sh, y - 1, rr, g.rc, 0, TAU, wob); ctx.stroke(); // the heaved crest
           ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#b8946a'; ctx.globalAlpha = 0.8 * a * fxK(); ctx.lineWidth = 3 - Math.min(1, j); ringPath(ctx, x + sh, y - 2, rr, g.rc, 0.2, Math.PI - 0.2, wob); ctx.stroke(); // catching the light
+        }
+        // the cracks: opening out from the centre (12 tiles/s), a sunk shadow round each, a black seam, the hot rim, a lit far lip
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const seg = (s, dy = 0, dx = 0) => { const [ax, ay] = P(s.ax, s.ay), [bx, by] = P(s.bx, s.by); ctx.beginPath(); ctx.moveTo(ax + dx + sh * k, ay + dy); ctx.lineTo(bx + dx + sh * k, by + dy); };
+        const open = (s) => easeOut(clamp((t - s.d / 12) / 0.08, 0, 1));
+        for (let pass = 0; pass < 5; pass++) {
+          if ((pass === 2 || pass === 3) && glowK <= 0.01) continue;
+          for (const s of g.cr) {
+            const wd = s.w * open(s);
+            if (wd < 0.4) continue;
+            if (pass === 0) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.32 * k; ctx.lineWidth = Math.round(wd * 2.8 + 2); seg(s, 1); }
+            else if (pass === 1) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#040201'; ctx.globalAlpha = 0.95 * k; ctx.lineWidth = Math.max(1, Math.round(wd)); seg(s); }
+            else if (pass === 2) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(g.ember, 0.32); ctx.globalAlpha = 0.6 * glowK * k * fxK(); ctx.lineWidth = Math.max(2, Math.round(wd * 2.1)); seg(s); } // the hot rim along both edges
+            else if (pass === 3) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mixHex(g.ember, '#ffe0a0', 0.4); ctx.globalAlpha = 0.9 * glowK * k; ctx.lineWidth = Math.max(1, Math.round(wd * 0.4)); seg(s); } // the seam's glowing heart
+            else { if (wd < 1.6) continue; ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = lip; ctx.globalAlpha = 0.85 * k; ctx.lineWidth = 1; seg(s, -Math.round(wd * 0.5 + 1), 0.5); } // the far lip, lit
+            ctx.stroke();
+          }
         }
       });
       ctx.globalCompositeOperation = 'source-over';
@@ -1241,7 +1384,7 @@ const ZONES = {
         const q = (i / 14) * TAU + t * 0.35 + sd, rr = R * (0.92 + 0.1 * noise2(i * 1.9, t * 0.7 + sd));
         if (rr > reachAt(g.rc, q) - 0.15) continue;
         const s = 9 + 5 * (0.5 + 0.5 * noise2(i * 2.7 + sd, t * 1.1)), px = x + Math.cos(q) * rr * R2PX, py = y + Math.sin(q) * rr * R2PX * ISO - s * 0.4;
-        ctx.globalAlpha = (0.28 + 0.14 * Math.sin(t * 3 + i)) * k; ctx.drawImage(puffSprite(du[i % 3], i % 3), px - s, py - s * 0.6, s * 2, s * 1.2);
+        ctx.globalAlpha = (0.28 + 0.14 * Math.sin(t * 3 + i)) * k * Math.min(1, t * 2); ctx.drawImage(puffSprite(du[i % 3], i % 3), px - s, py - s * 0.6, s * 2, s * 1.2);
       }
       const c = rocks(); c[2] = tone(1.06); c[3] = tone(1.7);
       for (const b of g.rub) { // loose rubble along its edge, jittering as the ground shakes
@@ -1294,7 +1437,9 @@ function nadoTick(ar, dt) {
   if (!ar._gc) {
     const name = (SKILLS[ar.o && ar.o.sk] || {}).name || '', dir = Math.random() < 0.5 ? -1 : 1;
     ar._gc = { V: NADO[kind], kind, H: 62 + ar.r * 28, seed: rand(60), h: -1, bolts: [], lean: rand(12, 20) * (Math.random() < 0.5 ? -1 : 1) };
-    if (kind !== 'blade' && /Razor|Blade|Saw|Shred|Scyth/i.test(name)) ar._gc.razor = [[0.24, 9, 9], [0.52, 7, 12], [0.8, 11, 10]].map(([u, w, sz]) => ({ u, w: w * dir, s: sz, q: rand(TAU), ph: rand(TAU) }));
+    ar._gc.acc = clsOf(ar.o) === 'boomerang_knight' ? '#6ad4b4' : null; // the class's accent on its blades
+    if (kind !== 'blade' && /Razor|Blade|Saw|Shred|Scyth/i.test(name)) ar._gc.razor = [[0.18, 9, 9], [0.42, 7, 12], [0.64, 10, 10], [0.86, 8, 9]].map(([u, w, sz]) => ({ u, w: w * dir, s: sz, q: rand(TAU), ph: rand(TAU) }));
+    if (NADO[kind].dusty) ar._gc.deb = Array.from({ length: fxN(12) }, () => ({ q: rand(TAU), rr: rand(0.78, 1.05), h: rand(1, 10), s: rand(1.6, 3), sp: rand(2.6, 4.2) * dir, ph: rand(TAU), n: randi(4, 5) })); // a ring of debris whirled round its foot
     if (kind === 'locust' || kind === 'crow') ar._gc.b = Array.from({ length: fxN(kind === 'crow' ? 8 : 60) }, () => ({ q: rand(TAU), h: Math.random(), sp: rand(3.5, 6.5) * (Math.random() < 0.15 ? -1 : 1), ph: rand(TAU), r: rand(0.5, 1.15) }));
     ar.fxDraw = nadoDraw;
   }
@@ -1320,9 +1465,15 @@ function nadoDraw(ctx, ar) {
   const dust = V.dusty ? litDust() : V.dust;
   for (const back of [true, false]) { // the far half of every layer first, then the near half over it
     if (dust) skirt(ctx, ar, cx, cy, R, k, dust, back);
-    if (back && V.dusty) { // the body: a column of churned dust behind the streaks, so it has volume
+    if (g.deb) debrisDraw(ctx, ar, cx, cy, R, k, back);
+    if (back && V.dusty) { // the body: a column of churned dust behind the streaks, so it has volume, and a dark core of dirt at its foot
       ctx.globalCompositeOperation = 'source-over';
-      for (let i = 0; i < 10; i++) { const [u, x, y, rr] = layer(i * 0.75 + 0.2), s2 = rr * (1.05 + 0.15 * noise2(i, t * 2 + sd)) + 3; ctx.globalAlpha = (0.3 - u * 0.12) * k; ctx.drawImage(puffSprite(dust[1 + (i % 2)], (i + Math.floor(t * 6)) % 3), x - s2, y - s2 * 0.75, s2 * 2, s2 * 1.5); }
+      for (let i = 0; i < 10; i++) { const [u, x, y, rr] = layer(i * 0.75 + 0.2), s2 = rr * (1.05 + 0.15 * noise2(i, t * 2 + sd)) + 3; ctx.globalAlpha = (0.38 - u * 0.14) * k; ctx.drawImage(puffSprite(dust[1 + (i % 2)], (i + Math.floor(t * 6)) % 3), x - s2, y - s2 * 0.75, s2 * 2, s2 * 1.5); }
+    }
+    if (!back && V.dusty) { // a dark core of churned dirt at its foot, over the near skirt, under the near streaks
+      ctx.globalCompositeOperation = 'source-over';
+      const dk = tone(0.4), dk2 = tone(0.28);
+      for (let i = 0; i < 5; i++) { const [u, x, y, rr] = layer(i * 0.4), s2 = R * 0.32 + rr * 0.6 + 4 - i; ctx.globalAlpha = (0.6 - u * 0.6) * k; ctx.drawImage(puffSprite(i % 2 ? dk : dk2, (i + Math.floor(t * 8)) % 3), x - s2, y - s2 * 0.55, s2 * 2, s2 * 1.1); }
     }
     for (let i = 0; i < L; i++) {
       const [u, x, y, rr] = layer(i), ry = rr * 0.34, spin = t * (10 - u * 4) + i * 1.7 + sd, arcs = 2 + (i % 3 === 1);
@@ -1332,8 +1483,8 @@ function nadoDraw(ctx, ar) {
           const q0 = a0 + (span * c) / N, q1 = a0 + (span * (c + 1)) / N, mid = (q0 + q1) / 2;
           if ((Math.sin(mid) < 0) !== back) continue;
           const jr = 1 + 0.09 * noise2(c * 0.9 + j * 3, i * 1.3 + t * 3), jy = noise2(c + i, t * 4 + j) * 1.2;
-          const w = Math.max(1, Math.round((1 - c / N) * (2 + u * 2.2))), al = (back ? 0.3 : 0.68) * k * (1 - (c / N) * 0.7) * (0.5 + 0.5 * u);
-          if (!V.add) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = V.ink; ctx.globalAlpha = al * 0.4; ctx.lineWidth = w + 1; ctx.beginPath(); ctx.ellipse(x, y + jy + 1.2, rr * jr, ry * jr, 0, q0, q1); ctx.stroke(); }
+          const w = Math.max(1, Math.round((1 - c / N) * (2.4 + u * 2.4))), al = Math.min(1, (back ? 0.42 : 0.92) * k * (1 - (c / N) * 0.6) * (0.6 + 0.4 * u));
+          if (!V.add) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = V.ink; ctx.globalAlpha = al * 0.65; ctx.lineWidth = w + 2; ctx.beginPath(); ctx.ellipse(x, y + jy + 1.4, rr * jr, ry * jr, 0, q0, q1); ctx.stroke(); }
           ctx.globalCompositeOperation = V.add ? 'lighter' : 'source-over'; ctx.strokeStyle = V.add ? deep(col, 0.25) : col; ctx.globalAlpha = al * (V.add ? fxK() : 1); ctx.lineWidth = w;
           ctx.beginPath(); ctx.ellipse(x, y + jy, rr * jr, ry * jr, 0, q0, q1); ctx.stroke();
         }
@@ -1370,15 +1521,32 @@ function razorsDraw(ctx, ar, layer, L, k, back) {
     const x = ax + Math.cos(q) * rr, y = ay + sn * rr * 0.34, dir = Math.sign(b.w);
     let tx = -Math.sin(q) * dir, ty = Math.cos(q) * 0.34 * dir; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
     const nx = Math.cos(q), ny = sn * 0.34, nl = Math.hypot(nx, ny) || 1, ox = nx / nl, oy = ny / nl, Lb = b.s, bulge = b.s * 0.42;
-    const a = k * (back ? 0.55 : 1);
-    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
-    ctx.strokeStyle = '#f0f4f8'; // the trail: the orbit just behind it
-    for (let s = 1; s <= 3; s++) { const q0 = q - dir * 0.16 * s, q1 = q - dir * 0.16 * (s + 1); ctx.globalAlpha = 0.32 * a * (1 - s / 4); ctx.lineWidth = Math.max(1, 3 - s); ctx.beginPath(); ctx.ellipse(ax, ay, rr, rr * 0.34, 0, Math.min(q0, q1), Math.max(q0, q1)); ctx.stroke(); }
+    const a = k * (back ? 0.55 : 1), acc = g.acc;
+    ctx.globalCompositeOperation = acc ? 'lighter' : 'source-over'; ctx.lineCap = 'round';
+    ctx.strokeStyle = acc ? deep(acc, 0.2) : '#f0f4f8'; // the trail: the orbit just behind it (in the class's accent)
+    for (let s = 1; s <= (acc ? 5 : 3); s++) { const q0 = q - dir * 0.16 * s, q1 = q - dir * 0.16 * (s + 1); ctx.globalAlpha = (acc ? 0.7 : 0.32) * a * (1 - s / (acc ? 6 : 4)) * (acc ? fxK() : 1); ctx.lineWidth = Math.max(1, 3 - s * 0.5); ctx.beginPath(); ctx.ellipse(ax, ay, rr, rr * 0.34, 0, Math.min(q0, q1), Math.max(q0, q1)); ctx.stroke(); }
+    ctx.globalCompositeOperation = 'source-over';
     const p1 = [x - tx * Lb, y - ty * Lb], p2 = [x + tx * Lb, y + ty * Lb];
     ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(x + ox * bulge * 2, y + oy * bulge * 2, p2[0], p2[1]); ctx.quadraticCurveTo(x + ox * bulge * 0.6, y + oy * bulge * 0.6, p1[0], p1[1]); ctx.closePath();
     ctx.globalAlpha = a; ctx.fillStyle = back ? '#7a828c' : '#d4dae2'; ctx.fill(); ctx.strokeStyle = '#0e1216'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.strokeStyle = back ? '#a8b0ba' : '#f4f8fc'; ctx.globalAlpha = 0.9 * a; ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(x + ox * bulge * 2, y + oy * bulge * 2, p2[0], p2[1]); ctx.stroke(); // its honed edge
-    if (!back && Math.sin(t * 9 + b.ph) > 0.55) { ctx.globalCompositeOperation = 'lighter'; star(ctx, x + ox * bulge * 1.1 + tx * Lb * 0.4, y + oy * bulge * 1.1 + ty * Lb * 0.4, 7, '#f4f8ff', 0.8 * k, 0.3); }
+    ctx.strokeStyle = acc ? (back ? mixHex(acc, '#40504c', 0.4) : mixHex(acc, '#ffffff', 0.35)) : back ? '#a8b0ba' : '#f4f8fc'; ctx.globalAlpha = 0.95 * a; ctx.lineWidth = acc && !back ? 1.5 : 1; ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.quadraticCurveTo(x + ox * bulge * 2, y + oy * bulge * 2, p2[0], p2[1]); ctx.stroke(); // its honed edge
+    if (!back && Math.sin(t * 9 + b.ph) > (acc ? 0.2 : 0.55)) { ctx.globalCompositeOperation = 'lighter'; star(ctx, x + ox * bulge * 1.1 + tx * Lb * 0.4, y + oy * bulge * 1.1 + ty * Lb * 0.4, acc ? 9 : 7, acc || '#f4f8ff', 0.85 * k, 0.3); }
+  }
+  done(ctx);
+}
+/** debris whirled round the foot on an ellipse: small stones of the floor's own rock, a shadow under each */
+function debrisDraw(ctx, ar, cx, cy, R, k, back) {
+  const g = ar._gc, t = ar.t, C = rocks();
+  ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = 1;
+  for (const d of g.deb) {
+    const q = d.q + t * d.sp, sn = Math.sin(q);
+    if ((sn < 0) !== back) continue;
+    const rr = R * d.rr, x = cx + Math.cos(q) * rr, y0 = cy + sn * rr * 0.4, h = d.h * (0.6 + 0.4 * Math.sin(t * 5 + d.ph)), s = d.s;
+    ctx.globalAlpha = 0.35 * k; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(x, y0 + 0.5, s * 1.1, s * 0.45, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = k * (back ? 0.75 : 1); ctx.beginPath();
+    for (let i = 0; i < d.n; i++) { const a = t * 6 * Math.sign(d.sp) + d.ph + (i / d.n) * TAU, r = s * (0.7 + 0.3 * Math.sin(i * 2.3 + d.ph)); ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y0 - h + Math.sin(a) * r * 0.8); }
+    ctx.closePath(); ctx.fillStyle = back ? C[0] : C[1]; ctx.fill(); ctx.strokeStyle = '#0a0705'; ctx.stroke();
+    if (!back) { ctx.fillStyle = C[3]; ctx.fillRect(Math.round(x - s * 0.4), Math.round(y0 - h - s * 0.6), 1, 1); }
   }
   done(ctx);
 }
@@ -2027,9 +2195,10 @@ class RainFx {
       ctx.globalCompositeOperation = 'source-over'; floorGlow(ctx, cx, cy, R * R2PX, '#000000', 0.16 * k); // a dark bed so the colour reads on bright floors
       ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, cx, cy, R * R2PX * 1.05, deep(col, 0.5), 0.36 * k);
       const N = this.K.whole ? 0 : 13, rot = sd + t * 0.25;
-      if (this.K.whole) { // a whole ellipse at the target, quiet (~0.35), in the class's colour
-        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.22 * k; ctx.lineWidth = 3; ringPath(ctx, cx, cy + 1, R, rc, 0, TAU, wob); ctx.stroke();
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.35 * k; ctx.lineWidth = 2; ringPath(ctx, cx, cy, R, rc, 0, TAU, wob); ctx.stroke();
+      if (this.K.whole) { // a whole 2 px ring at the target in the class's colour (warm steel-gold for a physical volley), a dark line under it
+        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.45 * k; ctx.lineWidth = 4; ringPath(ctx, cx, cy + 1, R, rc, 0, TAU, wob); ctx.stroke();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * k; ctx.lineWidth = 2; ringPath(ctx, cx, cy, R, rc, 0, TAU, wob); ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mixHex(col, '#fff4d8', 0.5); ctx.globalAlpha = 0.4 * k * fxK(); ctx.lineWidth = 1; ringPath(ctx, cx, cy - 0.5, R, rc, 0.25, Math.PI - 0.25, wob); ctx.stroke(); // its near edge catching the light
       }
       for (let j = 0; j < N; j++) { // brush strokes round the rim: their own length, width and wobble
         const a0 = rot + (j / N) * TAU + 0.2 * noise2(j * 2.1, sd), span = (TAU / N) * (0.35 + 0.5 * (0.5 + 0.5 * noise2(j * 1.3, sd))), w = 1 + ((j * 7 + Math.floor(sd)) % 3 === 0);
@@ -2041,8 +2210,9 @@ class RainFx {
       const L0 = this.land0, u = clamp(t / L0, 0, 1);
       if (t < L0 + 0.1) { // the closing ring: in from the rim, brighter as it tightens, gone as the first piece lands
         const rr = R * (1 - 0.9 * easeIn(u)), a = (0.3 + 0.6 * u) * (t < L0 ? 1 : 1 - (t - L0) / 0.1) * k;
+        if (this.K.whole) { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = col; ctx.globalAlpha = 0.12 * (t < L0 ? 1 : 1 - (t - L0) / 0.1) * k; ctx.beginPath(); ctx.ellipse(cx, cy, rr * R2PX, rr * R2PX * ISO, 0, 0, TAU); ctx.fill(); } // a faint disc closing in with it
         ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(col, 0.25); ctx.globalAlpha = 0.5 * a * fxK(); ctx.lineWidth = 3; ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob); ctx.stroke();
-        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * a; ctx.lineWidth = 1; ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob); ctx.stroke();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.8 * a; ctx.lineWidth = this.K.whole ? 2 : 1; ringPath(ctx, cx, cy, rr, rc, 0, TAU, wob); ctx.stroke();
       } else if (t < L0 + 0.3) { const p = 1 - (t - L0) / 0.3; floorGlow(ctx, cx, cy, R * R2PX * 0.8, deep(col, 0.35), 0.35 * p * k); } // the landing pulse
     });
     done(ctx);
@@ -2295,14 +2465,14 @@ export const DEFS = {
       demo(w, p, foes) { cast(p, 'Slime Pool', foes[0].x, foes[0].y); },
     },
     ground_quake: {
-      name: 'Quake Zone', cat: 'zone', cls: 'barbarian', biome: 'catacombs', at: [10, 50, 110], focus: [3, -0.4],
-      desc: 'The floor breaks at once (slabs, cracks, rock chunks with shadows), then heaves: waves roll out from the centre every half second (a dark trough behind a lit crest, ending at walls), fresh breaks open every second, pebbles hop, dust churns along the edge where loose rubble jitters.',
+      name: 'Quake Zone', cat: 'zone', cls: 'barbarian', biome: 'catacombs', at: [12, 20, 70], focus: [3, -0.4],
+      desc: 'The floor splits along radial branching cracks opening out from the centre, their seams glowing hot ember for ~0.4 s with a lit lip on the far side; a dark shock ring races out under the pack, 4-6 chunks of floor arc 20-30 px up out of the cracks and fall back with shadows, a two-tone dust ring is flung out; then the ground heaves every 0.7 s (a dark trough behind a lit crest, each pulse re-lighting the seams and throwing a chunk), dust churns along the edge where loose rubble jitters.',
       uses: 'Earthquake (Barbarian).',
       demo(w, p, foes) { p.rage = 100; cast(p, 'Earthquake', foes[0].x, foes[0].y); },
     },
     ground_cyclone: {
       name: 'Wind Funnel', cat: 'zone', cls: 'boomerang_knight', biome: 'catacombs', at: [12, 40, 90], focus: [2.6, -0.8],
-      desc: 'A leaning funnel: broken streak arcs with ragged radii narrowing to the foot (the far half dim, the near half bright, tapered heads), a sway travelling up it, a column of churned dust for volume and a dust skirt at its base; razor skills carry steel crescents orbiting at three heights with trails and glints; variants carry blades, lightning, frost, spirits, a locust swarm or wheeling crows.',
+      desc: 'A leaning funnel: broken streak arcs with ragged radii narrowing to the foot (the far half dim, the near half bright, tapered heads), a sway travelling up it, a column of churned dust for volume and a dust skirt at its base; a dark core of churned dirt at its foot and a ring of debris whirled round it; razor skills carry four steel crescents orbiting at their own heights with trails, edges and glints in the class accent (the Boomerang Knight teal); variants carry blades, lightning, frost, spirits, a locust swarm or wheeling crows.',
       uses: 'Razor Tornado, Updraft Cyclone, Spinning Crane Kick, Sweeping Gale, Cataclysmic Typhoon (frost), Ghostly Gale (spirits), Spear Vortex (blades), Tempest Cyclone (lightning), Locust Swarm, Murder of Crows.',
       demo(w, p, foes) { cast(p, 'Razor Tornado', foes[0].x, foes[0].y); },
     },
