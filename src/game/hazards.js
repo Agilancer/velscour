@@ -14,12 +14,15 @@ import { drawStarShadow } from '../gfx/blades3d.js';
 import { screenAngle } from '../gfx/vfx.js';
 import { drawCoilWyrms } from '../gfx/dragons3d.js';
 import { hit, aoe, chainHit, leechHeal } from './combat.js';
+import { spellOf, fxArea, fxDelayed, fxFoe, SHAPES } from '../gfx/spellfx.js';
+import { castOrigin } from '../gfx/heldart.js';
+import { castFlare } from '../gfx/fxkit.js';
 
 const roll = (d) => rand(d[0], d[1]);
 
 /** Instant explosion that damages hostiles of src.team. */
 export function explode(world, src, x, y, r, dmg, el, o = {}, fx = 'explosion') {
-  explosionFx(x, y, r, el, fx, { sound: o.sound, shakeMul: src && src.team === 'enemy' ? 0.5 : 1 });
+  explosionFx(x, y, r, el, fx, { sound: o.sound, shakeMul: src && src.team === 'enemy' ? 0.5 : 1, sk: o.sk, src, glyph: o.glyph });
   return aoe(world, src, x, y, r, typeof dmg === 'number' ? dmg : roll(dmg), el, { ...o, team: src ? src.team : o.team });
 }
 
@@ -76,12 +79,14 @@ export class Projectile {
     this.sprayN = 0;
     if (typeof this.fx === 'string' && this.fx.startsWith('n_')) bardProjInit(this); // a Bard note: staff trail + note behaviours
     if (this.fx === 'starmissile' || this.fx === 'stardust') { this.weave = rand(5, 9); this.seed = rand(TAU); } // the Astronomer's stars dart and weave
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null; // its skill's spell effect (gfx/spellfx.js)
   }
   get depth() { return this.x + this.y + (this.ricochet ? 1.2 : 0.3); } // Shield Throw shows in front of the foe it strikes
   update(dt) {
     const w = this.world;
     this.t += dt;
     if (this.note) bardProjUpdate(this, dt);
+    if (this.zTo != null && !this.lob) { this.z += (this.zTo - this.z) * Math.min(1, dt * 6); if (Math.abs(this.z - this.zTo) < 0.5) this.zTo = null; } // from the weapon down to its flight height
     if (this.lob) {
       const k = Math.min(1, this.t / this.flight);
       this.x = this.sx + (this.tx - this.sx) * k; this.y = this.sy + (this.ty - this.sy) * k;
@@ -162,6 +167,7 @@ export class Projectile {
       if (this.dead) return false;
     }
     if (!this.note) trail(this.fx, this.x, this.y, this.z, this.E, dt, this.size);
+    if (this.H && this.H.projTick) this.H.projTick(this, dt);
     if (this.light) addLight(this.x, this.y, 2.5, 0.8, 20, this.E.glow);
     if (this.t > this.life && !this.ret) { if (this.exp || this.blast) this.impact(); return false; }
     return !this.dead;
@@ -259,7 +265,7 @@ export class Projectile {
     if (this.fx === 'tshield' && drawLancerThrownShield(ctx, this)) return; // the Lancer's spinning 3D shield
     if (this.fx === 'pshield' && drawThrownShield(ctx, this)) return; // the Paladin's thrown 3D shield
     const a = screenAngle(Math.atan2(this.vy, this.vx));
-    drawShape(ctx, this.fx === 'pshield' ? 'disc' : this.fx, px, py, a, this.size, this.E, this.t); // a disc while the shield model loads
+    drawShape(ctx, this.fx === 'pshield' ? 'disc' : this.fx, px, py, a, this.size, this.E, this.t, SHAPES[this.fx] ? { pr: this } : undefined); // a disc while the shield model loads; a spell effect's shape gets its projectile
     if (this.fx === 'chain' && this.src) {
       const sx = isoX(this.src.x, this.src.y), sy = isoY(this.src.x, this.src.y) - 26;
       ctx.strokeStyle = '#8a8a9a'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]);
@@ -275,6 +281,8 @@ export class Delayed {
     this.E = elem(this.el);
     this.team = this.src ? this.src.team : this.team;
     this.tele = this.team === 'enemy' || this.showRing !== false;
+    this.overGround = this.team === 'enemy'; // drawn over the hero's floor effects (render.js)
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
   }
   update(dt) {
     this.t += dt;
@@ -283,6 +291,7 @@ export class Delayed {
       if (this.fx === 'meteor' && this.o && this.o.burn) this.world.addHazard(new Area({ world: this.world, src: this.src, x: this.x, y: this.y, r: this.r * 0.7, dur: 3, tick: 0.5, dmg: this.dmg.map((v) => v * 0.15), el: this.el, fx: 'fire' }));
       return false;
     }
+    if (this.H && this.H.delayedTick && this.H.delayedTick(this, dt)) return true;
     if (this.fx === 'meteor' && chance(dt * 40)) {
       const k = this.t / this.delay;
       spawn({ type: 'glow', x: this.x - (1 - k) * 2.5, y: this.y - (1 - k) * 2.5, z: (1 - k) * 320 + 10, vz: 20, life: 0.4, size: 4 * this.r, size1: 0, color: this.E.glow, add: true });
@@ -290,6 +299,7 @@ export class Delayed {
     return true;
   }
   draw(ctx) {
+    if (fxDelayed(this, ctx)) return; // a spell effect's own telegraph (gfx/spellfx.js; monsters' blasts too)
     const k = this.t / this.delay;
     const px = isoX(this.x, this.y), py = isoY(this.x, this.y);
     const col = this.team === 'enemy' ? '#ff2a10' : this.E.glow;
@@ -315,6 +325,7 @@ export class Area {
     this.hitSet = new Map();
     this.ground = this.mode !== 'cyclone';
     if (this.mode === 'cyclone') { this.wander = rand(TAU); this.fx = dkFx(this.src, this.fx); }
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
   }
   get depth() { return this.x + this.y; }
   update(dt) {
@@ -357,6 +368,7 @@ export class Area {
     return true;
   }
   visual(dt) {
+    if (fxArea(this, dt)) return; // a spell effect's own zone, wall or cyclone (gfx/spellfx.js)
     const E = this.E, r = this.r;
     const n = this.mode === 'cyclone' ? 3 : Math.min(6, r * r * 1.5);
     if (Math.random() < dt * 30 * n / 3) {
@@ -386,6 +398,7 @@ export class Area {
     addLight(this.x, this.y, r * 1.6, 0.5, 20, this.E && this.E.glow);
   }
   draw(ctx) {
+    if ((this.H && this.H.areaDraw && this.H.areaDraw(ctx, this)) || this.fxDraw?.(ctx, this)) return;
     const px = isoX(this.x, this.y), py = isoY(this.x, this.y);
     const k = Math.min(1, this.t * 4) * Math.min(1, (this.dur - this.t) * 2);
     if (this.mode === 'cyclone') {
@@ -441,6 +454,7 @@ export function makeWall(world, src, x, y, ang, len, o) {
   return out;
 }
 function drawWallSeg(ctx) {
+  if (this.H && this.H.areaDraw && this.H.areaDraw(ctx, this)) return;
   const px = isoX(this.x, this.y), py = isoY(this.x, this.y);
   const k = Math.min(1, this.t * 5) * Math.min(1, (this.dur - this.t) * 2);
   if (!this.pillar) {
@@ -740,6 +754,8 @@ export class NovaWave {
     this.E = elem(this.el);
     this.team = this.src ? this.src.team : this.team;
     this.hitSet = new Set();
+    const H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
+    if (H && H.nova && H.nova(this)) return; // a spell effect's own nova (gfx/spellfx.js)
     addEffect(new Ring(this.x, this.y, 0.2, this.r, this.dur + 0.1, this.E.glow, 6, { fill: true }));
     addEffect(new Ring(this.x, this.y, 0.1, this.r * 0.9, this.dur + 0.2, this.E.core, 2));
     // radial particles flavoured by fx
@@ -787,6 +803,7 @@ export class BeamCh {
     this.team = this.src.team;
     if (this.dur > 0) this.src.channel = this;
     this.ends = [];
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
     this.instant = !(this.dur > 0);
     if (this.instant) { this.dur = 0.3; this.fire(true); }
     sfx(this.cone ? 'fire' : this.E.sfx);
@@ -817,9 +834,12 @@ export class BeamCh {
           if (this.o.leech) leechHeal(s, c, roll(this.dmg), 0.05);
         }
         this.ends.push([ex, ey, a]);
-        if (this.instant) {
-          if (this.fx === 'lightning') addEffect(new Bolt(s.x, s.y, 26, ex, ey, 20, this.E.glow, 0.3, 3));
-          else addEffect(new Beam(s.x, s.y, ex, ey, this.E.glow, this.fx === 'laser' ? 9 : 6, 0.32, { core: this.E.core }));
+        const [ox, oy, oz] = s.isPlayer ? castOrigin(s, a) : [s.x, s.y, 26]; // from the weapon (gfx/heldart.js)
+        if (this.instant && s.isPlayer && first) castFlare(ox, oy, oz, this.E.glow, 1.2);
+        if (this.instant && this.H && this.H.beamHit && this.H.beamHit(this, ox, oy, ex, ey, oz)) { /* drawn by its spell effect */ }
+        else if (this.instant) {
+          if (this.fx === 'lightning') addEffect(new Bolt(ox, oy, oz, ex, ey, 20, this.E.glow, 0.3, 3));
+          else addEffect(new Beam(ox, oy, ex, ey, this.E.glow, this.fx === 'laser' ? 9 : 6, 0.32, { core: this.E.core, z: oz, z1: 14 }));
           burst(ex, ey, 20, this.el, 8, 2);
         }
       }
@@ -836,7 +856,7 @@ export class BeamCh {
       else { const a = this.aimAngle(); this.ang = a; }
       if (s.face) s.face(this.ang);
       // visuals
-      for (const [ex, ey, a] of this.ends) {
+      if (!(this.H && this.H.beamTick && this.H.beamTick(this, dt))) for (const [ex, ey, a] of this.ends) {
         if (this.cone) {
           for (let i = 0; i < 3; i++) {
             const aa = a + rand(-0.45, 0.45), sp = rand(5, 9);
@@ -853,10 +873,12 @@ export class BeamCh {
   draw(ctx) {
     if (this.instant || this.cone) return;
     const s = this.src;
+    const [ox, oy, oz] = s.isPlayer ? castOrigin(s, this.ang) : [s.x, s.y, 26]; // the beam leaves the weapon (gfx/heldart.js)
     for (const [ex, ey] of this.ends) {
-      const ax = isoX(s.x, s.y), ay = isoY(s.x, s.y) - 26;
+      const ax = isoX(ox, oy), ay = isoY(ox, oy) - oz;
       const bx = isoX(ex, ey), by = isoY(ex, ey) - 16;
       if (this.fx?.startsWith('n_')) { bardBeamDraw(ctx, this, ax, ay, bx, by); continue; }
+      if (this.H && this.H.beamDraw && this.H.beamDraw(ctx, this, ax, ay, bx, by, ex, ey)) continue;
       if (drawCosmicBeam(ctx, this.fx, ax, ay, bx, by, this.t)) continue;
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
@@ -955,6 +977,7 @@ export class Rain {
     this.spawned = 0;
     this.fallers = [];
     if (this.fx === 'meteor' || this.fx === 'rocket' || this.fx === 'fireball') this.impactR = 1.1;
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
   }
   get depth() { return this.x + this.y + 1; }
   update(dt) {
@@ -986,6 +1009,7 @@ export class Rain {
       const k = f.z / 300;
       const x = f.x + f.ox * k * 0.5, y = f.y + f.ox * k * 0.5;
       if (this.fx?.startsWith('n_')) bardRainDraw(ctx, this, f, x, y);
+      if (this.H && this.H.rainDraw && this.H.rainDraw(ctx, this, f, x, y)) continue;
       if (this.fx === 'shuriken') drawStarShadow(ctx, isoX(x, y), isoY(x, y), f.z, 1, this.t);
       drawShape(ctx, this.fx === 'ice' ? 'shard' : this.fx === 'acid' ? 'blob' : this.fx, isoX(x, y), isoY(x, y) - f.z, Math.PI / 2 + 0.25, this.fx === 'meteor' ? 0.9 : 1, this.E, this.t, this.o);
     }
@@ -1001,6 +1025,7 @@ export class Fissure {
     this.hitSet = new Set();
     this.d = 0.6;
     this.acc = 0;
+    this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
   }
   update(dt) {
     this.t += dt;
@@ -1020,6 +1045,7 @@ export class Fissure {
     return true;
   }
   erupt(x, y) {
+    if (this.H && this.H.erupt && this.H.erupt(this, x, y)) return;
     const E = this.E;
     const shardCol = { earth: '#7a6a58', ice: '#c8f0ff', bone: '#e8dcc0', thorn: '#4a6a20', slime: E.glow, shadow: '#3a1050', holy: '#fff0a0' }[this.fx];
     if (shardCol) {
@@ -1044,6 +1070,8 @@ export class AuraFx {
     return !(this.src.dead || !b || b.t <= 0);
   }
   draw(ctx) {
+    const H = this.buff && this.buff.id ? spellOf(this.buff.id) : null;
+    if (H && H.auraDraw && H.auraDraw(ctx, this)) return;
     const s = this.src;
     const px = isoX(s.x, s.y), py = isoY(s.x, s.y);
     const r = this.transform ? 26 : 20;

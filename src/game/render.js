@@ -3,7 +3,8 @@ import { flushBeasts } from '../gfx/beasts3d.js';
 import { G } from '../state.js';
 import { camera, isoX, isoY, HW, HH, TW, TH, elevationAt } from '../core/view.js';
 import { makeCanvas, TAU, clamp, rgba, shade, hexToRgb, measureCtx, rasterSprites } from '../core/util.js';
-import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals } from '../gfx/vfx.js';
+import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals, hasLayer, effects as fxList } from '../gfx/vfx.js';
+import { fxBudget, floorClipReset } from '../gfx/fxkit.js';
 import { orbitShieldDepth } from '../gfx/lancershields.js';
 import { drawWallTorch, wallTorchRect } from '../gfx/walltorches.js';
 import { drawWallHanging, wallHangingRect } from '../gfx/wallhangings.js';
@@ -821,7 +822,7 @@ export function renderWorld(ctx, world) {
   };
   occEnqueue = { map, fn: enqueue };
   for (const h of world.hazards) {
-    if (h.ground) h.draw(ctx);
+    if (h.ground) { if (!h.overGround) h.draw(ctx); }
     // worn on someone's back (the signatures' wings, banners, spears: game/signature.js SigBack): drawn in its owner's
     // slot just before it, under the same hop, clip and mask, so no sort key (a height map's included) can put it in front
     else if (h.behind) behind.push(h);
@@ -837,7 +838,9 @@ export function renderWorld(ctx, world) {
     else if (typeof h.depth === 'number') enqueue(h.depth, 1, h);
     else top.push(h);
   }
+  fxBudget(fxList.length); floorClipReset(world); // the additive budget for this frame (gfx/fxkit.js)
   drawEffects(ctx, 'ground');
+  for (const h of world.hazards) if (h.ground && h.overGround) h.draw(ctx); // a monster's telegraph stays readable over the hero's floor effects
 
   // depth sorted pass
   const p = world.player;
@@ -1120,10 +1123,15 @@ export function renderWorld(ctx, world) {
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
   ctx.globalCompositeOperation = 'source-over';
+  for (const h of world.hazards) if (h.drawEdge) { h.drawEdge(ctx); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } // a monster's telegraph edge over every hero effect
 
   // ---------------------------------------------------------- screen space
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawLighting(ctx, world);
+  // the spells' white-hot cores glow through the dark (gfx/spellfx_*.js 'emissive' layer, after the lighting)
+  ctx.setTransform(camT); drawParticles(ctx, vr, true); // embers and sparks too
+  if (hasLayer('emissive')) drawEffects(ctx, 'emissive');
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (world.sky) skyFront(ctx, W, H, world, Math.min(0.05, G.dt || 0.016)); // rain, snow, ash, wind, fog, lightning
   drawSeeThrough(ctx, world, camT, hq, tx0, ty0, tx1, ty1);
   if (G.hurtFlash > 0) {
@@ -1257,9 +1265,10 @@ export function renderFirstPerson(ctx, world) {
     if (h.shieldVariant && h.pos) { for (let i = 0; i < h.pos.length; i++) h.drawShield(ctx, i); }
     else h.draw(ctx);
   }
-  drawParticles(ctx, vr);
+  drawParticles(ctx, vr); drawParticles(ctx, vr, true);
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
+  drawEffects(ctx, 'emissive'); // (no lighting pass to rise above in first person)
   ctx.globalCompositeOperation = 'source-over';
   for (const it of list) it.o = null;
 

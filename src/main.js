@@ -21,6 +21,7 @@ import { Rifts } from './ui/rifts.js';
 import { Marks } from './ui/marks.js';
 import { MacrosUI } from './ui/macros.js';
 import { game } from './game/game.js';
+import './gfx/spellfx_all.js'; // the spell effects join their hooks (docs/SPELL_FX.md)
 import { dropBakes } from './game/render.js';
 import { controls } from './game/controls.js';
 import { initSpectate } from './game/spectate.js';

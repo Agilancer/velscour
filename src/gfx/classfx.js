@@ -6,8 +6,10 @@ import { isoX, isoY, camera } from '../core/view.js';
 import { rand, TAU, chance } from '../core/util.js';
 import { spawn, smoke, addEffect, Ring, Column, Bolt, addLight, addDecal, elem, glowSprite } from './vfx.js';
 import { glyphSprite } from './notation.js';
+import { castOrigin } from './heldart.js';
 
-const P = (o) => spawn(o);
+let lift = 0; // the cast flourish rises from the weapon's height, not the hip (classCastFx)
+const P = (o) => { if (lift) o.z = (o.z || 0) + lift; return spawn(o); };
 // a mote that rises from (x,y)
 const rise = (x, y, z, color, s = 1, sp = 0.4) => P({ type: 'glow', x: x + rand(-sp, sp), y: y + rand(-sp, sp), z: z + rand(-6, 6), vz: rand(30, 80) * s, life: rand(0.4, 0.9), size: rand(2, 4) * s, size1: 0, color, add: true });
 // a spark flying outward
@@ -103,10 +105,14 @@ export const CLASS_THEMES = THEMES;
 class HeroGlow {
   constructor(p, c, k, dur) { Object.assign(this, { p, c, k, t: 0, dur }); }
   update(dt) { this.t += dt; if (this.p.dead) return false; if (chance(dt * 30 * this.k)) rise(this.p.x, this.p.y, 6, chance(0.5) ? this.c[0] : this.c[1], this.k * 0.7, 0.35); return this.t < this.dur; }
-  draw(ctx) {
+  draw(ctx) { // a soft breath over the body, the bright part where the spell left the weapon (gfx/heldart.js castOrigin)
     const f = 1 - this.t / this.dur, px = isoX(this.p.x, this.p.y), py = isoY(this.p.x, this.p.y) - 26, s = 26 * this.k * (1 + Math.sin(G.time * 12) * 0.08);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.55;
+    const [ox, oy, oz] = castOrigin(this.p, this.p.facing), tx = isoX(ox, oy), ty = isoY(ox, oy) - oz;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.12;
     ctx.drawImage(glowSprite(this.c[0]), px - s, py - s * 1.3, s * 2, s * 2.6);
+    const tip = Math.min(10, s * 0.4); // <= 10 px, like the muzzle flash
+    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.4;
+    ctx.drawImage(glowSprite(this.c[0]), tx - tip, ty - tip, tip * 2, tip * 2);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
@@ -119,13 +125,16 @@ export const tierName = (L) => NAMES[tierOf(L)];
 export function classCastFx(p, sk, L, tx, ty) {
   const T = THEMES[p.classId] || DEF, tier = tierOf(L), k = 1 + tier * 0.22;
   const E = T.el ? elem(sk.el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
-  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1));
-  T.fx(p.x, p.y, n, k, 'cast', E);
+  const shot = sk.kind === 'proj' || sk.kind === 'beam' || sk.kind === 'chain'; // these flare at the weapon instead (gfx/fxkit.js castFlare)
+  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
+  const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
+  lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
   const g = p._classGlow;
   if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12));
-  if (tier >= 1) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
+  // (shots, beams and chains flare at the weapon instead: no rings on the floor under him)
+  if (tier >= 1 && !shot) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
   const bard = p.classId === 'bard'; // the Bard's ranks show on his notes and staves instead of a bloom over him
-  if (tier >= 2 && !bard) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
+  if (tier >= 2 && !bard && !shot) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
   const far = Math.hypot(tx - p.x, ty - p.y) > 0.8 && Math.hypot(tx - p.x, ty - p.y) < 14;
   if (tier >= 3 && far) { T.fx(tx, ty, Math.round(n * 0.6), k, 'hit', E); addEffect(new Ring(tx, ty, 0.1, 1.4, 0.5, T.c[0], 4)); }
   if (tier >= 4 && !bard) { addEffect(new Column(p.x, p.y, T.c[0], 0.45, 16, 180)); if (!sk.m.free) camera.shake(1.2); }
@@ -177,7 +186,7 @@ export class EnergyLance {
     const ex = s.x + Math.cos(this.ang) * this.len * grow, ey = s.y + Math.sin(this.ang) * this.len * grow;
     const bx = isoX(ex, ey), by = isoY(ex, ey) - 26;
     const dx = bx - ax, dy = by - ay, dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uy = dy / dl, nx = -uy, ny = ux;
-    const w = this.w * (1 + Math.sin(G.time * 50) * 0.08), c = this.c;
+    const w = this.w * (1 + Math.sin(G.time * 50) * 0.08) * (this.soft ? 0.38 : 1), c = this.c; // (narrow under a spell effect's own beam)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
@@ -185,21 +194,21 @@ export class EnergyLance {
     const hl = w * 3.4, tx = bx + ux * hl, ty = by + uy * hl;
     const vx = ax + (tx - ax) * 0.25, vy = ay + (ty - ay) * 0.25, hw = w * 1.5;
     for (const [a, lw, col] of [[0.25, w * 3.2, c[0]], [0.7, w * 1.4, c[0]], [1, w * 0.5, c[1]]]) {
-      ctx.globalAlpha = a * fade; ctx.strokeStyle = col; ctx.lineWidth = lw;
+      ctx.globalAlpha = a * fade * (this.soft ?? 1); ctx.strokeStyle = col; ctx.lineWidth = lw;
       ctx.beginPath(); ctx.moveTo(ax - ux * 10, ay - uy * 10); ctx.lineTo(vx, vy); ctx.stroke();
     }
     for (const [a, sw, col] of [[0.3, 1.8, c[0]], [0.9, 1, c[0]], [1, 0.35, c[1]]]) {
-      ctx.globalAlpha = a * fade; ctx.fillStyle = col;
+      ctx.globalAlpha = a * fade * (this.soft ?? 1); ctx.fillStyle = col;
       ctx.beginPath(); ctx.moveTo(tx + ux * (sw - 1) * w, ty + uy * (sw - 1) * w);
       ctx.lineTo(vx + nx * hw * sw, vy + ny * hw * sw); ctx.lineTo(vx - ux * w * 0.3, vy - uy * w * 0.3); ctx.lineTo(vx - nx * hw * sw, vy - ny * hw * sw);
       ctx.closePath(); ctx.fill();
     }
-    ctx.globalAlpha = 0.85 * fade; ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.85 * fade * (this.soft ?? 1); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.ellipse(vx, vy, w * 0.5, hw * 1.15, Math.atan2(uy, ux), 0, TAU); ctx.stroke();
     // a guard of spinning rings round the haft at high ranks
     if (this.L >= 10) for (let i = 0; i < 3; i++) {
       const f = ((G.time * 1.5 + i / 3) % 1), rx = ax + dx * f, ry = ay + dy * f;
-      ctx.globalAlpha = 0.6 * fade * (1 - f); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.6 * fade * (1 - f) * (this.soft ?? 1); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(rx, ry, w * 1.2, w * 2.2, Math.atan2(dy, dx), 0, TAU); ctx.stroke();
     }
     ctx.restore();

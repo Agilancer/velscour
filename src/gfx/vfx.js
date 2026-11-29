@@ -6,6 +6,7 @@ import { camera, isoX, isoY, HW, HH, screenDirToTile } from '../core/view.js';
 import { makeCanvas, rand, TAU, shade, randi, pick, fmt, shuffle, clamp, colourSprites, measureCtx, spriteCanvas, frozen, cpuCanvas } from '../core/util.js';
 import { groundHidden } from './terrain.js';
 import { bonesReady, boneDeck, boneLook, drawBoneGib } from './bonegibs.js';
+import { drawFxParticle, fxK } from './fxkit.js';
 
 export const ELEM = {
   phys: { name: 'Physical', core: '#ffffff', glow: '#e0d8c8', dark: '#7a7060', sfx: 'phys' },
@@ -97,6 +98,7 @@ function splatSprite(color, idx) {
 // At the cap the oldest particle goes, as before, but by marking it dead (life -1: not drawn, compacted out in
 // updateVfx) instead of particles.shift(), which moved the whole array on every spawn in a busy fight.
 let evict = 0, dead = 0;
+const FXT = { spark: 1, puff: 1, ember: 1, flake: 1, tongue: 1, pop: 1 }; // the spell effects' particle types (gfx/fxkit.js)
 function kill(p) { if (p.life > 0) { p.life = -1; dead++; if (p.spr) spriteGibs--; } }
 export function spawn(p) {
   if (particles.length - dead >= MAX_P()) {
@@ -107,6 +109,7 @@ export function spawn(p) {
   p.z = p.z ?? 0; p.vx = p.vx ?? 0; p.vy = p.vy ?? 0; p.vz = p.vz ?? 0;
   p.g = p.g ?? 0; p.drag = p.drag ?? 0; p.size = p.size ?? 2; p.size1 = p.size1 ?? p.size;
   p.rot = p.rot ?? 0; p.vr = p.vr ?? 0;
+  if (p.em === undefined) p.em = !!p.add && (p.type === 'ember' || p.type === 'spark'); // hot motes glow through the dark (drawn after the lighting)
   particles.push(p);
   return p;
 }
@@ -294,13 +297,13 @@ export class Bolt {
 
 export class Beam {
   constructor(x0, y0, x1, y1, color, width, dur, opts = {}) {
-    Object.assign(this, { x0, y0, x1, y1, color, width, dur, t: 0, z: opts.z ?? 24, core: opts.core || '#ffffff', wobble: opts.wobble ?? 1 });
+    Object.assign(this, { x0, y0, x1, y1, color, width, dur, t: 0, z: opts.z ?? 24, z1: opts.z1, core: opts.core || '#ffffff', wobble: opts.wobble ?? 1 });
   }
   update(dt) { this.t += dt; return this.t < this.dur; }
   draw(ctx) {
     const k = this.t / this.dur;
     const ax = isoX(this.x0, this.y0), ay = isoY(this.x0, this.y0) - this.z;
-    const bx = isoX(this.x1, this.y1), by = isoY(this.x1, this.y1) - this.z * 0.6;
+    const bx = isoX(this.x1, this.y1), by = isoY(this.x1, this.y1) - (this.z1 ?? this.z * 0.6);
     const w = this.width * (1 - k * 0.6) * (1 + Math.sin(G.time * 40) * 0.12 * this.wobble);
     ctx.lineCap = 'round';
     ctx.globalAlpha = 0.35 * (1 - k); ctx.strokeStyle = this.color; ctx.lineWidth = w * 2.6;
@@ -715,6 +718,8 @@ export function updateVfx(dt, world) {
       p.rot += p.vr * dt;
       continue;
     }
+    if (p.upd && p.upd(p, dt) === false) { kill(p); continue; } // a spell effect's own steering (gfx/spellfx_*.js)
+    if (FXT[p.type] && world && p.z < 60 && !world.map.isFloor(p.x, p.y) && !p.free) { kill(p); continue; } // a spell's motes don't sail into the walls
     const drag = Math.max(0, 1 - p.drag * dt);
     p.vx *= drag; p.vy *= drag;
     p.x += p.vx * dt; p.y += p.vy * dt;
@@ -816,18 +821,22 @@ export function drawDecals(ctx, vr, stamped = null) {
 export function drawEffects(ctx, layer) {
   for (const e of effects) {
     if (e.layer !== layer) continue;
-    if (e.add) ctx.globalCompositeOperation = 'lighter';
+    ctx.globalCompositeOperation = e.add ? 'lighter' : 'source-over';
     e.draw(ctx);
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
   }
+  ctx.globalCompositeOperation = 'source-over';
 }
+/** any effect on this layer now? ('emissive' costs a transform change only when something is on it) */
+export function hasLayer(layer) { for (const e of effects) if (e.layer === layer) return true; return false; }
 
 const FIRE = ['#fff4c0', '#ffd860', '#ff9a28', '#ff5a10', '#d02008', '#7a0a04']; // a 'flame' particle's colour over its life
-export function drawParticles(ctx, vr) {
+/** emissive: false draws the ordinary particles (before the lighting), true only the hot motes marked p.em (after it) */
+export function drawParticles(ctx, vr, emissive = false) {
   let mode = 'source-over';
   const B = ctx.getTransform(), ba = B.a, bb = B.b, bc = B.c, bd = B.d, be = B.e, bf = B.f; // rotated particles reset to it (cheaper than a full save/restore each)
   for (const p of particles) {
-    if (p.life <= 0) continue;
+    if (p.life <= 0 || !p.em !== !emissive) continue;
     const px = isoX(p.x, p.y), py = isoY(p.x, p.y) - p.z;
     if (px < vr.x0 - 20 || px > vr.x1 + 20 || py < vr.y0 - 40 || py > vr.y1 + 20) continue;
     const k = 1 - p.life / p.max;
@@ -836,7 +845,7 @@ export function drawParticles(ctx, vr) {
     if (want !== mode) { ctx.globalCompositeOperation = want; mode = want; }
     switch (p.type) {
       case 'glow': {
-        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5);
+        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5) * (p.add ? fxK() : 1); // (the additive budget: gfx/fxkit.js)
         const s = size * 3;
         ctx.drawImage(glowSprite(p.color), px - s, py - s, s * 2, s * 2);
         break;
@@ -889,6 +898,9 @@ export function drawParticles(ctx, vr) {
         ctx.fillRect(x0 + u * 2.2, y0 + u * 3.2, u * 0.6, u * 0.8); ctx.fillRect(x0 + u * 1.5, y0 + u * 5, u * 0.5, u); ctx.fillRect(x0 + u * 3, y0 + u * 5, u * 0.5, u);
         break;
       }
+      case 'spark': case 'puff': case 'ember': case 'flake': case 'tongue': case 'pop': // the spell effects' own (gfx/fxkit.js)
+        drawFxParticle(ctx, p, px, py, k, size, B);
+        break;
       case 'img':
         ctx.globalAlpha = 1 - k;
         ctx.drawImage(p.img, px - size / 2, py - size / 2, size, size);

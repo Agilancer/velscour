@@ -20,6 +20,7 @@ import { sandCreatures, sandBosses } from '../data/sandkin.js';
 import { skillMorphFor } from '../data/talents.js';
 import { attachKit, kitTick, kitHurt } from './castlekin.js';
 import { SAND_KITS, attachSandKit, sandMoveCalled, bossYell } from './sandkits.js';
+import { fxFoe, fxElite } from '../gfx/spellfx.js';
 
 const LEASH = 10; // minions fight what's within this many tiles of the hero
 const CHASE = 1.3, CHASE_MAX = 4.6; // monsters' pursuit pace: x1.3, up to 4.6 tiles/s (the hero runs 4.2) unless faster already
@@ -160,6 +161,7 @@ export class Monster extends Creature {
     if (this.talkT > 0) { this.talkT -= dt; this.talkAge += dt; } // a sand creature's shout (game/sandkits.js yell)
     const canAct = this.tickStatus(dt, (k, amount, src) => hit(src, this, amount, k === 'burn' ? 'fire' : k === 'poison' ? 'poison' : k === 'bleed' ? 'blood' : 'shadow', { dot: true, crit: false }));
     if (this.dead) return;
+    if (this.affixes) fxElite(this, dt); // elite enchantments burning, freezing, crackling round it (gfx/spellfx.js)
     if (this.entering) { this.entering(dt); return; } // ambush arrivals (game/mayhem.js)
     if (this.life && this.lifeT > this.life) { this.dead = true; burst(this.x, this.y, 20, this.el || 'arcane', 10, 2); return; }
     // charm wears off
@@ -455,6 +457,7 @@ export class Monster extends Creature {
     this.state = 'windup';
     this.action = { kind, t: 0, windup, ...data };
     this.moving = false;
+    fxFoe('windup', this, this.action); // a boss gathering itself (gfx/spellfx.js)
   }
 
   // ------------------------------------------------------------------ AIs
@@ -922,9 +925,9 @@ export class Monster extends Creature {
           const a = angleTo(t.x, t.y, this.x, this.y) + rand(-1.4, 1.4), rr = rand(4, 6);
           const x = t.x + Math.cos(a) * rr, y = t.y + Math.sin(a) * rr;
           if (!map.circleFree(x, y, bodyR(this) + 0.05) || !map.los(x, y, t.x, t.y) || map.flowAt(x, y) < 0) continue;
-          sparkle(this.x, this.y, 20, elem(this.el || 'arcane').glow, 10, 0.4);
+          const x0 = this.x, y0 = this.y;
           this.x = x; this.y = y; this.nav = null;
-          sparkle(x, y, 20, elem(this.el || 'arcane').glow, 10, 0.4);
+          if (!fxFoe('blink', this, { x0, y0, x1: x, y1: y })) { sparkle(x0, y0, 20, elem(this.el || 'arcane').glow, 10, 0.4); sparkle(x, y, 20, elem(this.el || 'arcane').glow, 10, 0.4); }
           sfx('arcane', 0.4);
           this.cd = Math.min(this.cd, 0.35);
           return true;
@@ -963,9 +966,9 @@ export class Monster extends Creature {
           const a = rand(TAU), rr = rand(1.3, 2.2), x = t.x + Math.cos(a) * rr, y = t.y + Math.sin(a) * rr;
           if (!map.circleFree(x, y, bodyR(this) + 0.05) || map.flowAt(x, y) < 0) continue;
           const g = elem(this.el || 'arcane').glow;
-          sparkle(this.x, this.y, 30, g, 24, 0.5); addEffect(new Ring(this.x, this.y, 0.2, 1.4, 0.35, g, 3));
+          const x0 = this.x, y0 = this.y;
           this.x = x; this.y = y; this.nav = null; this.alpha = 0.3;
-          sparkle(x, y, 30, g, 24, 0.5); addEffect(new Ring(x, y, 1.6, 0.2, 0.35, g, 3));
+          if (!fxFoe('phase', this, { x0, y0, x1: x, y1: y })) { sparkle(x0, y0, 30, g, 24, 0.5); addEffect(new Ring(x0, y0, 0.2, 1.4, 0.35, g, 3)); sparkle(x, y, 30, g, 24, 0.5); addEffect(new Ring(x, y, 1.6, 0.2, 0.35, g, 3)); }
           sfx('arcane', 0.5);
           tele({ kind: 'circle', x, y, r: 1.6 * big, dur: 0.55 });
           this.startAction('mv_phase', 0.55);
@@ -1032,7 +1035,7 @@ export class Monster extends Creature {
         const pts = [[a.tx, a.ty]];
         const rn = this.kn(3);
         for (let j = 1; j < rn; j++) { const off = 2.1 + (j - 1) / Math.max(1, rn - 2) * (TAU - 4.2); pts.push([a.tx + Math.cos(a.ang + off) * 1.6, a.ty + Math.sin(a.ang + off) * 1.6]); }
-        pts.forEach(([x, y], i) => { if (w.map.isFloor(x, y)) w.addHazard(new Delayed({ world: w, src: this, x, y, r: 1.1, delay: 0.9 + i * 0.25, fx: 'explosion', el, dmg: [dmg * 1, dmg * 1.3] })); });
+        pts.forEach(([x, y], i) => { if (w.map.isFloor(x, y)) w.addHazard(new Delayed({ world: w, src: this, x, y, r: 1.1, delay: 0.9 + i * 0.25, fx: 'explosion', el, dmg: [dmg * 1, dmg * 1.3], glyph: true, o: { glyph: true } })); }); // a rune circle inscribed on the floor (gfx/spellfx.js)
         sfx(E.sfx, 0.5);
         break;
       }
@@ -1127,7 +1130,7 @@ export class Monster extends Creature {
           a.hits.set(c, w.time + 0.35);
           this.deal(c, dmg * 0.8, el, {});
         }
-        if ((a.fx = (a.fx || 0) - dt) <= 0) { a.fx = 0.04; addEffect(new Bolt(this.x, this.y, 30, ex, ey, 20, elem(el).glow, 0.08, 3)); }
+        if (!fxFoe('sweep', this, { ex, ey, el, act: a, dt }) && (a.fx = (a.fx || 0) - dt) <= 0) { a.fx = 0.04; addEffect(new Bolt(this.x, this.y, 30, ex, ey, 20, elem(el).glow, 0.08, 3)); }
         if (a.left <= 0) done();
         break;
       }
@@ -1292,8 +1295,7 @@ export class Monster extends Creature {
           const m = makeMonster(w, pick(roster.filter((r) => r !== 'abomination')), w.biome, this.level, 'normal', x, y);
           m.awake = true;
           w.add(m);
-          addEffect(new Ring(x, y, 0.1, 1, 0.5, '#ff2020', 3));
-          smoke(x, y, 0, '#200808', 4, 8);
+          if (!fxFoe('summon', this, { x, y, m })) { addEffect(new Ring(x, y, 0.1, 1, 0.5, '#ff2020', 3)); smoke(x, y, 0, '#200808', 4, 8); }
         }
         sfx('summon'); sfx('roar');
         break;
@@ -1330,7 +1332,7 @@ export class Monster extends Creature {
         const L = w.map.rayLength(this.x, this.y, a.ang, len);
         const ex = this.x + Math.cos(a.ang) * L, ey = this.y + Math.sin(a.ang) * L;
         for (const c of lineTargets(w, this.team, this.x, this.y, ex, ey, 0.75)) this.deal(c, dmg * 2, el, {});
-        for (let i = 0; i < 3; i++) addEffect(new Bolt(this.x, this.y, 40, ex, ey, 20, i ? E.core : E.glow, 0.45, 6 - i * 2));
+        if (!fxFoe('boss_beam', this, { ex, ey, el, ang: a.ang })) for (let i = 0; i < 3; i++) addEffect(new Bolt(this.x, this.y, 40, ex, ey, 20, i ? E.core : E.glow, 0.45, 6 - i * 2));
         sfx('explode');
         break;
       }

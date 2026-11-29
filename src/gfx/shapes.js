@@ -13,6 +13,7 @@ import { drawDkSkull } from './dkskull.js';
 import { drawRuneblade3D, runeblade3DReady, runebladeLook, RUNEBLADE_LEN } from './runeblade3d.js';
 import { drawHammer3D, headingOfScreen } from './hammer3d.js';
 import { drawBlade3D } from './blades3d.js';
+import { fxShape, fxTrail, fxBlast } from './spellfx.js';
 
 function glow(ctx, x, y, r, color, a = 1) {
   ctx.globalCompositeOperation = 'lighter';
@@ -32,6 +33,7 @@ export function drawShape(ctx, fx, x, y, a, s, E, t, extra = {}) {
     return;
   }
   if (drawCosmic(ctx, fx, x, y, a, s, E, t, extra)) return; // the Astronomer's stars, comets, moons, planets
+  if (fxShape(ctx, fx, x, y, a, s, E, t, extra)) return; // the spell effects' own (gfx/spellfx.js)
   ctx.save();
   ctx.translate(x, y);
   const spin = t * 18;
@@ -270,6 +272,7 @@ export function drawShape(ctx, fx, x, y, a, s, E, t, extra = {}) {
 /** Trail particles emitted by projectiles each frame. */
 export function trail(fx, x, y, z, E, dt, s = 1) {
   if (cosmicTrail(fx, x, y, z, E, dt, s)) return;
+  if (fxTrail(fx, x, y, z, E, dt, s)) return;
   const p = Math.random();
   switch (fx) {
     case 'fireball': case 'meteor': case 'rocket':
@@ -295,6 +298,7 @@ export function trail(fx, x, y, z, E, dt, s = 1) {
 
 /** Impact / explosion visuals (no damage). size in tiles. */
 export function explosionFx(x, y, r, el, fx = 'explosion', opts = {}) {
+  if (fxBlast(x, y, r, el, fx, opts)) return; // a spell effect's own blast (gfx/spellfx.js: the skill's, or its element's)
   const E = elem(el);
   const big = r >= 1.6;
   if (!opts.lightFx) {
