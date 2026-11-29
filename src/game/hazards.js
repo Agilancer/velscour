@@ -14,7 +14,7 @@ import { drawStarShadow } from '../gfx/blades3d.js';
 import { screenAngle } from '../gfx/vfx.js';
 import { drawCoilWyrms } from '../gfx/dragons3d.js';
 import { hit, aoe, chainHit, leechHeal } from './combat.js';
-import { spellOf, fxArea, fxDelayed, fxFoe, SHAPES } from '../gfx/spellfx.js';
+import { spellOf, fxArea, fxDelayed, fxFoe, SHAPES, fxGen } from '../gfx/spellfx.js';
 import { castOrigin } from '../gfx/heldart.js';
 import { castFlare } from '../gfx/fxkit.js';
 
@@ -676,7 +676,7 @@ export class Leap {
     s.x = this.sx + (this.tx - this.sx) * k; s.y = this.sy + (this.ty - this.sy) * k;
     s.z = 4 * (this.fx === 'dragon' || this.fx === 'meteor' ? 120 : 70) * k * (1 - k);
     s.leaping = k < 1; // in the air over a Sheer Drop's gaps (game/sheer.js)
-    if (!this.lance && chance(dt * 30)) trail(this.fx === 'dragon' || this.fx === 'meteor' ? 'fireball' : 'bolt', s.x, s.y, s.z + 20, this.E, dt);
+    if (!fxGen('leapTick', this.o && this.o.sk, this, dt) && !this.lance && chance(dt * 30)) trail(this.fx === 'dragon' || this.fx === 'meteor' ? 'fireball' : 'bolt', s.x, s.y, s.z + 20, this.E, dt);
     if (k >= 1) {
       s.z = 0; s.channel = null; this.done = true;
       explode(this.world, s, s.x, s.y, this.r, this.dmg, this.el, { ...this.o, knock: this.o.knock || 0.6 }, this.fx === 'meteor' || this.fx === 'dragon' ? 'meteor' : this.fx === 'holy' ? 'holy' : 'eruption');
@@ -717,18 +717,21 @@ export class Dash {
   update(dt) {
     const s = this.src;
     if (s.dead) return false;
+    if (dt <= 0) return true; // a held frame (hit-stop, a stepped test) isn't a wall
     this.t += dt;
     const step = Math.min(this.left, this.speed * dt);
     const moved = this.world.map.move(s, Math.cos(this.ang) * step, Math.sin(this.ang) * step, false);
     this.left -= step;
     s.moving = true;
-    spawn({ type: 'glow', x: s.x, y: s.y, z: 24, life: 0.3, size: 7, size1: 0, color: this.E.glow, add: true });
-    if (this.fx === 'fire') burst(s.x, s.y, 10, 'fire', 2, 1);
+    if (!fxGen('dashTick', this.o && this.o.sk, this, dt)) {
+      spawn({ type: 'glow', x: s.x, y: s.y, z: 24, life: 0.3, size: 7, size1: 0, color: this.E.glow, add: true });
+      if (this.fx === 'fire') burst(s.x, s.y, 10, 'fire', 2, 1);
+    }
     for (const c of this.world.hostiles(s.team, s.x, s.y, this.w)) {
       if (this.hitSet.has(c.id)) continue;
       this.hitSet.add(c.id);
       hit(s, c, roll(this.dmg), this.el, { ...this.o, ang: this.ang });
-      addEffect(new Slash(c.x, c.y, this.ang, 1.4, 0.8, 0.18, this.E.glow, { width: 7 }));
+      if (!fxGen('dashHit', this.o && this.o.sk, this, c)) addEffect(new Slash(c.x, c.y, this.ang, 1.4, 0.8, 0.18, this.E.glow, { width: 7 }));
     }
     if (this.left <= 0.01 || !moved) {
       if (this.exp) explode(this.world, s, s.x, s.y, 1.5, this.dmg, this.el, this.o, 'explosion');
@@ -755,7 +758,7 @@ export class NovaWave {
     this.team = this.src ? this.src.team : this.team;
     this.hitSet = new Set();
     const H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
-    if (H && H.nova && H.nova(this)) return; // a spell effect's own nova (gfx/spellfx.js)
+    if (fxGen('nova', this.o && this.o.sk, this)) return; // a spell effect's own nova, or its family's (gfx/spellfx.js)
     addEffect(new Ring(this.x, this.y, 0.2, this.r, this.dur + 0.1, this.E.glow, 6, { fill: true }));
     addEffect(new Ring(this.x, this.y, 0.1, this.r * 0.9, this.dur + 0.2, this.E.core, 2));
     // radial particles flavoured by fx
@@ -1009,7 +1012,7 @@ export class Rain {
       const k = f.z / 300;
       const x = f.x + f.ox * k * 0.5, y = f.y + f.ox * k * 0.5;
       if (this.fx?.startsWith('n_')) bardRainDraw(ctx, this, f, x, y);
-      if (this.H && this.H.rainDraw && this.H.rainDraw(ctx, this, f, x, y)) continue;
+      if (fxGen('rainDraw', this.o && this.o.sk, ctx, this, f, x, y)) continue;
       if (this.fx === 'shuriken') drawStarShadow(ctx, isoX(x, y), isoY(x, y), f.z, 1, this.t);
       drawShape(ctx, this.fx === 'ice' ? 'shard' : this.fx === 'acid' ? 'blob' : this.fx, isoX(x, y), isoY(x, y) - f.z, Math.PI / 2 + 0.25, this.fx === 'meteor' ? 0.9 : 1, this.E, this.t, this.o);
     }
@@ -1045,7 +1048,7 @@ export class Fissure {
     return true;
   }
   erupt(x, y) {
-    if (this.H && this.H.erupt && this.H.erupt(this, x, y)) return;
+    if (fxGen('erupt', this.o && this.o.sk, this, x, y)) return;
     const E = this.E;
     const shardCol = { earth: '#7a6a58', ice: '#c8f0ff', bone: '#e8dcc0', thorn: '#4a6a20', slime: E.glow, shadow: '#3a1050', holy: '#fff0a0' }[this.fx];
     if (shardCol) {
@@ -1071,7 +1074,7 @@ export class AuraFx {
   }
   draw(ctx) {
     const H = this.buff && this.buff.id ? spellOf(this.buff.id) : null;
-    if (H && H.auraDraw && H.auraDraw(ctx, this)) return;
+    if ((H && H.auraDraw && H.auraDraw(ctx, this)) || fxGen('aura', null, ctx, this)) return; // its skill's aura, else its family's
     const s = this.src;
     const px = isoX(s.x, s.y), py = isoY(s.x, s.y);
     const r = this.transform ? 26 : 20;

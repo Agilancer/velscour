@@ -168,6 +168,23 @@ export function skillDetail(sk) {
   return box;
 }
 
+/** A short tooltip for a skill on the bar (or a buff it gave): icon, name, what it does, cost and cooldown. */
+export function skillBriefTip(sk, extra = '') {
+  if (!sk) return '';
+  const p = G.player, c = G.char;
+  const morph = skillMorphFor(p, sk);
+  const effSk = morph ? applySkillMorph(sk, morph) : sk;
+  const L = Math.max(1, effLevel(p, sk)), base = c.skills[sk.id] || 0;
+  const mc = manaCost(sk, L), rc = rageCost(sk), cd = cooldown(sk);
+  const effCd = cd ? Math.max(0.2, cd * (1 - p.st.cdr / 100) * (1 - (morph ? morph.cdPct || 0 : 0) / 100)) : 0;
+  return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+    <img src="${skillIconURL(sk)}" alt="" style="width:34px;height:34px;border-radius:4px;border:1px solid #6b4e28;flex-shrink:0">
+    <div><div class="tt-name" style="color:var(--gold-bright)">${escapeHtml(sk.name)}</div>
+    <div class="dim" style="font-size:12px">Level ${base}${L > base ? ` <span style="color:#8fb4ff">(+${L - base})</span>` : ''} · ${escapeHtml(elem(effSk.el).name)} ${escapeHtml(sk.kind)}</div></div>
+  </div>${extra}<div style="margin:4px 0;line-height:1.4">${describe(effSk, L, skillDmg(sk, L))}</div>
+  <div class="dim" style="font-size:12.5px">${rc ? 'Rage' : 'Mana'}: <b style="color:${rc ? '#ff9933' : '#8fb4ff'}">${rc || mc || 'Free'}</b>${effCd ? ` · Cooldown: <b>${effCd.toFixed(1)}s</b>` : ''}</div>`;
+}
+
 export function skillTooltip(sk) {
   if (!sk) return '';
   const p = G.player, c = G.char;

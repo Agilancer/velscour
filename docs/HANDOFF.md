@@ -57,6 +57,10 @@ Everything is in [`docs/SPELL_FX.md`](SPELL_FX.md).
 
   Each round's notes and fixes are in docs/SPELL_FX.md, with contact sheets in docs/spellfx/. Merged as PR #307 and
   the follow-up PR.
+- **Phase 2:** every class's abilities, by family (docs/SPELL_FX.md section 10). The families are melee and motion,
+  buffs and auras, missiles, and area spells, wired through `fxGen` family hooks. All four are merged (PR #310); the
+  critic rounds for phase 2 have not run yet. **To pick it up, read [`docs/SPELL_FX_HANDOFF.md`](SPELL_FX_HANDOFF.md)**:
+  the state, the critic prompts word for word, the worker rules, the before/after tool and the next steps.
 - **Tests run:**
   - `skills.js` passes for 19 classes with no ERR or noop; the only console errors are the 404s that were already
     there (the Totem Master's missing icon sheets);

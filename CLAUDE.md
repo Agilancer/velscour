@@ -82,6 +82,7 @@ node tools/tests/mobile.js                         # 844x390 touch layout + joys
 node tools/tests/firstperson.js [biomes] [mobile] # Settings > First-person view (gfx/firstperson.js): 3D walls/floor, billboards, click/W/D steering, auto-play, off again
 node tools/tests/ticker.js [mobile]                # top-of-screen ticker never runs non-stop: notice budget, near copies once, gist cut, counts replace, warnings always
 node tools/tests/hud.js                            # HUD art: 15-slot bar keys, save migration, minimap ring, buttons, Quest Log, touch pages
+node tools/tests/hudtips.js                        # HUD tooltips: buffs/debuffs in the upper left (hover, tap on touch), skill-bar slots (hover, hold a touch skill button)
 node tools/tests/rims.js                           # monster rims (rank colours, green summons, gold hero), pet see-through walls, enlargeable target window
 node tools/tests/seethrough.js [mobile]            # see-through outlines + life bars over spells/walls/darkness, every enemy's bar, wall-base lines, settings
 node tools/tests/levelup.js                        # level-up banner: Velscour's 2,000 taunts, mood colours, no mood twice in a row, lines fit
@@ -317,7 +318,7 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   document per class, merged three ways against `velscour_cloud_v1`. It must never lose a save: back up before any local change
   (`src/game/herobackup.js`), and a missing hero is only deleted by a tombstone (rules in docs/CLOUD_SAVES.md); changes to saving or `src/game/cloud.js`: run `cloud.js`.
 - After any gameplay change, run at least `flow.js` and the `skills.js` classes you touched. Run `mobile.js`
-  and `hud.js` for UI changes (`ticker.js` for `src/ui/ticker.js` or `UI.log`/`UI.centerMsg`). The first-person view (`src/gfx/firstperson.js`, `renderFirstPerson` in `render.js`, the warp it sets in `core/view.js`): run `firstperson.js` (and `firstperson.js catacombs mobile`). Changes to skills, items, vendors or monster AI can confuse auto-play (`src/game/autoplay.js`), so run
+  and `hud.js` (and `hudtips.js`) for UI changes (`ticker.js` for `src/ui/ticker.js` or `UI.log`/`UI.centerMsg`). The first-person view (`src/gfx/firstperson.js`, `renderFirstPerson` in `render.js`, the warp it sets in `core/view.js`): run `firstperson.js` (and `firstperson.js catacombs mobile`). Changes to skills, items, vendors or monster AI can confuse auto-play (`src/game/autoplay.js`), so run
   `autoplay.js` for a class or two as well, and `autoloops.js` for changes to how auto-play chooses, gives up or moves (`lootStep`, `combat`, `huntGoal`, `goTo`, `dodgeDanger`). The main loop and its hidden-page ticker (`src/main.js`): run `background.js`. Macros (`src/game/macros.js`, `src/ui/macros.js`, `src/data/macros.js`, `controls.castSkill`, the touch macro buttons): run `macros.js`. Auto-play's town errands (buying, selling, stashing, gambling) or the loot filter (`src/game/lootfilter.js`): run `autoshop.js`, `stash.js`, `autogear.js` and `locks.js` (`ringloop.js` and `stalegear.js` for what it wears: `fitScore`, `optimizeGear`). Changes to minion AI or `map.findPath`: run `pets.js` and `legion.js`. Pet art (`assets/source/pet_animations/`, `tools/build_pet_animations.py`, `src/core/petart.js`; watch them in `tools/pet_viewer.html`): run `petanims.js`.
   Held gear (`src/gfx/heldart.js`, `src/gfx/heldfx.js`, `src/data/held.js`, a re-bake of `assets/sprites/held/`): run `heldgear.js` and `herolook.js`.
   Changes to monster movement (`Monster.navTo/chase`, `map.move`, the flow field): run `mobs.js`. Overworld scenarios
@@ -340,7 +341,7 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   (`src/gfx/treasureimp3d.js`; `treasureimp.py`): run `treasureimp.js`, `happenings.js`. The Necromancer's skull-lantern
   model (`skulllantern.py` -> `skulllantern.glb`) is built but not yet drawn in the game (docs/BEASTS_3D.md).
   After changing any of them, `fps.js` on a real GPU and rebuild the asset manager.
-- **Spell effects** (docs/SPELL_FX.md): 60 particle effects in `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js`,
+- **Spell effects** (docs/SPELL_FX.md; work in progress and how to continue it: docs/SPELL_FX_HANDOFF.md): 60 particle effects in `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js`,
   `_foe.js`, registered through `src/gfx/spellfx.js` (FX / SKILL by skill name / SHAPES / HOOKS) and built from `src/gfx/fxkit.js`
   (sprites, forked bolts, ribbons, refraction/lensing/shimmer, new particle types, the 'emissive' layer drawn after the lighting,
   emissive embers and sparks, `HOSTILE` colours). Hero spells leave from the weapon (`castOrigin` in `src/gfx/heldart.js`).
