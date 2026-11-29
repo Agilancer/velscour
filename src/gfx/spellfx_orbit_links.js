@@ -1,14 +1,13 @@
 // Spell effects, phase 2b (docs/SPELL_FX.md "Every ability"): the blinks and chains of the orbit family (spellfx_orbit.js).
 // A blink: the hero's own silhouette shredding into the element where he stood (bands of it peeling off toward where he
 // goes), a streak between the points (a ghostly ribbon for spirits, speed lines for wind), the silhouette drawing in
-// again at the arrival. A chain: a spirit tether leaping target to target (two strands wound round each other, thickest
-// where it bites, its tail drawn in after it), a wisp at its head, a soul puff on each target; other elements keep the
+// again at the arrival; the monk's Zen Dash is ink-brush sweeps in white jade with a splash at each end. A chain: a spirit tether leaping target to target (two strands wound round each other, thickest
+// where it bites, its tail drawn in after it), a hollow-eyed wisp at its head, a soul puff on each target; other elements keep the
 // tether with their own material (flickering fire, a stiff frost thread, a sagging poison or blood strand, an ink cord).
 import { spawn, ELEM } from './vfx.js';
-import { drawShape } from './shapes.js';
 import { SKILLS } from '../data/skills.js';
 import { spriteCanvas, frozen } from '../core/util.js';
-import { glow, hot, addFx, light, fxN, fxK, noise1, easeOut, easeIn, clamp, rand, randi, TAU, isoX, isoY } from './fxkit.js';
+import { glow, hot, addFx, light, onFloor, fxN, fxK, noise1, easeOut, easeIn, clamp, rand, randi, TAU, isoX, isoY } from './fxkit.js';
 
 const PI = Math.PI;
 const NRM = (ctx) => { ctx.globalCompositeOperation = 'source-over'; };
@@ -75,6 +74,40 @@ function strand(ctx, n, i0, wf, col, a, lw = 1) {
     ctx.lineWidth = Math.max(1, Math.round(w * 2) / 2);
     ctx.beginPath(); ctx.moveTo(SX[i], SY[i]); ctx.lineTo(SX[i + 1], SY[i + 1]); ctx.stroke();
   }
+}
+
+// ---------------------------------------------------------------- a spirit wisp: a hollow-eyed skull mask on a tail of breath
+// (Totem Transmute's pieces, Spirit Chain's head). a: its screen heading (the tail streams the other way); the face stays upright.
+function skullPath(ctx, X, Y, r) {
+  ctx.beginPath(); ctx.arc(X, Y - r * 0.25, r, 0.8 * PI, 0.2 * PI);
+  ctx.quadraticCurveTo(X + r * 0.62, Y + r * 0.5, X + r * 0.4, Y + r * 1.0); ctx.quadraticCurveTo(X, Y + r * 1.25, X - r * 0.4, Y + r * 1.0); ctx.quadraticCurveTo(X - r * 0.62, Y + r * 0.5, X - r * 0.81, Y + r * 0.34); ctx.closePath();
+}
+export function wisp(ctx, X, Y, a, s, C, t, A, sd = 0) {
+  if (A <= 0.01) return;
+  const bx = -Math.cos(a), by = -Math.sin(a), L = 17 * s, N = 10, r = 5.2 * s;
+  for (let i = 0; i <= N; i++) { // the tail: breath streaming back, curling, rising a little as it thins
+    const f = i / N, w = Math.sin(f * PI * 2.3 + t * 11 + sd) * 2.6 * s * f;
+    SX[i] = X + bx * L * f - by * w; SY[i] = Y + r * 0.35 + by * L * f + bx * w - f * 4 * s;
+  }
+  ADD(ctx);
+  strand(ctx, N, 0, (f) => Math.pow(1 - f, 0.8) * 9 * s, C.deep, 0.45 * A * fxK());
+  strand(ctx, N, 0, (f) => Math.pow(1 - f, 1.1) * 5 * s, C.col, 0.42 * A * fxK());
+  strand(ctx, N, 1, (f) => Math.pow(1 - f, 1.4) * 2 * s, C.alt, 0.55 * A);
+  glow(ctx, X, Y, 13 * s, C.deep, 0.5 * A);
+  NRM(ctx); // the mask: dim, matter more than light, a dark outline under it
+  ctx.fillStyle = C.ink; ctx.globalAlpha = 0.45 * A; skullPath(ctx, X, Y + 0.8, r + 0.9); ctx.fill();
+  ctx.fillStyle = C.deep; ctx.globalAlpha = 0.72 * A; skullPath(ctx, X, Y, r); ctx.fill();
+  ctx.fillStyle = C.col; ctx.globalAlpha = 0.4 * A; ctx.beginPath(); ctx.arc(X - r * 0.06, Y - r * 0.32, r * 0.84, 0, TAU); ctx.fill(); // lit crown, the jaw left in shadow
+  ADD(ctx); ctx.fillStyle = C.hot; ctx.globalAlpha = 0.22 * A; ctx.beginPath(); ctx.ellipse(X - r * 0.3, Y - r * 0.62, r * 0.42, r * 0.22, -0.4, 0, TAU); ctx.fill(); // the brow catches the light
+  NRM(ctx); ctx.fillStyle = C.ink; ctx.globalAlpha = 0.95 * A; // hollow eye sockets slanting in, a nose notch, a shut jaw line
+  for (const d of [-1, 1]) { ctx.beginPath(); ctx.ellipse(X + d * r * 0.4, Y + r * 0.02, r * 0.29, r * 0.36, d * -0.35, 0, TAU); ctx.fill(); }
+  ctx.beginPath(); ctx.moveTo(X, Y + r * 0.34); ctx.lineTo(X - r * 0.13, Y + r * 0.56); ctx.lineTo(X + r * 0.13, Y + r * 0.56); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 0.6 * A; ctx.fillRect(Math.round(X - r * 0.36), Math.round(Y + r * 0.76), Math.max(1, Math.round(r * 0.72)), 1);
+  ADD(ctx); const fl = 0.65 + 0.35 * noise1(t * 6, sd + 3); // a faint ember deep in each socket
+  for (const d of [-1, 1]) glow(ctx, X + d * r * 0.4, Y + r * 0.06, r * 0.75, C.alt, 0.4 * A * fl);
+  NRM(ctx); ctx.fillStyle = C.alt; ctx.globalAlpha = 0.85 * A * fl; // a pinpoint of cold light low in each socket
+  for (const d of [-1, 1]) ctx.fillRect(Math.round(X + d * r * 0.38 - 0.75), Math.round(Y + r * 0.1), Math.max(1, Math.round(r * 0.26)), Math.max(1, Math.round(r * 0.22)));
+  ctx.globalAlpha = 1; NRM(ctx);
 }
 
 // ================================================================ blinks
@@ -176,9 +209,147 @@ class BlinkFx {
     ctx.globalAlpha = 1; NRM(ctx);
   }
 }
+// ================================================================ the monk's Zen Dash: ink-brush sweeps in white jade
+// Calm, not ghostly: three tapered calligraphic strokes laid along the path (a press at the start, a long thinning sweep,
+// the tail breaking into dry-brush bristles), a splash of ink at the departure and the arrival, the place he left
+// washing away as a pale afterimage band by band.
+const INK = { col: '#e2f4ec', alt: '#a6dcc6', hot: '#f6fffb', deep: '#2f6e5c', ink: '#06120e', mote: ['#f6fffb', '#c8ecdc', '#6aa894'] };
+class InkSplat {
+  constructor(x, y, R, C, d, ux, uy) {
+    Object.assign(this, { x, y, R, C, d, t: 0, dur: 1.05 });
+    this.X = isoX(x, y); this.Y = isoY(x, y);
+    const sd = rand(100), fa = Math.atan2(uy, ux);
+    this.rim = Array.from({ length: 16 }, (_, j) => 0.78 + 0.3 * noise1(j * 0.9, sd)); // a soft ragged edge
+    this.drops = Array.from({ length: 8 }, (_, j) => { const a = j < 5 ? fa + rand(-0.5, 0.5) : rand(TAU), r = rand(1.25, j < 5 ? 2.6 : 1.8); return [Math.cos(a) * r, Math.sin(a) * r * 2, rand(0.9, 2.2)]; }); // most flung on along his way
+  }
+  update(dt) { this.t += dt; return this.t < this.dur + this.d; }
+  blob(ctx, k) {
+    const { X, Y, R } = this;
+    ctx.beginPath();
+    for (let j = 0; j <= 16; j++) { const a = (j / 16) * TAU, r = R * k * this.rim[j % 16]; ctx.lineTo(X + Math.cos(a) * r, Y + Math.sin(a) * r * 0.5); }
+    ctx.fill();
+    for (const [dx, dy, r] of this.drops) { ctx.beginPath(); ctx.ellipse(X + dx * R * k, Y + dy * R * k * 0.5, r * k, r * k * 0.6, 0, 0, TAU); ctx.fill(); }
+  }
+  draw(ctx) {
+    const t = this.t - this.d;
+    if (t <= 0) return;
+    const C = this.C, k = easeOut(clamp(t / 0.09, 0, 1)), a = 1 - easeIn(clamp((t - 0.3) / (this.dur - 0.3), 0, 1));
+    onFloor(ctx, this.x, this.y, this.R / 20 + 1, (ctx) => {
+      NRM(ctx); ctx.fillStyle = C.ink; ctx.globalAlpha = 0.4 * a; this.blob(ctx, k * 1.08);
+      ctx.fillStyle = C.deep; ctx.globalAlpha = 0.55 * a; this.blob(ctx, k);
+      ctx.fillStyle = C.alt; ctx.globalAlpha = 0.6 * a; this.blob(ctx, k * 0.8);
+      ADD(ctx); ctx.fillStyle = C.col; ctx.globalAlpha = 0.18 * a * fxK(); this.blob(ctx, k * 0.5);
+    });
+    ctx.globalAlpha = 1; NRM(ctx);
+  }
+}
+class InkDash {
+  constructor(p, x0, y0, x1, y1, C) {
+    const L = p.lastArt;
+    this.L = L && L.a && L.a.img && L.a.cw ? { ...L, fr: L.a.frame || 0 } : null;
+    Object.assign(this, { C, t: 0, dur: 0.95, x0, y0, x1, y1 });
+    this.ax = isoX(x0, y0); this.ay = isoY(x0, y0); this.bx = isoX(x1, y1); this.by = isoY(x1, y1);
+    const dx = this.bx - this.ax, dy = this.by - this.ay; this.D = Math.hypot(dx, dy) || 1; this.ux = dx / this.D; this.uy = dy / this.D;
+    if (this.L) this.sil = silhouette(this.L.a.img, C.alt, this.L.k);
+    const bow = rand() < 0.5 ? -1 : 1; // the sweeps: height, width, bow, delay, where each starts and ends along the path
+    this.strokes = [
+      { z: 30, W: 10, bow: bow * Math.min(14, this.D * 0.09), d: 0, f0: -0.08, f1: 1.06 },
+      { z: 15, W: 6, bow: -bow * Math.min(10, this.D * 0.06), d: 0.035, f0: 0.06, f1: 0.98 },
+      { z: 46, W: 4.2, bow: bow * Math.min(18, this.D * 0.12), d: 0.06, f0: 0.22, f1: 0.9 },
+    ].map((s) => ({ ...s, sd: rand(100), br: Array.from({ length: 5 }, (_, j) => ({ o: (j / 4 - 0.5) * 0.8 + rand(-0.06, 0.06), e: rand(0.84, 1), a: rand(0.45, 0.8) })) }));
+    light(x1, y1, 2, 0.45, 30, C.alt);
+  }
+  update(dt) {
+    this.t += dt;
+    if (this.t < 0.14 && Math.random() < dt * 60 * 0.35) { // a few wet drops shaken off the brush
+      const f = rand(), x = this.x0 + (this.x1 - this.x0) * f, y = this.y0 + (this.y1 - this.y0) * f;
+      spawn({ type: 'dot', x, y, z: rand(14, 44), vx: (this.x1 - this.x0) * 0.25, vy: (this.y1 - this.y0) * 0.25, vz: rand(0, 20), g: 260, life: rand(0.3, 0.5), size: rand(1, 1.6), size1: 0.8, color: Math.random() < 0.6 ? this.C.alt : this.C.deep });
+    }
+    return this.t < this.dur;
+  }
+  pt(s, f) { // a point of a sweep in screen px (a low bow off the straight line)
+    const b = s.bow * 4 * f * (1 - f) + noise1(f * 3, s.sd) * 1.5;
+    return [this.ax + (this.bx - this.ax) * f - this.uy * b, this.ay + (this.by - this.ay) * f + this.ux * b * 0.6 - s.z];
+  }
+  stroke(ctx, s) {
+    const t = this.t - s.d;
+    if (t <= 0) return;
+    const C = this.C, head = easeOut(clamp(t / 0.13, 0, 1)), al = 1 - easeIn(clamp((t - 0.2) / 0.62, 0, 1));
+    const ero = easeIn(clamp((t - 0.26) / 0.55, 0, 1)) * 0.55; // the start dries and lifts first
+    if (al <= 0.01) return;
+    const N = 22, body = 0.7, f0 = s.f0, span = s.f1 - s.f0, hb = Math.min(head, body);
+    const wf = (u) => (u < 0.09 ? 0.62 + 0.38 * Math.sin((u / 0.09) * PI * 0.5) : 1 - 0.55 * Math.pow((u - 0.09) / 0.8, 1.2)) * s.W * (0.9 + 0.2 * noise1(u * 5, s.sd + 7)); // press, then a long thinning sweep
+    if (hb > ero + 0.01) {
+      const pts = [];
+      for (let j = 0; j <= N; j++) {
+        const u = ero + (hb - ero) * (j / N), [x, y] = this.pt(s, f0 + span * u), [x2, y2] = this.pt(s, f0 + span * (u + 0.01)), dx = x2 - x, dy = y2 - y, l = Math.hypot(dx, dy) || 1;
+        const w = wf(u) * 0.5 * (u < ero + 0.06 ? clamp((u - ero) / 0.06, 0.15, 1) : 1) * (1 + 0.16 * noise1(u * 38, s.sd + 11)); // a rough, dragged edge
+        pts.push([x, y, (-dy / l) * w, (dx / l) * w]);
+      }
+      const blot = ero < 0.02 ? Math.hypot(pts[0][2], pts[0][3]) * 1.15 : 0; // the press: a round blot where the brush came down
+      const fill = (col, a, k, oy) => {
+        ctx.fillStyle = col; ctx.globalAlpha = a; ctx.beginPath();
+        for (const [x, y, nx, ny] of pts) ctx.lineTo(x + nx * k, y + ny * k + oy);
+        for (let j = N; j >= 0; j--) { const [x, y, nx, ny] = pts[j]; ctx.lineTo(x - nx * k, y - ny * k + oy); }
+        ctx.fill();
+        if (blot) { ctx.beginPath(); ctx.ellipse(pts[0][0] - this.ux * blot * 0.3, pts[0][1] + oy, blot * k, blot * k * 0.85, 0, 0, TAU); ctx.fill(); }
+      };
+      NRM(ctx); fill(C.ink, 0.32 * al, 1.25, 1.5); // a dark hairline under it on the bright floors
+      fill(C.deep, 0.5 * al, 1.08, 0.4);
+      fill(C.alt, 0.62 * al, 0.88, 0);
+      ADD(ctx); fill(C.col, 0.32 * al * fxK(), 0.38, -0.4); // a cool wet core down the middle
+      NRM(ctx); ctx.strokeStyle = C.deep; ctx.lineWidth = 1; ctx.lineCap = 'butt'; // flying white: dry streaks along the back half of the body
+      for (const [o, j0, a] of [[0.4, 7, 0.6], [-0.28, 10, 0.5], [0.12, 13, 0.45], [-0.05, 17, 0.4]]) {
+        if (j0 >= N - 1) continue;
+        ctx.globalAlpha = a * al; ctx.beginPath();
+        for (let j = j0; j <= N; j++) { const [x, y, nx, ny] = pts[j]; ctx.lineTo(x + nx * o * 2, y + ny * o * 2); }
+        ctx.stroke();
+      }
+    }
+    if (head > body) { // the tail: dry-brush bristles running out at their own lengths
+      const u0 = body, w0 = wf(u0) * 0.5;
+      ctx.lineCap = 'round'; NRM(ctx);
+      for (const b of s.br) {
+        const ue = Math.min(head, body + (1 - body) * b.e);
+        if (ue <= u0) continue;
+        for (const [col, lw, a, oy] of [[C.ink, 2.5, 0.3, 1], [C.alt, 1.5, b.a, 0]]) {
+          ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = a * al;
+          ctx.beginPath();
+          for (let j = 0; j <= 6; j++) { const u = u0 + (ue - u0) * (j / 6), [x, y] = this.pt(s, f0 + span * u), sq = 1 - 0.5 * ((u - u0) / (1 - u0)); ctx.lineTo(x - this.uy * w0 * 2 * b.o * sq, y + this.ux * w0 * 2 * b.o * sq + oy); }
+          ctx.stroke();
+        }
+      }
+    }
+  }
+  draw(ctx) {
+    const t = this.t, L = this.L;
+    if (L && this.sil) { // where he stood: a pale afterimage washing away from the head down
+      NRM(ctx);
+      for (let b = 0; b < BANDS; b++) {
+        const u = clamp((t - 0.04 * b) / 0.42, 0, 1);
+        if (u < 1) band(ctx, L, this.sil, b, this.ux * 6 * u, this.uy * 6 * u - 4 * u, 0.42 * Math.pow(1 - u, 1.3));
+      }
+    }
+    for (const s of this.strokes) this.stroke(ctx, s);
+    ctx.globalAlpha = 1; NRM(ctx);
+  }
+}
+function inkDash(p, x0, y0, x1, y1) {
+  const C = INK;
+  addFx(new InkDash(p, x0, y0, x1, y1, C));
+  const ux = isoX(x1, y1) - isoX(x0, y0), uy = isoY(x1, y1) - isoY(x0, y0);
+  addFx(new InkSplat(x0, y0, 14, C, 0, ux, uy), 'ground'); addFx(new InkSplat(x1, y1, 20, C, 0.1, ux, uy), 'ground');
+  for (const [x, y, d] of [[x0, y0, 0], [x1, y1, 1]]) for (let i = 0; i < fxN(d ? 9 : 6); i++) { // the splash: drops flung up and out
+    const a = rand(TAU), v = rand(0.8, 2.2);
+    spawn({ type: 'dot', x, y, z: rand(2, 10), vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: rand(30, 70), g: 320, life: rand(0.3, 0.5), size: rand(1.1, 2), size1: 0.8, color: i % 3 ? C.alt : C.deep });
+  }
+  return true;
+}
+
 function blinkHook(p, x0, y0, x1, y1, E, fx) {
   if (fx === 'smoke' || fx === 'lightning' || fx === 'feather' || fx === 'wormhole' || !p) return false;
   const el = elKey(E), wind = fx === 'wind';
+  if (wind && el === 'holy') return inkDash(p, x0, y0, x1, y1); // the monk's Zen Dash
   const C = wind ? (el === 'holy' ? WIND_HOLY : { ...(PAL[el] || PAL.phys), alt: '#f4fbff' }) : fx === 'spirit' ? (el === 'holy' ? SPIRIT_HOLY : el === 'arcane' ? SPIRIT : PAL[el] || SPIRIT) : PAL[el] || PAL.phys;
   addFx(new BlinkFx(p, x0, y0, x1, y1, C, wind ? 'wind' : 'spirit'));
   // the push-off and the arrival
@@ -259,7 +430,7 @@ class Tether {
     }
     if (head < 1 || this.t < this.fly + 0.04) { // the wisp at its head (a spirit wears its face)
       const a = Math.atan2(this.B[1] - this.A[1], this.B[0] - this.A[0]);
-      if (this.spirit) drawShape(ctx, 'spirit', hx, hy, a, 1.4, this.E, this.t, {});
+      if (this.spirit) wisp(ctx, hx, hy, a, 1.3, C, this.t, 1, this.seed);
       else { ADD(ctx); glow(ctx, hx, hy, 12, C.deep, 0.6); hot(ctx, hx, hy, 4.5, C.col, 0.75); }
     } else if (this.t < this.fly + 0.12) { ADD(ctx); const k = (this.t - this.fly) / 0.12; glow(ctx, this.B[0], this.B[1], 16 * (0.6 + 0.4 * k), C.deep, 0.6 * (1 - k)); hot(ctx, this.B[0], this.B[1], 6, C.col, 0.6 * (1 - k)); }
     ctx.globalAlpha = 1; NRM(ctx);
