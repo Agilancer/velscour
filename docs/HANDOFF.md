@@ -49,8 +49,14 @@ Everything is in [`docs/SPELL_FX.md`](SPELL_FX.md).
   - `soak` fires every effect per class;
   - `stress` is a busy fight, with a `mobile` variant;
   - `clip` gives frames for animated clips.
-- **Critics:** round 1 rejected (veteran 5/10, designer 6/10) and round 2 rejected (6/10, 7/10). Round 3: see
-  docs/SPELL_FX.md. Each round's notes and fixes are listed there.
+- **Critics:** the results by round:
+  - round 1: both rejected (veteran 5/10, designer 6/10);
+  - round 2: both rejected (6/10, 7/10);
+  - round 3: the designer approved (8/10), the veteran narrowly rejected (7/10);
+  - round 4: the veteran approved (8/10).
+
+  Each round's notes and fixes are in docs/SPELL_FX.md, with contact sheets in docs/spellfx/. Merged as PR #307 and
+  the follow-up PR.
 - **Tests run:**
   - `skills.js` passes for 19 classes with no ERR or noop; the only console errors are the 404s that were already
     there (the Totem Master's missing icon sheets);
