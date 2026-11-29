@@ -5,10 +5,11 @@
 // raid (defeat a BOSS ROOM's lord), clear (clear a depth of that biome: towers, airships, overworlds).
 // Rewards: gold, Sigil Stones and often a Covenant piece per chapter; a Heirloom and progress toward the Reliquary's
 // vaults (game/reliquary.js) for a finished line. State: G.char.comm = {open: [{id, ch, n}], done: [ids]}.
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { rand, chance, pick, escapeHtml, fmtInt } from '../core/util.js';
 import { sfx } from '../core/audio.js';
-import { addEffect, Ring, glowSprite, sparkle, floatText } from '../gfx/vfx.js';
+import { addEffect, Ring, glowSprite, sparkle, floatText, addLight } from '../gfx/vfx.js';
 import { isoX, isoY } from '../core/view.js';
 import { goldPile, rollSigil, itemName, itemColor } from '../data/items.js';
 import { makeHeirloom, makeCovenant } from '../data/relics.js';
@@ -96,7 +97,13 @@ export function setupCommissions(world, start) {
   }
 }
 
+// each Commission relic's model (gfx/props3d.js)
+const RELIC_PROP = { 'Silent Bell': 'relic_bell', 'Bell Rope': 'relic_bell', "Bellmaker's Ledger": 'relic_tome', 'Raw Geode': 'relic_geode', 'Gem Coffer': 'relic_coffer',
+  'Cutting Wheel': 'relic_wheel', 'Hymnal Page': 'relic_tome', 'Drowned Psalter': 'relic_tome', 'The Last Hymn': 'relic_tome', 'Regimental Banner': 'relic_banner',
+  'Fallen Shield': 'relic_shield', 'Forbidden Folio': 'relic_tome', 'Seal Fragment': 'relic_seal', 'The Seventh Seal': 'relic_seal' };
+
 function placeObjects(world, start, e, ch) {
+  preloadProps3D([RELIC_PROP[ch.obj] || 'relic_seal']);
   const m = world.map, rooms = (world.rooms || []).slice().sort(() => Math.random() - 0.5);
   const spots = [];
   const far = (x, y) => !start || Math.hypot(x - start[0], y - start[1]) > 10;
@@ -125,6 +132,13 @@ function placeObjects(world, start, e, ch) {
       draw(ctx, sx, sy) {
         if (this.opened) return;
         const t = G.time, b = Math.sin(t * 3 + this.x) * 3;
+        // the thing itself, modelled in Blender (gfx/props3d.js), a small cyan '!' over it to be found by
+        if (drawProp3D(ctx, RELIC_PROP[ch.obj] || 'relic_seal', sx, sy, { color: '#8fe0ff', lit: 0.75 + Math.sin(t * 3 + this.x) * 0.25, halo: 0.6, scale: 1.15, flip: this.x % 2 > 1 })) {
+          ctx.save(); ctx.globalAlpha = 0.85; ctx.fillStyle = '#c8f4ff'; ctx.strokeStyle = '#10202a'; ctx.lineWidth = 3; ctx.font = '700 13px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.strokeText('!', sx, sy - 62 + b); ctx.fillText('!', sx, sy - 62 + b); ctx.restore();
+          addLight(this.x, this.y, 1.8, 0.45, 20, '#8fe0ff');
+          return;
+        }
         ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55 + Math.sin(t * 4) * 0.15;
         ctx.drawImage(glowSprite('#8fe0ff'), sx - 26, sy - 44 + b, 52, 52);
         ctx.restore();

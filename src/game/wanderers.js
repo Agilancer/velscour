@@ -3,6 +3,8 @@
 // come near, cheer when the area is won, and talk. One or two of them carry a bounty ("!" over the head): walk up to
 // them (auto-play does) and they ask for a number of kills, a guardian slain or a relic fetched, and pay out on the spot.
 import { G } from '../state.js';
+import { drawProp3D } from '../gfx/props3d.js';
+import { isoX, isoY } from '../core/view.js';
 import { rand, chance, pick, dist, angleTo } from '../core/util.js';
 import { TOWNSFOLK, folkLabel } from '../data/townsfolk.js';
 import { townFacingFlip } from './townsfolkvisuals.js';
@@ -88,6 +90,10 @@ function startBounty(world, n) {
         use: () => { b.found = true; world.portals.splice(world.portals.indexOf(relic), 1); sparkle(relic.x, relic.y, 30, '#ffe080', 30, 0.6); sfx('gold'); } };
       world.portals.push(relic);
       b.relic = relic;
+      // the heirloom itself: a small gem coffer lying where it fell (gfx/props3d.js); the marker keeps only its ring
+      relic.prop3d = 'relic_coffer';
+      world.addHazard({ x: relic.x, y: relic.y, depth: relic.x + relic.y, update: () => !b.found && G.world === world,
+        draw(ctx) { drawProp3D(ctx, 'relic_coffer', isoX(this.x, this.y), isoY(this.x, this.y), { color: '#ffe080', scale: 1.25, halo: 0.7, lit: 0.75 + Math.sin(G.time * 3) * 0.25 }); } });
     }
   }
   UI.log(`<b>Bounty</b> from ${n.name}: ${b.text(b.need)}`, '#ffe2a0');

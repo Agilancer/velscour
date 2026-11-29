@@ -4,6 +4,8 @@
 // (c.darkForestRuns), so a town trip rebuilds the same forest with the same glades already won.
 // The run object speaks the overworld scenario API (active/completed/shrine/markers/type/...) for the HUD, the
 // Quest Log and auto-play, plus `objective` (where auto-play should go next) and `hud`.
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
+import { isoX, isoY } from '../core/view.js';
 import { makeMonster } from './monster.js';
 import { depthLevel } from '../data/depth.js';
 import { UI } from '../ui/ui.js';
@@ -582,7 +584,11 @@ const TRIALS = {
       [0, 2, 4, 6].forEach((i) => {
         const p = x.sites[i];
         x.spawn(x.roster(['golem', 'shroom', 'wraith', 'spider']), x.near(p, 2), i ? 'normal' : 'champion', 3);
-        x.mark('Sever the Root', p, (mk) => { x.unmark(mk); x.flash(p, '#90ff90', 2.6); S.roots--; x.report(`A root is severed — ${S.roots} left.`); }, '#90ff90');
+        // the root itself, modelled in Blender (gfx/props3d.js): it bleeds light until cut, then lies severed
+        const rt = x.world.addHazard({ x: p[0], y: p[1], depth: p[0] + p[1], cut: 0, done: false, update(dt) { this.cut += ((this.done ? 1 : 0) - this.cut) * Math.min(1, dt * 3); return G.world === x.world; },
+          draw(ctx) { drawProp3D(ctx, 'corrupt_root', isoX(this.x, this.y), isoY(this.x, this.y), { color: '#ff4a60', broken: this.cut, lit: (1 - this.cut) * (0.8 + Math.sin(G.time * 4 + this.x) * 0.2), halo: 1 - this.cut, flip: i % 4 === 2 }); } });
+        preloadProps3D(['corrupt_root']);
+        x.mark('Sever the Root', p, (mk) => { rt.done = true; x.unmark(mk); x.flash(p, '#90ff90', 2.6); S.roots--; x.report(`A root is severed — ${S.roots} left.`); }, '#90ff90').prop3d = 'corrupt_root';
       });
       S.progress = () => S.stage === 1 ? `Sever the roots ${4 - S.roots}/4` : S.stage === 2 ? 'Fell the Heartwood Warden' : 'Hold the Heart';
     },

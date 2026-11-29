@@ -30,6 +30,7 @@ import { makeHeirloom, makeCovenant } from '../data/relics.js';
 import { rollSigil, SIGIL_MAX, makeGem } from '../data/items.js';
 import { setupUnbound, unboundTick, courtBegin, courtGate, unboundSpoils, UNBOUND } from './unbound.js';
 import { legionGate } from './heresies.js';
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
 
 export const HP_MUL = 2;          // his life on top of a boss's x40 (tuned with tools/tests/velscour.js)
 export const DMG_MUL = 0.7;       // his hits: the fight runs ~4x longer than the old one, so each hurts less (tools/tests/balance.js BAL_BIOME=throne)
@@ -55,6 +56,10 @@ export function setupVelscour(world, m, gen) {
   // seated on his throne until the hero comes
   m.x = SEAT[0]; m.y = SEAT[1]; m.z = SEAT_Z; V.seated = true;
   world.addHazard(V);
+  // the two Soul Lanterns (gfx/props3d.js): cold until the floor gives way to the dark, then the hero's refuge
+  preloadProps3D(['soul_lantern', 'velscour_seal', 'heart_shard', 'bound_obelisk']);
+  for (const [x, y] of LANTERNS) world.addHazard({ x, y, depth: x + y, lit: 0, update(dt) { this.lit += ((V.phase === 4 ? 1 : 0.35) - this.lit) * Math.min(1, dt * 2); return true; },
+    draw(ctx) { drawProp3D(ctx, 'soul_lantern', isoX(this.x, this.y), isoY(this.x, this.y), { lit: this.lit * (0.9 + Math.sin(G.time * 5 + this.x) * 0.1), halo: this.lit, scale: 1.4 }); } });
   if (world.unbound) setupUnbound(V); // the rematch's court and chains (game/unbound.js, docs/ENDGAME.md)
   return V;
 }
@@ -471,6 +476,7 @@ class VelscourFight {
       maxHp: m.maxHp * o.hp, hp: m.maxHp * o.hp, level: m.level, dmg: m.dmg * 0.3, xp: m.xp * 0.004, name: o.name, rank: 'champion', aura: o.color, awake: true, el: 'fire', res: {}, goreType: 'spark', atkCd: 3,
     });
     c.vk = o.vk;
+    c.prop3d = { seal: 'velscour_seal', shard: 'heart_shard', obelisk: 'bound_obelisk' }[o.vk]; c.prop3dColor = o.color; // (gfx/props3d.js)
     c.wardTick = (dt) => { c.moving = false; if (m.dead) { c.dead = true; return; } if (o.tick) o.tick(c, dt); };
     w.add(c); this.parts.push(c);
     return c;

@@ -1,4 +1,5 @@
 // Game flow: characters, town, dungeon depths, death, victory.
+import { drawProp3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { riftgateSpot } from '../gfx/riftgate.js';
 import { input } from '../core/input.js';
@@ -83,7 +84,7 @@ import { controls } from './controls.js';
 import { Auto } from './autoplay.js';
 import { writeSave, newCharData, migrate } from './save.js';
 import { grantDeathGift, grantFearPhobos, DEATH_PHRASE, FEAR_PHRASE } from './deathgift.js';
-import { clearVfx, floatText, sparkle, addEffect, Ring } from '../gfx/vfx.js';
+import { clearVfx, floatText, sparkle, addEffect, Ring, addLight } from '../gfx/vfx.js';
 import { Meter } from './dpsmeter.js';
 import { UI } from '../ui/ui.js';
 import { HUD } from '../ui/hud.js';
@@ -1950,6 +1951,12 @@ export const game = {
       world.chests.push({
         x: px, y: py, opened: false, reach: 1.5, dot: pdef.color, pylon: true,
         label: pdef.name,
+        // a crystal spire in a bronze tripod, in the pylon's colour, dark once spent (gfx/props3d.js); a chest until it loads
+        draw(ctx, sx, sy) {
+          this._lit = this._lit === undefined ? 1 : this._lit + ((this.opened ? 0 : 1) - this._lit) * Math.min(1, (G.dt || 0) * 1.5);
+          if (!drawProp3D(ctx, 'pylon', sx, sy, { color: pdef.color, lit: this._lit * (0.85 + Math.sin(G.time * 3 + px) * 0.15), halo: this._lit, sink: (1 - this._lit) * 5 })) return false;
+          if (this._lit > 0.05) addLight(this.x, this.y, 2.6, 0.6 * this._lit, 40, pdef.color);
+        },
         use() {
           if (this.opened) return;
           this.opened = true;

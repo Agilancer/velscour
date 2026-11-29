@@ -192,7 +192,8 @@ const BUILD = {
     const w = makeFolk(world, 'hedge witch', at[0], at[1], { calm: true });
     w.feel('thinking', 1e9);
     world.npcs.push(w);
-    world.props.push({ x: at[0] + 1, y: at[1] + 0.4, kind: 'campfire', light: 3.5 });
+    // her cauldron on its fire of roots (gfx/props3d.js; the plain campfire until it loads)
+    world.props.push({ x: at[0] + 1, y: at[1] + 0.4, kind: 'campfire', light: 3.5, prop3d: 'cauldron', prop3dLit: 0.9 });
     const e = { kind: 'witch', x: at[0], y: at[1], n: w, guards: [] };
     site(world, e, 'Nan Bramble\'s Cauldron', '#80ff90', function () {
       if (this.opened) return;

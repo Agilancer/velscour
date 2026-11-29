@@ -6,6 +6,7 @@
 // game.enterTown -> townHappening, loot.dropLoot reads world.lootMul / world.goldMul. Shrines, remains and cursed
 // chests live in world.chests (render.drawChest calls their draw()), so auto-play walks to them like chests.
 import { drawChest3D } from '../gfx/chest3d.js';
+import { drawProp3D, prop3DPoint } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { rand, randi, chance, pick, TAU, dist } from '../core/util.js';
 import { sfx } from '../core/audio.js';
@@ -185,7 +186,18 @@ export function addShrine(world, [x, y], key) {
   const S = SHRINES[key];
   world.chests.push({
     x, y, opened: false, reach: 1.5, far: 40, shrine: key, label: S.name, dot: S.color,
-    draw(ctx, sx, sy) { obelisk(ctx, sx, sy, S.color, !this.opened); if (!this.opened) addLight(this.x, this.y, 2.4, 0.7, 30, S.color); },
+    draw(ctx, sx, sy) {
+      // the Blender shrine (gfx/props3d.js): its glyphs and crystal in the shrine's colour, guttering out once used
+      this._lit = this._lit === undefined ? 1 : this._lit + ((this.opened ? 0 : 1) - this._lit) * Math.min(1, (G.dt || 0) * 1.5);
+      const L = this._lit, pulse = 0.85 + Math.sin(G.time * 3 + this.x) * 0.15;
+      if (!drawProp3D(ctx, 'shrine', sx, sy, { color: S.color, lit: L * pulse, halo: L * 0.8, sink: (1 - L) * 7, spin: this.opened ? this._sp ?? 0 : (this._sp = (G.time * 0.25 + this.x * 0.1) % 1) })) obelisk(ctx, sx, sy, S.color, !this.opened);
+      if (L > 0.05) {
+        addLight(this.x, this.y, 2.4, 0.7 * L, 30, S.color);
+        const g = prop3DPoint('shrine', 'gem');
+        if (g && G.frame !== this._fx && chance(0.12 * L)) spawn({ type: 'glow', x: this.x + rand(-0.15, 0.15), y: this.y + rand(-0.15, 0.15), z: -g[1] + rand(-6, 6), vz: rand(6, 16), life: rand(0.6, 1.2), size: rand(0.8, 1.6), size1: 0.2, color: S.color, add: true });
+        this._fx = G.frame;
+      }
+    },
     use() {
       if (this.opened) return;
       this.opened = true;

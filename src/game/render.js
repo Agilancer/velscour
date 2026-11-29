@@ -29,6 +29,7 @@ import { drawWyrm } from '../gfx/breachdragon.js';
 import { skyBack, skyWorld, skyFx, skyFront, drawSkyGate } from '../gfx/skyship.js';
 import { drawCine } from './cinema.js';
 import { obelisk } from './happenings.js';
+import { drawPropCorpse, hasProp3D, drawProp3D, prop3DBox } from '../gfx/props3d.js';
 import { endgameUnlocked } from './endgame.js';
 import { heresyRankOf } from './heresies.js';
 import { addLight } from '../gfx/vfx.js';
@@ -244,6 +245,7 @@ function drawWall(ctx, o, k, alpha) {
 function drawProp(ctx, pr, alpha) {
   const x = isoX(pr.x, pr.y), y = isoY(pr.x, pr.y) - (pr.z || 0);
   if (alpha < 1) ctx.globalAlpha = alpha;
+  if (pr.prop3d && drawProp3D(ctx, pr.prop3d, x, y, { color: pr.prop3dColor, lit: pr.prop3dLit ?? 1, flip: pr.flip, alpha, halo: pr.halo || 0, scale: pr.prop3dScale || 1 })) { if (alpha < 1) ctx.globalAlpha = 1; return; } // Blender-built (gfx/props3d.js); else its own look
   if (TOWN_PROP_KINDS.has(pr.kind)) { drawTownProp(ctx, pr, G.time); if (alpha < 1) ctx.globalAlpha = 1; if (pr.talkT > 0) drawTownSpeech(ctx, pr, x, y - (pr.kind === 'axe_rack' ? 96 : 60)); return; }
   if (pr.kind === 'flame') {
     // a lit wall torch on a town building: a flickering flame over the pack's unlit torch head
@@ -356,7 +358,7 @@ function drawBuilding(ctx, b, alpha) {
 
 function drawChest(ctx, c) {
   const x = isoX(c.x, c.y), y = isoY(c.x, c.y);
-  if (c.draw) return c.draw(ctx, x, y); // shrines, remains, cursed chests (game/happenings.js)
+  if (c.draw && c.draw(ctx, x, y) !== false) return; // shrines, remains, cursed chests (game/happenings.js), props (false: not loaded, a chest stands in)
   const glowOf = () => { if (c.opened) return; ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 + Math.sin(G.time * 3) * 0.15; ctx.drawImage(glowSprite(c.rare ? '#c080ff' : '#ffd060'), x - 28, y - 40, 56, 46); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; };
   // Act III's chests are the Bellmourn chest, its lid swinging open (gfx/chest3d.js); purple when rare
   if (G.world && G.world.phobos && drawChest3D(ctx, c, x, y, c.rare ? 'rare' : 'plain')) return glowOf();
@@ -407,6 +409,7 @@ function drawScenarioGlyph(ctx, p) {
   ctx.strokeStyle=col;ctx.lineWidth=shrine?2:1.5;
   ctx.beginPath();ctx.ellipse(x,y+1,radius,radius*.46,0,0,TAU);ctx.stroke();
   ctx.beginPath();ctx.ellipse(x,y+1,radius*.69,radius*.28,0,-t*.4,4.4-t*.4);ctx.stroke();
+  if(p.prop3d&&hasProp3D(p.prop3d)){ctx.restore();return;}   // the task's own object stands there (gfx/props3d.js): only the ring
   ctx.globalAlpha=.66;
   ctx.fillStyle=col;
   const z=shrine?68:36,tipY=y-z+Math.sin(t*2+p.y)*2;
@@ -449,6 +452,7 @@ function drawPortal(ctx, p) {
 }
 
 function drawCorpse(ctx, c) {
+  if (c.prop3d) { const f = c.t > 34 ? 1 - (c.t - 34) / 6 : 1; if (drawPropCorpse(ctx, c, Math.max(0, f)) || hasProp3D(c.prop3d)) return; } // a broken object (gfx/props3d.js)
   const img = c._img || (c._img = (c.art && enemyImage(c.art, c.swap, 'dark')) || pixelSprite(c.sprite, c.pal, 6, { dark: true }));
   const px = (c.px || 2.3) * (c.scale || 1) / 6;
   const h = img._art ? c.artH * (c.scale || 1) : img.height * px, w = img._art ? h * img.width / img.height : img.width * px;
