@@ -24,7 +24,7 @@ import { greedOf, hoardOf, hoardCap, greedMods, setGreed, GREED_MAX } from '../g
 import { STANCES, Auto } from '../game/autoplay.js';
 import { sealedCount, openNextSeal } from './sealed.js';
 import { defianceText } from '../game/defiance.js';
-import { capXp } from '../game/marks.js';
+import { capXp, marksTotal } from '../game/marks.js';
 
 const POTIONS = ['hp', 'mp', 'rejuv', 'fury'];
 // hud slot index -> bar index (skills) or potion kind: LMB, ` 1-9 0 - =, the potions, RMB
@@ -161,6 +161,7 @@ export const HUD = {
     const spark = $('#hs-spark');
     spark.width = 150 * G.dpr; spark.height = 18 * G.dpr;
     UI.tip($('#hero-stats'), () => `<b style="color:#ffe2a0">Battle Ledger</b>
+      <div><b>Infernal Marks</b>: your account's Infernal Mark level, every Mark earned past the level cap (shared by all heroes).</div>
       <div><b>Attack</b>: the average hit of your main attack (left-click skill), crits included.</div>
       <div><b>DPS</b>: what your skill bar deals to one foe per second at your current stats: crits, attack and cast speed, cooldowns, mana and minions.</div>
       <div><b>Avg DPS · 30s</b>: the damage you and your minions really dealt over the last 30 seconds, divided by 30. The bars show each second.</div>
@@ -767,6 +768,7 @@ export const HUD = {
     if (this.sheetT <= 0) { this.sheetT = 0.5; this.sheet = heroDamage(p); }
     const set = (key, v, fn) => { if (this.last[key] !== v) { this.last[key] = v; fn(v); } };
     set('hsl', c.level, (v) => { $('#hs-lvl').textContent = v; });
+    set('hsm', marksTotal(), (v) => { $('#hs-marks').textContent = fmtInt(v); });
     const dl = heroDmgLevel(c);
     set('hsa', fmtDmg(shownDmg(this.sheet.atk, dl)), (v) => { $('#hs-atk').textContent = v; });
     set('hsd', fmtDmg(shownDmg(this.sheet.dps, dl)), (v) => { $('#hs-dps').textContent = v; });
