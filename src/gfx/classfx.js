@@ -7,7 +7,8 @@ import { rand, TAU, chance } from '../core/util.js';
 import { spawn, smoke, addEffect, Ring, Column, Bolt, addLight, addDecal, elem, glowSprite } from './vfx.js';
 import { glyphSprite } from './notation.js';
 import { castOrigin } from './heldart.js';
-import { spellOf } from './spellfx.js';
+import { spellOf, spellOn } from './spellfx.js';
+import { SKILLS } from '../data/skills.js';
 
 let lift = 0; // the cast flourish rises from the weapon's height, not the hip (classCastFx)
 const P = (o) => { if (lift) o.z = (o.z || 0) + lift; return spawn(o); };
@@ -128,18 +129,21 @@ export function classCastFx(p, sk, L, tx, ty) {
   const T = THEMES[p.classId] || DEF, tier = tierOf(L), k = 1 + tier * 0.22;
   const E = T.el ? elem(sk.el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const shot = sk.kind === 'proj' || sk.kind === 'beam' || sk.kind === 'chain'; // these flare at the weapon instead (gfx/fxkit.js castFlare)
-  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
+  // buffs, heals, summons and curses have their own cast moment (gfx/spellfx_aura.js): the flourish only whispers under it
+  // (and a melee swing's smear is the brightest thing in it: no floor rings or columns under every blow)
+  const on = spellOn(), own = on && (sk.kind === 'buff' || sk.kind === 'heal' || sk.kind === 'summon' || sk.kind === 'curse' || sk.kind === 'melee');
+  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? (sk.kind === 'melee' ? 0.3 : 0.2) : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
   const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
   lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
   const g = p._classGlow;
   if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12));
   // (shots, beams and chains flare at the weapon instead: no rings on the floor under him)
-  if (tier >= 1 && !shot) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
+  if (tier >= 1 && !shot && !own) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
   const bard = p.classId === 'bard'; // the Bard's ranks show on his notes and staves instead of a bloom over him
-  if (tier >= 2 && !bard && !shot) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
+  if (tier >= 2 && !bard && !shot && !own) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
   const far = Math.hypot(tx - p.x, ty - p.y) > 0.8 && Math.hypot(tx - p.x, ty - p.y) < 14;
   if (tier >= 3 && far) { T.fx(tx, ty, Math.round(n * 0.6), k, 'hit', E); addEffect(new Ring(tx, ty, 0.1, 1.4, 0.5, T.c[0], 4)); }
-  if (tier >= 4 && !bard) { addEffect(new Column(p.x, p.y, T.c[0], 0.45, 16, 180)); if (!sk.m.free) camera.shake(1.2); }
+  if (tier >= 4 && !bard && !own) { addEffect(new Column(p.x, p.y, T.c[0], 0.45, 16, 180)); if (!sk.m.free) camera.shake(1.2); }
 }
 
 let hitBudget = 0, hitAt = 0;
@@ -150,7 +154,8 @@ export function classHitFx(p, tgt, skId, el) {
   if (hitBudget-- <= 0) return;
   const T = THEMES[p.classId] || DEF, L = (p.char && p.char.skills[skId]) || 1, tier = tierOf(L), k = 0.8 + tier * 0.15;
   const E = T.el ? elem(el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
-  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1)), k, 'hit', E);
+  const melee = spellOn() && SKILLS[skId]?.kind === 'melee'; // (the melee family draws each contact: a few motes only)
+  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1) * (melee ? 0.4 : 1)), k, 'hit', E);
 }
 
 // ===================================================================== the Lancer's energy lance

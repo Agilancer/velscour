@@ -119,7 +119,7 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
         if (!sk) return { err: 'no skill ' + name };
         w.rebuildGrid();
         const t = w.creatures.find((c) => c.team === 'enemy' && !c.dead);
-        p.castLock = 0; p.cooldowns = {}; p.mana = 99999;
+        p.castLock = 0; p.cooldowns = {}; p.mana = 99999; p.rage = 100;
         if (sk.kind === 'melee' || sk.kind === 'whirl') { const a = Math.atan2(t.y - p.y, t.x - p.x); p.x = t.x - Math.cos(a) * 1.1; p.y = t.y - Math.sin(a) * 1.1; } // in reach
         if (sk.kind === 'corpse') w.corpses.push({ x: t.x + 0.5, y: t.y, sprite: 'zombie', pal: {}, px: 2.3, scale: 1, t: 0, maxHp: 50, arch: 'zombie', level: 8 });
         const ok = p.tryUseSkill(sk, t.x, t.y, t);

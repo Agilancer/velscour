@@ -1008,6 +1008,7 @@ export class Rain {
     return this.spawned < this.n || this.fallers.length > 0;
   }
   draw(ctx) {
+    if (!this.started) { this.started = true; fxGen('rainStart', this.o && this.o.sk, this); } // its telegraph from the cast frame
     for (const f of this.fallers) {
       const k = f.z / 300;
       const x = f.x + f.ox * k * 0.5, y = f.y + f.ox * k * 0.5;

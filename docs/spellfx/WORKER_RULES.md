@@ -145,3 +145,17 @@ You upgrade one FAMILY's default look so every class using it improves at once, 
   with your family, e.g. 'melee_slash') so the showcase covers the family.
 - Same critics will review real-cast sheets of your family. Same craft rules as before (no white blowout, taper, value
   first, material reads in a still, floor clips, hostile palette never on hero effects, the caster never hidden).
+
+## PHASE 2, round 2 additions (round 1: both critics REJECTED at 6.5/10; their notes per family are in your prompt)
+Cross-cutting rules from the round 1 review:
+- PHYSICAL IS NOT BLUE. Physical blows are warm steel (edge ~#f4ecd8, body ~#b8a890, low saturation); blue is for cold
+  only. Where one family serves many classes, tint the rim by the class's accent (Barbarian ember, Monk saffron, Paladin
+  gold, Dragoon steel, Death Knight by its element, Rogue/Ninja shadow) so classes keep their identity.
+- NOTHING MAY BE WEAKER THAN ITS BEFORE. Compare every row with its plain-look frame (p2c_<family>_before) at the same
+  frame: if the old look had a fat pillar, a visible column or glowing motes at that moment, the new one must read at
+  least as strongly at that moment.
+- READ AT ROOM SCALE. The sheets show whole rooms (1280x720, the hero ~60 px tall): the peak frame must read at that size.
+- EVERYTHING ON THE GROUND STAYS ON WALKABLE FLOOR (onFloor / floorPath, per-angle wall rays): no spikes on wall tops,
+  no pools under wall bases; a moving front stops at the first wall (a small burst there).
+- NO UI-LIKE SHAPES (corner brackets, reticles, perfect even ellipses with hard rims): they read as HUD, not magic.
+- Hero telegraphs (a rain's target ellipse) take the class/element colour, never the hostile red-orange.
