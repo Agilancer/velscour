@@ -3,6 +3,7 @@
 //   node tools/tests/spellfx.js fx [ids|all] [noshots]   # the 60 effects of gfx/spellfx.js by id (FX registry), on a pack
 //   node tools/tests/spellfx.js skills [class:Skill Name,...]   # real casts of named skills (default: the showcase list)
 //   node tools/tests/spellfx.js soak [secs]              # every effect fired over and over in a fight: errors, particle and effect counts
+//   node tools/tests/spellfx.js stress [ids|all] [biome=void] [mobile]  # several effects at once, a monster telegraph among them (add 'mobile': phone layout)
 // Shots: tools/tests/out/spellfx/<id>_<n>.png, sheets out/spellfx/sheet_<n>.png and out/spellfx/index.html.
 const fs = require('fs');
 const path = require('path');
@@ -23,7 +24,8 @@ let bad = 0;
 const fail = (m) => { console.log('FAIL ' + m); bad++; };
 
 (async () => {
-  const { browser, page, errors } = await openGame({ width: 1280, height: 720 });
+  const MOBILE = process.argv.includes('mobile');
+  const { browser, page, errors } = await openGame(MOBILE ? { width: 844, height: 390, mobile: true } : { width: 1280, height: 720 });
   const vp = page.viewportSize();
   // a quiet arena: the hero, a pack that stands still and never dies, the game advanced only when stepped
   const setup = (cls, biome = 'catacombs') => page.evaluate(async ([cls, biome]) => {
@@ -134,33 +136,65 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
       shots.push({ id, name: `${name} (${cls})`, cat: 'skill', desc: `${info.kind}/${info.el}/${info.fx}`, files });
       console.log(`${id}: ${JSON.stringify(info)}`);
     }
+  } else if (MODE === 'stress') {
+    // a busy fight: several effects at once, a monster's telegraph among them (is the hostile one still readable?)
+    const ids = ARG === 'all' ? ['meteor', 'forkbolt', 'frostfern', 'telegraph', 'enchant', 'bubbles', 'lattice'] : ARG.split(',');
+    const biome = process.argv.find((a) => a.startsWith('biome='))?.slice(6) || 'void';
+    const e = await setup('wizard', biome); if (e) fail(e);
+    await pack(); await clean();
+    const errs = await page.evaluate(async (ids) => {
+      const { G } = window.VELSCOUR, p = G.player, w = G.world;
+      const { FX } = await import('/src/gfx/spellfx.js');
+      const out = [];
+      w.rebuildGrid();
+      for (const id of ids) { try { p.castLock = 0; p.cooldowns = {}; p.channel = null; FX[id].demo(w, p, w.creatures.filter((c) => c.team === 'enemy' && !c.dead)); } catch (err) { out.push(id + ': ' + err.message); } }
+      return out;
+    }, ids);
+    if (errs.length) console.log('demo errors (class-bound demos):', errs.join('; '));
+    const files = [];
+    for (const [i, f] of [10, 26, 48].entries()) { await step(f - (i ? [10, 26, 48][i - 1] : 0)); const file = `stress${MOBILE ? '_mobile' : ''}_${biome}_${i}.png`; await page.screenshot({ path: path.join(DIR, file), clip: MOBILE ? undefined : await clip() }); files.push(file); }
+    shots.push({ id: `stress${MOBILE ? '_mobile' : ''}_${biome}`, name: 'Busy fight: ' + ids.join(', '), cat: 'stress', desc: biome, files });
+    console.log('stress shots', files.join(' '));
   } else if (MODE === 'fx' || MODE === 'soak') {
     const reg = await page.evaluate(async () => { const { FX } = await import('/src/gfx/spellfx.js'); return Object.entries(FX).map(([id, f]) => ({ id, name: f.name, cat: f.cat, cls: f.cls || 'wizard', biome: f.biome || 'catacombs', at: f.at || [8, 22, 44], desc: f.desc || '', uses: f.uses || '', focus: f.focus || null })); });
     const want = ARG === 'all' || MODE === 'soak' ? reg : reg.filter((r) => ARG.split(',').includes(r.id));
     if (MODE === 'soak') {
-      const e = await setup('wizard', 'catacombs'); if (e) fail(e);
-      await pack();
-      const secs = +(process.argv[3] || 40);
-      const r = await page.evaluate(async (secs) => {
-        const { G, game } = window.VELSCOUR, p = G.player, w = G.world;
-        if (window.__realUpdate) game.update = window.__realUpdate;
-        const { FX } = await import('/src/gfx/spellfx.js');
-        const { particles, effects } = await import('/src/gfx/vfx.js');
-        const ids = Object.keys(FX);
-        let t = 0, k = 0, maxP = 0, maxE = 0, maxH = 0, worst = 0;
-        while (t < secs) {
-          if (Math.round(t * 30) % 9 === 0) { const f = FX[ids[k++ % ids.length]]; f.demo(w, p, w.creatures.filter((c) => c.team === 'enemy' && !c.dead)); }
-          const t0 = performance.now();
-          w.update(1 / 30); if (Math.round(t * 30) % 3 === 0) game.render();
-          worst = Math.max(worst, performance.now() - t0);
-          maxP = Math.max(maxP, particles.length); maxE = Math.max(maxE, effects.length); maxH = Math.max(maxH, w.hazards.length);
-          t += 1 / 30;
-          if (Math.round(t * 30) % 30 === 0) await new Promise((r) => setTimeout(r, 0));
-        }
-        return { fired: k, maxP, maxE, maxH, worst: +worst.toFixed(1), left: effects.length };
-      }, secs);
-      console.log('soak', JSON.stringify(r));
-      if (r.maxE > 600) fail('effects pile up: ' + r.maxE);
+      // each class's effects fired over and over in a fight (the hero is that class: its demos cast its skills)
+      const secs = +(process.argv[3] || 40), classes = [...new Set(reg.map((r) => r.cls))];
+      for (const cls of classes) {
+        const e = await setup(cls, 'catacombs'); if (e) { fail(e); continue; }
+        await pack();
+        const r = await page.evaluate(async ([secs, cls]) => {
+          const { G, game } = window.VELSCOUR, p = G.player, w = G.world;
+          if (window.__realUpdate) game.update = window.__realUpdate;
+          const { FX } = await import('/src/gfx/spellfx.js');
+          const { particles, effects } = await import('/src/gfx/vfx.js');
+          const ids = Object.keys(FX).filter((id) => (FX[id].cls || 'wizard') === cls);
+          let t = 0, k = 0, maxP = 0, maxE = 0, maxH = 0, worst = 0, errs = [];
+          while (t < secs) {
+            if (w.creatures.filter((c) => c.team === 'enemy' && !c.dead).length < 4) { // some demos kill: a fresh pack
+              const { makeMonster } = await import('/src/game/monster.js');
+              for (let i = 0; i < 6; i++) { const m = makeMonster(w, w.biome.roster[i % w.biome.roster.length], w.biome, 6, 'normal', p.x + 3 + (i % 3), p.y - 1 + (i >> 1) * 0.8); m.maxHp = m.hp = 1e9; m.speed = 0; m.awake = true; m.atkCd = m.cd = 999; w.add(m); }
+              w.rebuildGrid();
+            }
+            if (Math.round(t * 30) % 9 === 0) {
+              const id = ids[k++ % ids.length];
+              p.castLock = 0; p.cooldowns = {}; p.mana = 99999; p.channel = null;
+              try { FX[id].demo(w, p, w.creatures.filter((c) => c.team === 'enemy' && !c.dead)); } catch (e) { if (errs.length < 5) errs.push(id + ': ' + e.message); }
+            }
+            const t0 = performance.now();
+            w.update(1 / 30); if (Math.round(t * 30) % 3 === 0) game.render();
+            worst = Math.max(worst, performance.now() - t0);
+            maxP = Math.max(maxP, particles.length); maxE = Math.max(maxE, effects.length); maxH = Math.max(maxH, w.hazards.length);
+            t += 1 / 30;
+            if (Math.round(t * 30) % 30 === 0) await new Promise((r) => setTimeout(r, 0));
+          }
+          return { cls, ids: ids.length, fired: k, maxP, maxE, maxH, worst: +worst.toFixed(1), errs };
+        }, [secs / classes.length * 3, cls]);
+        console.log('soak', JSON.stringify(r));
+        if (r.errs.length) fail(cls + ': ' + r.errs.join('; '));
+        if (r.maxE > 600) fail('effects pile up: ' + r.maxE);
+      }
     } else {
       let cur = null;
       for (const f of want) {

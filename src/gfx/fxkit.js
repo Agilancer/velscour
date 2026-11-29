@@ -15,6 +15,10 @@ export const py = (x, y, z = 0) => isoY(x, y) - z;
 export const lowFx = () => !!G.touch; // phones: fewer particles, no distortion passes beyond the budget
 export const fxN = (n) => Math.max(1, Math.round(n * (G.touch ? 0.5 : 1)));
 export function flash(a) { if (!G.settings?.reduceFlashing) G.flash = Math.max(G.flash || 0, a); }
+/** a beat of hit-stop on a big landing (the game holds still s seconds; capped) */
+export function hitStop(s) { G.hitStop = Math.max(G.hitStop || 0, Math.min(0.06, s)); }
+/** one language for every monster's attack: this red-orange, a dark hairline round it, never used by the hero's spells */
+export const HOSTILE = '#ff5418', HOSTILE_DARK = '#2a0602', HOSTILE_HOT = '#ffd0a0';
 export function light(x, y, r, i = 1, z = 20, color = null) { addLight(x, y, r, i, z, color); }
 /** ease curves */
 export const easeOut = (k) => 1 - (1 - k) * (1 - k);
@@ -166,14 +170,28 @@ function tracePts(ctx, p, frac = 1) {
   for (let i = 1; i <= last; i++) ctx.lineTo(p[i * 2], p[i * 2 + 1]);
   if (last < n && f > 0) ctx.lineTo(p[last * 2] + (p[last * 2 + 2] - p[last * 2]) * f, p[last * 2 + 1] + (p[last * 2 + 3] - p[last * 2 + 1]) * f);
 }
-/** a forked bolt in three passes: a wide coloured halo, the coloured body, a white-hot core. frac grows it out. */
+/** a forked bolt in three passes: a wide coloured halo, the coloured body, a white-hot core. frac grows it out.
+ *  Strokes taper: a trunk is thickest where it leaves and where it strikes, a branch thins to its tip. */
+const TAPER_N = 5;
+const trunkW = (f) => 0.8 + 0.95 * Math.pow(Math.abs(f - 0.5) * 2, 2), branchW = (f) => 1 - 0.75 * f;
 export function drawBolt(ctx, segs, col, a = 1, w = 3, core = '#ffffff', frac = 1, halo = 1, body = col) {
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const passes = [[col, 0.2 * halo, 4.2], [body, 0.9, 1.5], [core, 1, 0.5]];
+  const passes = [[col, 0.34 * halo, 4.2], [body, 0.9, 1.5], [core, 1, 0.45]];
   for (const [c, al, ww] of passes) {
     if (al <= 0) continue;
     ctx.strokeStyle = c; ctx.globalAlpha = a * al;
-    for (const s of segs) { ctx.lineWidth = Math.max(0.6, w * ww * s.w); ctx.beginPath(); tracePts(ctx, s.p, s.w < 1 ? Math.min(1, frac * 1.15) : frac); ctx.stroke(); }
+    for (const s of segs) {
+      const p = s.p, n = p.length / 2 - 1, fr = s.w < 1 ? Math.min(1, frac * 1.15) : frac, last = Math.max(1, Math.ceil(n * fr)), prof = s.w < 1 ? branchW : trunkW;
+      if (n < TAPER_N * 2) { ctx.lineWidth = Math.max(0.6, w * ww * s.w); ctx.beginPath(); tracePts(ctx, p, fr); ctx.stroke(); continue; }
+      for (let c0 = 0; c0 < TAPER_N; c0++) { // a few chunks of even width along it
+        const i0 = Math.floor((n * c0) / TAPER_N), i1 = Math.min(last, Math.floor((n * (c0 + 1)) / TAPER_N));
+        if (i0 >= i1) break;
+        ctx.lineWidth = Math.max(0.6, w * ww * s.w * prof((c0 + 0.5) / TAPER_N));
+        ctx.beginPath(); ctx.moveTo(p[i0 * 2], p[i0 * 2 + 1]);
+        for (let i = i0 + 1; i <= i1; i++) ctx.lineTo(p[i * 2], p[i * 2 + 1]);
+        ctx.stroke();
+      }
+    }
   }
   ctx.globalAlpha = 1;
 }

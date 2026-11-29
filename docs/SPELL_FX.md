@@ -184,4 +184,44 @@ Shots go to `tools/tests/out/spellfx/`, with an `index.html` to page through the
 
 ## 9. The critics
 
+Two critics reviewed the work. They saw contact sheets of all 60 effects (three frames each), real casts of the new
+skills, and the old looks for comparison.
+- **The veteran:** 30 years in the industry, specialising in 3D modelling, textures and game design.
+- **The young designer:** a few years in the industry, already making hit games.
+
+**Round 1: both rejected.** The veteran gave 5/10, the designer 6/10.
+- **Best, by both:** the step-leader sky strike, Storm Lattice, the god rays, the glyph circles, the summoning gates,
+  the orbital strike, Prismatic Refractor, the hostile telegraph and the rift.
+- **What they asked for:**
+  - **No white blowout.** Stacked additive glows clipped to white: the Thunderhead's peak, the braided beam under
+    the Lancer's lance, breath, the static dome, and the hit puffs. White belongs only in thin cores.
+  - **Lightning should be the boldest thing on screen,** not out-shone by its hit puffs.
+  - **Materials must read in a still frame:**
+    - frost ferns read as a spider web;
+    - magma cracks read as lightning;
+    - the blizzard read as rain;
+    - the fire tornado read as yarn;
+    - the mushroom cloud read as cotton candy;
+    - the blood orbs read as push-pins.
+  - **The fire explosion's flash out-ranked its fireball,** and it is the most-seen effect in the game.
+  - **The Wyrmflame Serpent read as a flame jet,** not a serpent.
+  - **One hostile colour language.** Enemy attacks get one red-orange with a dark hairline. The hero's zones never
+    look like an enemy telegraph. The eye laser looked like the hero's Disintegrate.
+  - **Shadow, void and arcane were all the same flat violet.** Split them: shadow is ink with a teal rim, void is
+    black with a white rim, arcane is magenta and cyan. Give the ink wave, tendrils, lens and hex shield volume.
+  - **Effects leaked through walls into the void.** Rings ran past the hitbox.
+  - **Thin even-width vector strokes clashed with the painted sprites.**
+  - Hit-stop on the biggest landings; shots in dark biomes, in a busy fight and on a phone.
+
+**Changes after round 1:**
+- **Shared fixes (the lead):**
+  - lightning strokes taper, with a stronger coloured halo;
+  - one `HOSTILE` palette and a `hitStop()` helper;
+  - spell particles die at walls;
+  - embers and sparks became emissive particles, drawn after the darkness;
+  - enchanted elites and burning bodies carry their own light;
+  - the class cast glow moved from the chest to the weapon's tip;
+  - the Lancer's lance dims under the braid.
+- **Per effect:** four workers each took their own file and worked through the critics' notes (below).
+
 <!-- CRITICS -->

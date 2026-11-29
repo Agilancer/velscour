@@ -210,6 +210,8 @@ node tools/tests/boomerang.js [casts] [json] [skills] # Boomerang Knight: damage
 node tools/tests/paladin.js [dps|auto|shield|shots|all] [levels] # Paladin: every skill's damage vs the hammers (per-skill pow=), auto-play's hammer + Shield Throw build and cast mix, Shield Throw ricochets + blast, 3D sheets + shots
 node tools/tests/gunner3d.js [video] [mobile]      # Gunner 3D turrets + Bombing Run biplane: sheets, heads track, shots from the barrel, walk through turrets, the plane; video -> out/gunner3d_action.mp4
 node tools/tests/assetmanager.js                   # the asset manager page (tools/assetmanager/): every section on PC + phone, previews, search, flags/notes, exports
+node tools/tests/spellfx.js fx [ids|all]           # the spell effects pass (docs/SPELL_FX.md): each of the 60 effects in an arena, frame-stepped shots (anticipation/peak/dissipation) + out/spellfx/index.html
+node tools/tests/spellfx.js skills [class:Skill,..] # real casts of named skills, frame-stepped (AT=4,12,30 picks the frames); 'soak [secs]': every effect fired over and over per class; 'stress [ids] [biome=void] [mobile]': a busy fight
 ```
 Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, because layout bugs don't throw.
 - In cloud containers, Chromium is at `/opt/pw-browsers/chromium-1194/chrome-linux/chrome` and
@@ -335,6 +337,12 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   (`src/gfx/treasureimp3d.js`; `treasureimp.py`): run `treasureimp.js`, `happenings.js`. The Necromancer's skull-lantern
   model (`skulllantern.py` -> `skulllantern.glb`) is built but not yet drawn in the game (docs/BEASTS_3D.md).
   After changing any of them, `fps.js` on a real GPU and rebuild the asset manager.
+- **Spell effects** (docs/SPELL_FX.md): 60 particle effects in `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js`,
+  `_foe.js`, registered through `src/gfx/spellfx.js` (FX / SKILL by skill name / SHAPES / HOOKS) and built from `src/gfx/fxkit.js`
+  (sprites, forked bolts, ribbons, refraction/lensing/shimmer, new particle types, the 'emissive' layer drawn after the lighting,
+  emissive embers and sparks, `HOSTILE` colours). Hero spells leave from the weapon (`castOrigin` in `src/gfx/heldart.js`).
+  Settings `spellFx` / `distort`. After changing an effect, a hook or the skills they name: run `spellfx.js fx <ids>` (look at the
+  shots), `spellfx.js soak`, and `skills.js` for the classes wired.
 - **Tessariel's Keep** (docs/TESSARIELS_KEEP.md; `src/world/tkeep.js` layout shared with the bake `tools/tkeep3d.html`,
   `src/game/keep.js` rules, `src/game/keepgame.js`, `src/game/keepfolk.js`, `src/gfx/keepart.js`, `src/ui/keep.js`,
   `src/data/keep.js`): run `keep_quests.mjs` and `keep.js`. Changing the layout means a re-bake (`node tools/tkeep3d_bake.js`,

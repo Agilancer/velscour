@@ -98,6 +98,7 @@ function splatSprite(color, idx) {
 // At the cap the oldest particle goes, as before, but by marking it dead (life -1: not drawn, compacted out in
 // updateVfx) instead of particles.shift(), which moved the whole array on every spawn in a busy fight.
 let evict = 0, dead = 0;
+const FXT = { spark: 1, puff: 1, ember: 1, flake: 1, tongue: 1, pop: 1 }; // the spell effects' particle types (gfx/fxkit.js)
 function kill(p) { if (p.life > 0) { p.life = -1; dead++; if (p.spr) spriteGibs--; } }
 export function spawn(p) {
   if (particles.length - dead >= MAX_P()) {
@@ -718,6 +719,7 @@ export function updateVfx(dt, world) {
       continue;
     }
     if (p.upd && p.upd(p, dt) === false) { kill(p); continue; } // a spell effect's own steering (gfx/spellfx_*.js)
+    if (FXT[p.type] && world && p.z < 60 && !world.map.isFloor(p.x, p.y) && !p.free) { kill(p); continue; } // a spell's motes don't sail into the walls
     const drag = Math.max(0, 1 - p.drag * dt);
     p.vx *= drag; p.vy *= drag;
     p.x += p.vx * dt; p.y += p.vy * dt;

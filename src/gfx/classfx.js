@@ -6,6 +6,7 @@ import { isoX, isoY, camera } from '../core/view.js';
 import { rand, TAU, chance } from '../core/util.js';
 import { spawn, smoke, addEffect, Ring, Column, Bolt, addLight, addDecal, elem, glowSprite } from './vfx.js';
 import { glyphSprite } from './notation.js';
+import { castOrigin } from './heldart.js';
 
 const P = (o) => spawn(o);
 // a mote that rises from (x,y)
@@ -103,10 +104,13 @@ export const CLASS_THEMES = THEMES;
 class HeroGlow {
   constructor(p, c, k, dur) { Object.assign(this, { p, c, k, t: 0, dur }); }
   update(dt) { this.t += dt; if (this.p.dead) return false; if (chance(dt * 30 * this.k)) rise(this.p.x, this.p.y, 6, chance(0.5) ? this.c[0] : this.c[1], this.k * 0.7, 0.35); return this.t < this.dur; }
-  draw(ctx) {
+  draw(ctx) { // a soft breath over the body, the bright part where the spell left the weapon (gfx/heldart.js castOrigin)
     const f = 1 - this.t / this.dur, px = isoX(this.p.x, this.p.y), py = isoY(this.p.x, this.p.y) - 26, s = 26 * this.k * (1 + Math.sin(G.time * 12) * 0.08);
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.55;
+    const [ox, oy, oz] = castOrigin(this.p, this.p.facing), tx = isoX(ox, oy), ty = isoY(ox, oy) - oz;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.2;
     ctx.drawImage(glowSprite(this.c[0]), px - s, py - s * 1.3, s * 2, s * 2.6);
+    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.6;
+    ctx.drawImage(glowSprite(this.c[0]), tx - s * 0.6, ty - s * 0.6, s * 1.2, s * 1.2);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
@@ -120,7 +124,8 @@ export function classCastFx(p, sk, L, tx, ty) {
   const T = THEMES[p.classId] || DEF, tier = tierOf(L), k = 1 + tier * 0.22;
   const E = T.el ? elem(sk.el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1));
-  T.fx(p.x, p.y, n, k, 'cast', E);
+  const [ox, oy] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
+  T.fx(ox, oy, n, k, 'cast', E);
   const g = p._classGlow;
   if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12));
   if (tier >= 1) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
@@ -185,11 +190,11 @@ export class EnergyLance {
     const hl = w * 3.4, tx = bx + ux * hl, ty = by + uy * hl;
     const vx = ax + (tx - ax) * 0.25, vy = ay + (ty - ay) * 0.25, hw = w * 1.5;
     for (const [a, lw, col] of [[0.25, w * 3.2, c[0]], [0.7, w * 1.4, c[0]], [1, w * 0.5, c[1]]]) {
-      ctx.globalAlpha = a * fade; ctx.strokeStyle = col; ctx.lineWidth = lw;
+      ctx.globalAlpha = a * fade * (this.soft ?? 1); ctx.strokeStyle = col; ctx.lineWidth = lw;
       ctx.beginPath(); ctx.moveTo(ax - ux * 10, ay - uy * 10); ctx.lineTo(vx, vy); ctx.stroke();
     }
     for (const [a, sw, col] of [[0.3, 1.8, c[0]], [0.9, 1, c[0]], [1, 0.35, c[1]]]) {
-      ctx.globalAlpha = a * fade; ctx.fillStyle = col;
+      ctx.globalAlpha = a * fade * (this.soft ?? 1); ctx.fillStyle = col;
       ctx.beginPath(); ctx.moveTo(tx + ux * (sw - 1) * w, ty + uy * (sw - 1) * w);
       ctx.lineTo(vx + nx * hw * sw, vy + ny * hw * sw); ctx.lineTo(vx - ux * w * 0.3, vy - uy * w * 0.3); ctx.lineTo(vx - nx * hw * sw, vy - ny * hw * sw);
       ctx.closePath(); ctx.fill();
