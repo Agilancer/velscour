@@ -805,10 +805,10 @@ class GooBurst {
     const M = mat(el);
     Object.assign(this, { x, y, r, el, M, t: 0, add: false, dur: 1.45, gl: GLOSS[el] || M.hot, sd: rand(60), rc: seenReach(x, y, r * 0.7), bub: [] });
     this.end = this.dur;
-    const k = clamp(r, 0.8, 2.4), jets = [{ q: 0, d: 0, H: 34 + 12 * k, W: 4.6 + 1.6 * k, t0: 0, lean: rand(-3, 3) }];
+    const k = clamp(r, 0.8, 2.4), jets = [{ q: 0, d: 0, H: 26 + 10 * k, W: 5.4 + 1.8 * k, t0: 0, lean: rand(-3, 3) }];
     for (let i = 0, n = 2 + (r > 1.3), a0 = rand(TAU); i < n; i++) { // smaller jets round it
       const q = a0 + (i / n) * TAU + rand(-0.4, 0.4), d = Math.min(r * rand(0.28, 0.45), reachAt(this.rc, q) - 0.2);
-      if (d > 0.1) jets.push({ q, d, H: (18 + 8 * k) * rand(0.75, 1.1), W: (3 + k) * rand(0.85, 1.1), t0: rand(0.03, 0.1), lean: Math.cos(q) * rand(3, 6) });
+      if (d > 0.1) jets.push({ q, d, H: (15 + 7 * k) * rand(0.75, 1.1), W: (3.6 + k) * rand(0.85, 1.1), t0: rand(0.03, 0.1), lean: Math.cos(q) * rand(4, 8) });
     }
     for (const j of jets) { [j.x, j.y] = at(x, y, j.q, j.d); j.rise = 0.07; j.hold = rand(0.1, 0.16); j.fall = 0.32; j.crowned = false; j.ph = rand(TAU); }
     this.jets = jets;
@@ -851,7 +851,7 @@ class GooBurst {
     if (h < 2) return;
     const [bx, by] = P(j.x, j.y), M = this.M, a = this.t - j.t0, slump = a > j.rise + j.hold, n = 4, B = [];
     for (let k = 0; k < n; k++) {
-      const u = (k + 0.5) / n, w = j.W * (1.15 - 0.62 * u) * (1 + 0.14 * Math.sin(this.t * 30 + k * 1.7 + j.ph)), x = bx + j.lean * u + Math.sin(this.t * 18 + k * 2.1 + j.ph) * 1.4;
+      const u = (k + 0.5) / n, w = j.W * (1.15 - 0.62 * u) * (1 + 0.14 * Math.sin(this.t * 30 + k * 1.7 + j.ph)), x = bx + j.lean * u + noise2(this.t * 9 + k * 1.3, j.ph) * 2.4;
       B.push([x, by - u * h, w, Math.max(w * 1.3, (h / n) * 1.08)]);
     }
     B.unshift([bx, by - 1, j.W * 1.7, j.W * 0.75]); // the foot, spreading where it leaves the floor
@@ -859,12 +859,14 @@ class GooBurst {
     const fill = (col, al, dx = 0, sx = 1, sy = 1) => { ctx.globalAlpha = al; ctx.fillStyle = col; ctx.beginPath(); for (const [x, y, w, hh] of B) { ctx.moveTo(x + dx + w * sx, y); ctx.ellipse(x + dx, y, w * sx, hh * sy, 0, 0, TAU); } ctx.fill(); };
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 0.35; ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.ellipse(bx + 2, by + 1, j.W * 1.6, j.W * 0.6, 0, 0, TAU); ctx.fill(); // its shadow at the foot
-    fill(M.deep, 0.95, 1.2, 1.05, 1.02); // the shaded side
-    fill(M.body, 0.9, -0.4, 0.86, 0.98); // the body
+    fill(M.lit, 0.22, 0, 1.22, 1.08); // a thin wet sheath round it
+    fill(M.deep, 0.8, 1.2, 1.02, 1.0); // the shaded side
+    fill(M.body, 0.82, -0.4, 0.86, 0.98); // the body
     fill(M.lit, 0.42, -j.W * 0.36, 0.38, 0.88); // the lit side
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75; ctx.strokeStyle = this.gl; ctx.lineWidth = 1; ctx.lineCap = 'round'; // a glossy streak up the lit side
     ctx.beginPath(); ctx.moveTo(B[1][0] - B[1][2] * 0.45, B[1][1] + B[1][3] * 0.3); ctx.quadraticCurveTo(B[2][0] - B[2][2] * 0.5, B[2][1], B[3][0] - B[3][2] * 0.4, B[3][1] - B[3][3] * 0.3); ctx.stroke();
-    const [hx, hy, hw, hh] = B[n]; ctx.fillStyle = this.gl; ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(hx - hw * 0.4), Math.round(hy - hh * 0.55), 2, 1);
+    ctx.globalCompositeOperation = 'lighter'; glow(ctx, bx + j.lean * 0.5, by - h * 0.5, j.W * 2.4 + h * 0.3, deep(M.body, 0.3), 0.28); // lit from within
+    const [hx, hy, hw, hh] = B[n]; ctx.globalAlpha = 0.9; ctx.fillStyle = this.gl; ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(hx - hw * 0.4), Math.round(hy - hh * 0.55), 2, 1);
     if (a >= j.rise && a < j.rise + 0.16) { // the crown on its head: little rounded lobes flung out in a ring
       const c = (a - j.rise) / 0.16, rr = hw * (1.2 + 1.8 * easeOut(c));
       ctx.globalCompositeOperation = 'source-over';
@@ -1231,7 +1233,7 @@ const ZONES = {
           if (u <= 0 || u >= 1 || a <= 0.02) continue;
           ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#050302'; ctx.globalAlpha = 0.6 * a; ctx.lineWidth = 8 - j * 2; ringPath(ctx, x + sh, y + 3, rr * 0.95, g.rc, 0, TAU, wob); ctx.stroke(); // the trough
           ctx.strokeStyle = du[0]; ctx.globalAlpha = 0.8 * a; ctx.lineWidth = 4 - j; ringPath(ctx, x + sh, y - 1, rr, g.rc, 0, TAU, wob); ctx.stroke(); // the heaved crest
-          ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#a08262'; ctx.globalAlpha = 0.65 * a * fxK(); ctx.lineWidth = 2; ringPath(ctx, x + sh, y - 2, rr, g.rc, 0.25, Math.PI - 0.25, wob); ctx.stroke(); // catching the light
+          ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#b8946a'; ctx.globalAlpha = 0.8 * a * fxK(); ctx.lineWidth = 3 - Math.min(1, j); ringPath(ctx, x + sh, y - 2, rr, g.rc, 0.2, Math.PI - 0.2, wob); ctx.stroke(); // catching the light
         }
       });
       ctx.globalCompositeOperation = 'source-over';
@@ -1436,20 +1438,33 @@ function boneRing(ar) {
   if (sib.length >= 4) {
     const cx = sib.reduce((a, h) => a + h.x, 0) / sib.length, cy = sib.reduce((a, h) => a + h.y, 0) / sib.length, ds = sib.map((h) => Math.hypot(h.x - cx, h.y - cy)), R = ds.reduce((a, d) => a + d, 0) / ds.length;
     if (R > 1 && Math.max(...ds.map((d) => Math.abs(d - R))) < 0.35 * R) { // round: a ring
-      const n = clamp(Math.round((TAU * R) / 1.25), 10, 14), q0 = rand(TAU), from = rand(TAU);
-      grp = { cx, cy, R, ribs: [] };
+      const n = clamp(Math.round((TAU * R) / 1.15), 10, 14), q0 = rand(TAU), from = rand(TAU);
+      grp = { cx, cy, R, ribs: [], rc: reach(cx, cy, R) };
+      addFx({ t: 0, dur: ar.dur, add: false, update(dt) { this.t += dt; return this.t < this.dur; }, draw(ctx) { boneGroove(ctx, grp, this.t, this.dur); } }, 'ground');
       for (let i = 0; i < n; i++) {
         const q = q0 + (i / n) * TAU, x = cx + Math.cos(q) * R, y = cy + Math.sin(q) * R;
         if (!seen(x, y)) continue;
         let seg = sib[0], bd = 99;
         for (const h of sib) { const d = Math.hypot(h.x - x, h.y - y); if (d < bd) { bd = d; seg = h; } }
         const around = ((q - from) % TAU + TAU) % TAU; // the ripple runs round the ring
-        grp.ribs.push({ x, y, seg, d: 0.02 + (around / TAU) * 0.34, h: rand(30, 40), w: rand(3.4, 4.6), lean: rand(10, 15), bow: rand(4, 7), kick: false });
+        grp.ribs.push({ x, y, seg, d: 0.02 + (around / TAU) * 0.34, h: rand(40, 52), w: rand(4.6, 6), lean: rand(16, 22), bow: rand(5, 8), kick: false });
       }
     }
   }
   for (const h of sib) h._ring = grp;
   return grp;
+}
+/** the ring's groove in the floor: a dark trench round it, bone dust lying along its lip, ending at walls */
+function boneGroove(ctx, grp, t, dur) {
+  const k = Math.min(1, t / 0.3) * Math.min(1, (dur - t) / 0.4), [cx, cy] = P(grp.cx, grp.cy), R = grp.R;
+  if (k <= 0.01) return;
+  onRoom(ctx, grp.cx, grp.cy, R + 0.5, () => {
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+    ctx.strokeStyle = '#000000'; ctx.globalAlpha = 0.45 * k; ctx.lineWidth = 6; ringPath(ctx, cx, cy + 1, R, grp.rc); ctx.stroke();
+    ctx.strokeStyle = '#140c06'; ctx.globalAlpha = 0.8 * k; ctx.lineWidth = 2; ringPath(ctx, cx, cy, R, grp.rc); ctx.stroke();
+    ctx.strokeStyle = '#d8ccb0'; ctx.globalAlpha = 0.4 * k; ctx.lineWidth = 1; ringPath(ctx, cx, cy + 3, R * 1.03, grp.rc, 0.2, Math.PI - 0.2); ctx.stroke(); // bone dust on its near lip
+  });
+  done(ctx);
 }
 /** a segment's ribs: each a tapered curve up and over toward the ring's heart, shaded side, lit side, a dark outline */
 function ribsDraw(ctx, ar, g) {
