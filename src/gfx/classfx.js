@@ -108,10 +108,11 @@ class HeroGlow {
   draw(ctx) { // a soft breath over the body, the bright part where the spell left the weapon (gfx/heldart.js castOrigin)
     const f = 1 - this.t / this.dur, px = isoX(this.p.x, this.p.y), py = isoY(this.p.x, this.p.y) - 26, s = 26 * this.k * (1 + Math.sin(G.time * 12) * 0.08);
     const [ox, oy, oz] = castOrigin(this.p, this.p.facing), tx = isoX(ox, oy), ty = isoY(ox, oy) - oz;
-    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.2;
+    ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.12;
     ctx.drawImage(glowSprite(this.c[0]), px - s, py - s * 1.3, s * 2, s * 2.6);
-    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.45;
-    ctx.drawImage(glowSprite(this.c[0]), tx - s * 0.45, ty - s * 0.45, s * 0.9, s * 0.9);
+    const tip = Math.min(10, s * 0.4); // <= 10 px, like the muzzle flash
+    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.4;
+    ctx.drawImage(glowSprite(this.c[0]), tx - tip, ty - tip, tip * 2, tip * 2);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
@@ -125,7 +126,7 @@ export function classCastFx(p, sk, L, tx, ty) {
   const T = THEMES[p.classId] || DEF, tier = tierOf(L), k = 1 + tier * 0.22;
   const E = T.el ? elem(sk.el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const shot = sk.kind === 'proj' || sk.kind === 'beam' || sk.kind === 'chain'; // these flare at the weapon instead (gfx/fxkit.js castFlare)
-  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : 1)); // (a shot's flourish stays small: the hero must never vanish behind his own cast)
+  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
   const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
   lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
   const g = p._classGlow;
@@ -185,7 +186,7 @@ export class EnergyLance {
     const ex = s.x + Math.cos(this.ang) * this.len * grow, ey = s.y + Math.sin(this.ang) * this.len * grow;
     const bx = isoX(ex, ey), by = isoY(ex, ey) - 26;
     const dx = bx - ax, dy = by - ay, dl = Math.hypot(dx, dy) || 1, ux = dx / dl, uy = dy / dl, nx = -uy, ny = ux;
-    const w = this.w * (1 + Math.sin(G.time * 50) * 0.08), c = this.c;
+    const w = this.w * (1 + Math.sin(G.time * 50) * 0.08) * (this.soft ? 0.38 : 1), c = this.c; // (narrow under a spell effect's own beam)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'round';
