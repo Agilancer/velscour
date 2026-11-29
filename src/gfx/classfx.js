@@ -7,6 +7,7 @@ import { rand, TAU, chance } from '../core/util.js';
 import { spawn, smoke, addEffect, Ring, Column, Bolt, addLight, addDecal, elem, glowSprite } from './vfx.js';
 import { glyphSprite } from './notation.js';
 import { castOrigin } from './heldart.js';
+import { spellOf } from './spellfx.js';
 
 let lift = 0; // the cast flourish rises from the weapon's height, not the hip (classCastFx)
 const P = (o) => { if (lift) o.z = (o.z || 0) + lift; return spawn(o); };
@@ -123,6 +124,7 @@ export const tierName = (L) => NAMES[tierOf(L)];
 
 /** The class flourish on a cast: at the hero, and again where the skill lands. */
 export function classCastFx(p, sk, L, tx, ty) {
+  if (spellOf(sk)?.quiet) return; // a spell effect that is its own whole cast (gfx/spellfx.js: Static Field's dome)
   const T = THEMES[p.classId] || DEF, tier = tierOf(L), k = 1 + tier * 0.22;
   const E = T.el ? elem(sk.el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const shot = sk.kind === 'proj' || sk.kind === 'beam' || sk.kind === 'chain'; // these flare at the weapon instead (gfx/fxkit.js castFlare)
