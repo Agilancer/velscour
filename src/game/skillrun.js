@@ -246,7 +246,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       const len = 8 * (m.range ?? 1) * (m.cone ? 0.55 : 1);
       const channel = (m.dur || 0) > 0;
       w.addHazard(new BeamCh({ world: w, src: p, ang, len, dur: m.dur || 0, cone: m.cone, fx, el, dmg: channel ? dmg.map((v) => v * 0.32) : dmg, o: { ...o, leech: m.leech }, n: m.n || 1 }));
-      if (m.lance) { const ln = energyLance(p, ang, len, el, Math.max(0.3, m.dur || 0), L, m.prism); ln.aim = true; if (H && H.beamDraw) ln.soft = 0.45; } // (dimmed under a spell effect's own beam)
+      if (m.lance) { const ln = energyLance(p, ang, len, el, Math.max(0.3, m.dur || 0), L, m.prism); ln.aim = true; if (H && H.beamDraw) ln.soft = 0.28; } // (dimmed under a spell effect's own beam)
       break;
     }
     case 'chain': {

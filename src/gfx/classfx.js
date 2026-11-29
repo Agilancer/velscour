@@ -199,12 +199,12 @@ export class EnergyLance {
       ctx.lineTo(vx + nx * hw * sw, vy + ny * hw * sw); ctx.lineTo(vx - ux * w * 0.3, vy - uy * w * 0.3); ctx.lineTo(vx - nx * hw * sw, vy - ny * hw * sw);
       ctx.closePath(); ctx.fill();
     }
-    ctx.globalAlpha = 0.85 * fade; ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.85 * fade * (this.soft ?? 1); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.ellipse(vx, vy, w * 0.5, hw * 1.15, Math.atan2(uy, ux), 0, TAU); ctx.stroke();
     // a guard of spinning rings round the haft at high ranks
     if (this.L >= 10) for (let i = 0; i < 3; i++) {
       const f = ((G.time * 1.5 + i / 3) % 1), rx = ax + dx * f, ry = ay + dy * f;
-      ctx.globalAlpha = 0.6 * fade * (1 - f); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.6 * fade * (1 - f) * (this.soft ?? 1); ctx.strokeStyle = c[1]; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.ellipse(rx, ry, w * 1.2, w * 2.2, Math.atan2(dy, dx), 0, TAU); ctx.stroke();
     }
     ctx.restore();
