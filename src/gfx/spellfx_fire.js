@@ -273,7 +273,7 @@ class FireBlast {
       const a = (i / n) * TAU + rand(-0.4, 0.4), d = i ? rand(0.32, 0.62) : 0;
       return { dx: Math.cos(a) * d, dy: Math.sin(a) * d * 0.8 - (i ? rand(0, 0.15) : 0.12), s: i ? rand(0.4, 0.55) : 0.66, v: i % 4, up: rand(0.6, 1.4), hs: rand(0.85, 1.1) };
     });
-    for (let i = 0; i < fxN(Math.min(24, 5 + r * 6)); i++) { // sparks: fast, velocity-stretched, falling
+    if (o.sparks !== false) for (let i = 0; i < fxN(Math.min(24, 5 + r * 6)); i++) { // sparks: fast, velocity-stretched, falling
       const a = rand(TAU), s = rand(2.5, 7) * (0.7 + r * 0.25);
       spawn({ type: 'spark', x, y, z: rand(6, 16), vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(40, 200), g: 380, drag: 1.4, life: rand(0.25, 0.55), size: rand(1, 1.6), ramp: SPARK, add: true });
     }
@@ -360,7 +360,7 @@ class Mushroom {
   update(dt) {
     this.t += dt;
     for (const c of this.cap) c.ph += dt * (2.4 - Math.min(1.6, this.t * 0.4)); // the cap rolls: up the outside, in over the top
-    light(this.x, this.y, (4 + this.r * 2.5) * Math.max(0.25, 1 - this.t / this.dur), 1.6 * Math.max(0.3, 1 - this.t / 2), 60, this.hot);
+    light(this.x, this.y, (3 + this.r * 1.6) * Math.max(0.25, 1 - this.t / this.dur), 1.1 * Math.max(0.25, 1 - this.t / 1.5), 30, this.hot);
     return this.t < this.dur;
   }
   draw(ctx) {
@@ -374,7 +374,7 @@ class Mushroom {
     const puff = (px, py, sz, v, band, lit, a) => { // dark smoke, and its lower half lit from below while it's hot
       ctx.globalCompositeOperation = 'source-over';
       lumpAt(ctx, puffSprite(CAP[band][age], v), px, py, sz, a * 0.92);
-      if (lit > 0.02 && heat > 0.02) { ctx.globalCompositeOperation = 'lighter'; lumpAt(ctx, puffSprite(this.lit[li], v), px, py + sz * 0.35, sz * 0.65, a * heat * lit * 0.8); }
+      if (lit > 0.02 && heat > 0.02) { ctx.globalCompositeOperation = 'lighter'; lumpAt(ctx, puffSprite(this.lit[li], v), px, py + sz * 0.35, sz * 0.65, a * heat * lit * 0.65); }
     };
     for (const s of this.stem) { // the stem: narrow in the middle, flared at the foot and under the cap, fire inside it low down
       const z = H * s.f * 0.94, w = (10 + this.r * 3.2) * (1.6 - Math.sin(Math.min(1, s.f) * Math.PI) * 0.8) * s.s;
@@ -746,7 +746,7 @@ function nadoTick(ar, dt) {
 function nadoDraw(ctx, ar) {
   const t = ar.t, k = Math.min(1, t * 3) * Math.min(1, (ar.dur - t) * 1.6), [X, Y] = P(ar.x, ar.y), R = ar.r * R2PX, pal = palOf(ar.el);
   const ph = ar._ph ?? (ar._ph = rand(TAU)), H = (118 + ar.r * 10) * (0.35 + 0.65 * k), rf = 8, rt = Math.min(46, R * 0.62);
-  const rad = (f) => rf + (rt - rf) * Math.pow(f, 1.4) + 1.5 * Math.sin(t * 7 + f * 8), sway = (f) => Math.sin(t * 2.1 + f * 2.6 + ph) * 9 * f * f;
+  const rad = (f) => rf + (rt - rf) * Math.pow(f, 0.95) + 1.5 * Math.sin(t * 7 + f * 8), sway = (f) => Math.sin(t * 2.1 + f * 2.6 + ph) * 9 * f * f;
   shimmer(ctx, X - rt * 1.3, Y - H - 20, rt * 2.6, H + 24, 1.8, t, 0.45 * k);
   ctx.globalCompositeOperation = 'source-over';
   floorGlow(ctx, X, Y, R * 1.05, '#140a06', 0.55 * k); // char under its foot
@@ -755,12 +755,18 @@ function nadoDraw(ctx, ar) {
   // the funnel's silhouette: an inverted cone of dark smoke, clear at the foot, thick at the top
   const N = 12, edge = (f, side) => X + sway(f) + side * rad(f) * (1 + 0.1 * noise2(t * 3 + f * 6, side + ph));
   const g = ctx.createLinearGradient(0, Y, 0, Y - H);
-  g.addColorStop(0, 'rgba(42,30,24,0)'); g.addColorStop(0.3, 'rgba(42,30,24,0.55)'); g.addColorStop(0.65, 'rgba(48,38,32,0.85)'); g.addColorStop(1, 'rgba(58,48,42,0.9)');
+  g.addColorStop(0, 'rgba(36,24,18,0)'); g.addColorStop(0.25, 'rgba(36,24,18,0.7)'); g.addColorStop(0.6, 'rgba(40,30,25,0.92)'); g.addColorStop(1, 'rgba(52,42,36,0.95)');
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.fillStyle = g;
   ctx.beginPath();
   for (let i = 0; i <= N; i++) ctx.lineTo(edge(i / N, -1), Y - 4 - (H * i) / N);
   for (let i = N; i >= 0; i--) ctx.lineTo(edge(i / N, 1), Y - 4 - (H * i) / N);
   ctx.closePath(); ctx.fill();
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; // its flanks lit by the fire inside, fading up the funnel
+  for (const side of [-1, 1]) for (let i = 0; i < 7; i++) {
+    const f0 = i / N, f1 = (i + 1) / N;
+    ctx.strokeStyle = pal[i < 2 ? 2 : 3]; ctx.globalAlpha = 0.75 * k * (1 - i / 7); ctx.lineWidth = Math.max(1, 3 - i * 0.35);
+    ctx.beginPath(); ctx.moveTo(edge(f0, side), Y - 4 - H * f0); ctx.lineTo(edge(f1, side), Y - 4 - H * f1); ctx.stroke();
+  }
   const S = 10, M = 4;
   for (let pass = 0; pass < 2; pass++) { // puffs spinning round it for texture: the back half, then the front
     for (let i = 0; i < S; i++) {
@@ -781,7 +787,7 @@ function nadoDraw(ctx, ar) {
       const f0 = (i / 10) * 0.75, f1 = ((i + 1) / 10) * 0.75, th = (f) => t * 9 + b * Math.PI + f * 10, at = (f) => [X + sway(f) + Math.cos(th(f)) * rad(f), Y - 4 - H * f + Math.sin(th(f)) * rad(f) * ISO * 0.9];
       if (Math.sin(th((f0 + f1) / 2)) < 0) continue;
       const [x0, y0] = at(f0), [x1, y1] = at(f1);
-      ctx.strokeStyle = pal[f0 < 0.25 ? 1 : 2]; ctx.globalAlpha = 0.85 * k * (1 - f0); ctx.lineWidth = Math.max(1, Math.round(4 * (1 - f0 / 0.75)));
+      ctx.strokeStyle = pal[f0 < 0.25 ? 1 : 2]; ctx.globalAlpha = 0.95 * k * (1 - f0 * 0.8); ctx.lineWidth = Math.max(1, Math.round(5 * (1 - f0 / 0.75)));
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     }
   }
@@ -799,7 +805,7 @@ const firenado = { areaTick: nadoTick, areaDraw: nadoDraw };
 // The projectile itself weaves on an S (22 px either side on screen, ~2 Hz); its body follows the head's own path: dark scale
 // plates with glowing notched seams and a flame mane, a horned skull silhouette with a hot rim and burning eyes, and a
 // wake of tongues every 0.4 tiles that burn ~1.5 s.
-const SERP_A = 22, SERP_L = 125, SERP_SEG = 4.5; // the S on screen: 22 px either side (0.5-1 tile), 125 px long (~2 Hz)
+const SERP_A = 22, SERP_L = 125, SERP_SEG = 4.4, SERP_N = 32; // the S on screen: 22 px either side (0.5-1 tile), 125 px long (~2 Hz)
 class Wake {
   constructor(pal) { Object.assign(this, { list: [], pal, add: false, idle: 0, open: true }); }
   push(x, y) { this.list.push({ x, y, t: 0, life: rand(1.3, 1.7), ph: rand(TAU), h: rand(0.8, 1.2) }); }
@@ -827,7 +833,7 @@ class Wake {
 }
 function serpentTick(pr, dt) {
   const pal = palOf(pr.el);
-  if (!pr.body) { pr.body = []; pr.wph = Math.random() < 0.5 ? 0 : Math.PI; pr.wakeD = 0.2; pr.dmgT = 0.1; pr.wake = addFx(new Wake(pal)); }
+  if (!pr.wake) { pr.wph = Math.random() < 0.5 ? 0 : Math.PI; pr.wakeD = 0.2; pr.dmgT = 0.1; pr.wake = addFx(new Wake(pal)); }
   // on the S, laid out on the screen (an S in tiles would be flattened or turned to a zigzag by the iso view): held to its
   // point on the path whatever else steered it this frame, its velocity the path's tangent; the forward speed is the
   // skill's, so its range is too
@@ -839,8 +845,7 @@ function serpentTick(pr, dt) {
   const mv = Math.hypot(pr.vx, pr.vy) * dt, nx = pr.sx + ox, ny = pr.sy + oy;
   if (!pr.world || !pr.world.map.solid(nx, ny)) { pr.x = nx; pr.y = ny; }
   pr.vx = vx; pr.vy = vy;
-  const [x, y] = P(pr.x, pr.y, pr.z), q = pr.body;
-  if (!q.length || Math.hypot(x - q[0], y - q[1]) > SERP_SEG * (pr.size || 1)) { q.unshift(x, y); if (q.length > 76) q.length = 76; } // a body of fixed length on its own path
+  pr.path = { ux, uy, V, d }; // the body is drawn along this same path behind the head
   if (Math.random() < dt * 30) spawn({ type: 'ember', x: pr.x + rand(-0.1, 0.1), y: pr.y + rand(-0.1, 0.1), z: pr.z + rand(-4, 6), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(10, 40), rise: 30, life: rand(0.4, 0.9), size: rand(0.8, 1.3), ramp: pal.slice(1), add: true, seed: rand(TAU), upd: emberUpd });
   const onFloor = pr.world && pr.world.map.isFloor(pr.x, pr.y);
   pr.wake.idle = 0;
@@ -853,12 +858,21 @@ function serpentTick(pr, dt) {
   }
   light(pr.x, pr.y, 2.4, 0.85, pr.z, pal[3]);
 }
-const SB = { L: new Float32Array(100), R: new Float32Array(100), C: new Float32Array(100) };
+const SB = { P: new Float32Array(80), L: new Float32Array(80), R: new Float32Array(80), C: new Float32Array(80) };
 function serpentDraw(ctx, x, y, a, s, E, t, extra) {
-  const pr = extra.pr, pal = palOf(pr ? pr.el : 'fire'), p = pr && pr.body;
-  if (p && p.length >= 4) {
-    p[0] = x; p[1] = y;
-    const n = Math.min(p.length / 2, 38), { L, R, C } = SB;
+  const pr = extra.pr, pal = palOf(pr ? pr.el : 'fire'), Q = pr && pr.path, p = SB.P;
+  let n = 0;
+  if (Q) { // the body: points back along the head's own path (exactly on it, however fast the frames come)
+    const [x0, y0] = P(pr.sx, pr.sy, pr.z), sk = SERP_SEG * (pr.size || 1);
+    for (let i = 0; i < SERP_N; i++) {
+      const dd = Q.d - i * sk;
+      if (dd < 0) break;
+      const lat = SERP_A * Math.sin((TAU * dd) / SERP_L + pr.wph) * Math.min(1, dd / 30);
+      p[i * 2] = i ? x0 + Q.ux * dd - Q.uy * lat : x; p[i * 2 + 1] = i ? y0 + Q.uy * dd + Q.ux * lat : y; n++;
+    }
+  }
+  if (n >= 3) {
+    const { L, R, C } = SB;
     for (let i = 0; i < n; i++) { // the outline: tapering to the tail, notched at every seam
       const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
       let tx = p[i0 * 2] - p[i1 * 2], ty = p[i0 * 2 + 1] - p[i1 * 2 + 1];
@@ -889,13 +903,13 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
     }
   }
   // the head: a dark horned skull seen from above, jaws snapping, a hot rim, burning eyes, fire in its mouth
-  const c = Math.cos(a), sn = Math.sin(a), L = 26 * s, W = 9.5 * s, jaw = (0.5 + 0.5 * Math.sin(t * 13)) * 4.5 * s;
+  const c = Math.cos(a), sn = Math.sin(a), L = 28 * s, W = 10.5 * s, jaw = (0.5 + 0.5 * Math.sin(t * 13)) * 4.5 * s;
   const pt = (f, g, dy = 0) => [x + c * f - sn * g, y + sn * f + c * g + dy];
   const poly = (q, dy = 0) => { ctx.beginPath(); q.forEach(([f, g], i) => { const [qx, qy] = pt(f * L, g * W, dy); ctx[i ? 'lineTo' : 'moveTo'](qx, qy); }); ctx.closePath(); };
   const SKULL = [[-0.36, 0], [-0.3, -0.62], [-0.04, -1], [0.3, -0.82], [0.62, -0.52], [0.95, -0.32], [1.02, 0], [0.95, 0.32], [0.62, 0.52], [0.3, 0.82], [-0.04, 1], [-0.3, 0.62]];
   const JAW = [[0.05, -0.62], [0.88, -0.3], [0.95, 0], [0.88, 0.3], [0.05, 0.62]];
   ctx.globalCompositeOperation = 'lighter';
-  glow(ctx, x + c * L * 0.3, y + sn * L * 0.3, 15 * s, pal[3], 0.55);
+  glow(ctx, x + c * L * 0.3, y + sn * L * 0.3, 13 * s, pal[3], 0.4);
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#1c0803';
   for (const side of [-1, 1]) { // horns swept back
     const [h0x, h0y] = pt(-0.1 * L, side * 0.7 * W), [h1x, h1y] = pt(-0.95 * L, side * 1.55 * W), [h2x, h2y] = pt(0.12 * L, side * 0.95 * W);
@@ -904,9 +918,10 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
   poly(JAW, jaw); ctx.fill(); // the lower jaw, dropped
   ctx.globalCompositeOperation = 'lighter';
   const [mx, my] = pt(L * 0.7, 0, jaw * 0.5);
-  hot(ctx, mx, my, 6 * s, pal[1], 0.9); glow(ctx, mx, my, 10 * s, pal[2], 0.6); // the fire in its throat
+  hot(ctx, mx, my, 4.5 * s, pal[1], 0.85); glow(ctx, mx, my, 8 * s, pal[2], 0.5); // the fire in its throat
   ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.8; poly(JAW, jaw); ctx.stroke();
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#2a0d05'; poly(SKULL); ctx.fill();
+  ctx.strokeStyle = '#0c0402'; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.6; ctx.stroke(); ctx.globalAlpha = 1; // a dark edge outside the hot rim
   ctx.fillStyle = '#44160a'; ctx.beginPath(); { const [ax, ay] = pt(-0.2 * L, 0), [bx, by] = pt(0.55 * L, -0.35 * W), [dx, dy] = pt(0.85 * L, 0), [ex, ey] = pt(0.55 * L, 0.35 * W); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx, dy); ctx.lineTo(ex, ey); ctx.closePath(); } ctx.fill(); // the snout ridge
   ctx.globalCompositeOperation = 'lighter';
   ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.95; poly(SKULL); ctx.stroke(); // the hot rim
@@ -1041,7 +1056,7 @@ class Geyser {
 }
 function magmaSplash(x, y, r, o = {}) {
   addFx(new Geyser(x, y, r));
-  addFx(new FireBlast(x, y, r * 0.55, { noRing: true }));
+  addFx(new FireBlast(x, y, r * 0.55, { noRing: true, sparks: false })); // (molten droplets, not sparks)
   droplets(x, y, 16, Math.min(22, 8 + r * 7), 1.8 + r * 1.2, EMBER, 1);
   addFx(new Crust(x, y, r * 0.65, 3, EMBER), 'ground');
   for (let i = 0; i < fxN(4); i++) spawn({ type: 'puff', x: x + rand(-0.3, 0.3), y: y + rand(-0.3, 0.3), z: 20, vz: rand(18, 36), life: rand(1.2, 2), size: 6, size1: 18, ramp: SMOKE, alpha: 0.5, v: randi(0, 3), rot: rand(TAU) });
