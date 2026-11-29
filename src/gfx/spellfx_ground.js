@@ -1435,9 +1435,10 @@ function boneRing(ar) {
   if (ar._ring !== undefined) return ar._ring;
   const sib = ar.world.hazards.filter((h) => h.mode === 'wallseg' && h.src === ar.src && h.fx === ar.fx && Math.abs(h.t - ar.t) < 0.1);
   let grp = null;
-  if (sib.length >= 4) {
-    const cx = sib.reduce((a, h) => a + h.x, 0) / sib.length, cy = sib.reduce((a, h) => a + h.y, 0) / sib.length, ds = sib.map((h) => Math.hypot(h.x - cx, h.y - cy)), R = ds.reduce((a, d) => a + d, 0) / ds.length;
-    if (R > 1 && Math.max(...ds.map((d) => Math.abs(d - R))) < 0.35 * R) { // round: a ring
+  const src = ar.src;
+  if (src && sib.length >= 2) { // a ring is raised round its caster (skillrun 'wall' with ring): every segment as far from him
+    const cx = src.x, cy = src.y, ds = sib.map((h) => Math.hypot(h.x - cx, h.y - cy)), R = ds.reduce((a, d) => a + d, 0) / ds.length;
+    if (R > 1.2 && Math.max(...ds.map((d) => Math.abs(d - R))) < 0.25) {
       const n = clamp(Math.round((TAU * R) / 1.15), 10, 14), q0 = rand(TAU), from = rand(TAU);
       grp = { cx, cy, R, ribs: [], rc: reach(cx, cy, R) };
       addFx({ t: 0, dur: ar.dur, add: false, update(dt) { this.t += dt; return this.t < this.dur; }, draw(ctx) { boneGroove(ctx, grp, this.t, this.dur); } }, 'ground');
