@@ -9,7 +9,7 @@ This note lets a fresh session pick up the spell-effects work cold.
 | Part | State | PRs |
 |---|---|---|
 | Phase 1: research, 60 new effects, 5 new abilities, spells leave the weapon tip | **Done.** Both critics approved in round 4 (8/10 each). | [#307](https://github.com/Agilancer/velscour/pull/307), [#308](https://github.com/Agilancer/velscour/pull/308) (merged) |
-| Phase 2: better looks for every class's abilities, by visual family | **Built and merged. The critics have not reviewed it yet.** | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
+| Phase 2: better looks for every class's abilities, by visual family | **Built and merged. Critic round 1 is under way** (brief: `docs/spellfx/CRITIC_BRIEF_P2.md`). | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
 
 Phase 2 is split into four families, one file each, all registered in `src/gfx/spellfx_all.js`:
 
@@ -18,9 +18,9 @@ Phase 2 is split into four families, one file each, all registered in `src/gfx/s
 | Melee and motion | `src/gfx/spellfx_melee.js` | `melee`, `dashTick`, `dashHit`, `leapTick` | Done. Before/after shots taken. |
 | Buffs, auras, heals, summons, curses | `src/gfx/spellfx_aura.js` | `buffCast`, `aura`, `heal`, `curse`, `summonCast` | Done. Before/after shots taken. |
 | Missiles (every plain projectile, heroes and monsters) | `src/gfx/spellfx_missile.js` | `SHAPES` by fx name, `hit` | Done. Before/after shots taken. |
-| Area spells: novas, zones, fissures, rains, strikes, cyclones, walls | `src/gfx/spellfx_ground.js` | `nova`, `area`, `erupt`, `rainDraw`, `strike`, `blast` | Written and merged; `skills.js` passes. **No before/after shots yet.** |
+| Area spells: novas, zones, fissures, rains, strikes, cyclones, walls | `src/gfx/spellfx_ground.js` | `nova`, `area`, `erupt`, `rainDraw`, `strike`, `blast` | Done; `skills.js` passes for every class. Before/after shots taken. |
 
-The first three families' before/after contact sheets are in `docs/spellfx/phase2/` (`<family>_before_NN.webp` and `<family>_after_NN.webp`).
+All four families' before/after contact sheets are in `docs/spellfx/phase2/` (`<family>_before_NN.webp` and `<family>_after_NN.webp`).
 - 12 real casts per family, from a spread of classes.
 - Each row is one skill at three frames.
 
