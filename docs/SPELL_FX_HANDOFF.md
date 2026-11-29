@@ -9,7 +9,8 @@ This note lets a fresh session pick up the spell-effects work cold.
 | Part | State | PRs |
 |---|---|---|
 | Phase 1: research, 60 new effects, 5 new abilities, spells leave the weapon tip | **Done.** Both critics approved in round 4 (8/10 each). | [#307](https://github.com/Agilancer/velscour/pull/307), [#308](https://github.com/Agilancer/velscour/pull/308) (merged) |
-| Phase 2: better looks for every class's abilities, by visual family | **Built and merged.** Critic rounds: round 1 rejected at 6.5/10, round 2 rejected narrowly at 7.5/10 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Round 3 fixes under way. Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
+| Phase 2: better looks for every class's abilities, by visual family | **Done.** Both critics approved in round 4 (8/10 each), after rejecting rounds 1-3 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310), [#316](https://github.com/Agilancer/velscour/pull/316) and the round 4 PR (merged) |
+| Phase 2b: the families that still drew plain looks (orbits, blinks, chains, traps, corpses, beams and breath cones) | **Built; approved with phase 2 in round 4.** A polish round on the rows still below the critics' bar follows (SPELL_FX.md, round 4). | the round 4 PR |
 
 Phase 2 is split into four families, one file each, all registered in `src/gfx/spellfx_all.js`:
 
@@ -24,13 +25,17 @@ All four families' before/after contact sheets are in `docs/spellfx/phase2/` (`<
 - 12 real casts per family, from a spread of classes.
 - Each row is one skill at three frames.
 
-### Not covered yet
-These families still draw the game's plain defaults. Phase 2b candidates, from `docs/spellfx/survey_phase2.txt`:
-- `blink`: the hook exists in `spellfx.js` but no family file registers one;
-- `orbit/*`: orbiting blades, bones, spirits, daggers;
-- `trap/*` and `corpse/*`;
-- `beam/breath` and `beam/slash`;
-- `chain/spirit` and `chain/chain`.
+Phase 2b added two more family files, also registered in `spellfx_all.js`:
+
+| Family | File | Hooks |
+|---|---|---|
+| Orbits, blinks, non-lightning chains | `src/gfx/spellfx_orbit.js` (+ `_orbit_links.js`) | `orbit`, `blink`, `chain` |
+| Traps, corpse blasts, channelled beams and breath cones | `src/gfx/spellfx_trap.js` (+ `_trap_gore.js`, `_trap_breath.js`) | `trap`, `trapSpring`, `corpse`, `beamTick`, `beamDraw`, `coneDraw`, `beamHit`, and `SKILL[...].blast` for the corpse skills |
+
+Their before/after sheets are `docs/spellfx/phase2/orbit_*` and `trap_*`; round 4's fixed rows are `<family>_r4_*`.
+Left as they are on purpose: `beam/slash` (Iaido) and `chain/chain` (Grappling Hook) are the Ninja's signature moves in
+`game/ninja.js`; Wyrm Coil (3D wyrms), the Lancer's shields (his shield buffs draw nothing in the aura family, by the
+user's request), boomerangs, the Bard's notes and the Astronomer's cosmos keep their own art.
 
 ## 2. Next steps, in order
 
