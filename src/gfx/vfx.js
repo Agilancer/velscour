@@ -108,6 +108,7 @@ export function spawn(p) {
   p.z = p.z ?? 0; p.vx = p.vx ?? 0; p.vy = p.vy ?? 0; p.vz = p.vz ?? 0;
   p.g = p.g ?? 0; p.drag = p.drag ?? 0; p.size = p.size ?? 2; p.size1 = p.size1 ?? p.size;
   p.rot = p.rot ?? 0; p.vr = p.vr ?? 0;
+  if (p.em === undefined) p.em = !!p.add && (p.type === 'ember' || p.type === 'spark'); // hot motes glow through the dark (drawn after the lighting)
   particles.push(p);
   return p;
 }
@@ -828,11 +829,12 @@ export function drawEffects(ctx, layer) {
 export function hasLayer(layer) { for (const e of effects) if (e.layer === layer) return true; return false; }
 
 const FIRE = ['#fff4c0', '#ffd860', '#ff9a28', '#ff5a10', '#d02008', '#7a0a04']; // a 'flame' particle's colour over its life
-export function drawParticles(ctx, vr) {
+/** emissive: false draws the ordinary particles (before the lighting), true only the hot motes marked p.em (after it) */
+export function drawParticles(ctx, vr, emissive = false) {
   let mode = 'source-over';
   const B = ctx.getTransform(), ba = B.a, bb = B.b, bc = B.c, bd = B.d, be = B.e, bf = B.f; // rotated particles reset to it (cheaper than a full save/restore each)
   for (const p of particles) {
-    if (p.life <= 0) continue;
+    if (p.life <= 0 || !p.em !== !emissive) continue;
     const px = isoX(p.x, p.y), py = isoY(p.x, p.y) - p.z;
     if (px < vr.x0 - 20 || px > vr.x1 + 20 || py < vr.y0 - 40 || py > vr.y1 + 20) continue;
     const k = 1 - p.life / p.max;

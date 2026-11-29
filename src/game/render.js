@@ -1109,7 +1109,9 @@ export function renderWorld(ctx, world) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawLighting(ctx, world);
   // the spells' white-hot cores glow through the dark (gfx/spellfx_*.js 'emissive' layer, after the lighting)
-  if (hasLayer('emissive')) { ctx.setTransform(camT); drawEffects(ctx, 'emissive'); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setTransform(1, 0, 0, 1, 0, 0); }
+  ctx.setTransform(camT); drawParticles(ctx, vr, true); // embers and sparks too
+  if (hasLayer('emissive')) drawEffects(ctx, 'emissive');
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (world.sky) skyFront(ctx, W, H, world, Math.min(0.05, G.dt || 0.016)); // rain, snow, ash, wind, fog, lightning
   drawSeeThrough(ctx, world, camT, hq, tx0, ty0, tx1, ty1);
   if (G.hurtFlash > 0) {
@@ -1243,7 +1245,7 @@ export function renderFirstPerson(ctx, world) {
     if (h.shieldVariant && h.pos) { for (let i = 0; i < h.pos.length; i++) h.drawShield(ctx, i); }
     else h.draw(ctx);
   }
-  drawParticles(ctx, vr);
+  drawParticles(ctx, vr); drawParticles(ctx, vr, true);
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
   drawEffects(ctx, 'emissive'); // (no lighting pass to rise above in first person)

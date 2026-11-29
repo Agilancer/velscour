@@ -56,6 +56,11 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
     if (!spot) return 'no open spot';
     window.__room = best;
     p.x = spot[0]; p.y = spot[1];
+    // a clean stage: no portal, chest, shrine or loot in the arena
+    const far = (o) => Math.hypot(o.x - p.x - 3, o.y - p.y) > 9;
+    w.portals = (w.portals || []).filter(far); w.chests = (w.chests || []).filter(far);
+    if (w.shrines) w.shrines = w.shrines.filter(far);
+    if (w.npcs) w.npcs = w.npcs.filter(far);
     const { camera } = await import('/src/core/view.js');
     G.settings.zoom = 1.6; camera.computeZoom();
     const upd = window.__realUpdate = window.__realUpdate || game.update.bind(game);
@@ -179,7 +184,8 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
           if (!NOSHOTS) { const file = `${f.id}_${files.length}.png`; await page.screenshot({ path: path.join(DIR, file), clip: await clip(f.focus) }); files.push(file); }
         }
         shots.push({ ...f, files });
-        console.log(`${f.id.padEnd(22)} ${f.name}`);
+        const dbg = process.env.FXDEBUG ? await page.evaluate(async () => { const { particles, effects } = await import('/src/gfx/vfx.js'); const c = {}; for (const q of particles) if (q.life > 0) c[q.type] = (c[q.type] || 0) + 1; return JSON.stringify({ c, e: effects.length, foes: window.VELSCOUR.G.world.creatures.filter((m) => m.team === 'enemy' && !m.dead).map((m) => (m.affixes || []).join('+')) }); }) : '';
+        console.log(`${f.id.padEnd(22)} ${f.name} ${dbg}`);
       }
     }
   }
