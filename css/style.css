@@ -346,6 +346,7 @@ body.at-sea #levelup { top: 31%; } /* the Pirate Seas: the top band is the scena
 #hero-stats .hs-row { display: flex; justify-content: space-between; align-items: baseline; line-height: 1.25; }
 #hero-stats span { font: 700 10px var(--font-head); color: #a8876a; letter-spacing: 1.2px; text-transform: uppercase; }
 #hero-stats b { font: 900 16px var(--font-head); color: #ffd98a; font-variant-numeric: tabular-nums; text-shadow: 0 1px 0 #000, 0 0 6px rgba(200,70,0,.55); }
+#hero-stats .hs-marks b { color: #ff5a5a; text-shadow: 0 1px 0 #000, 0 0 7px rgba(220,20,20,.6); }
 #hero-stats .hs-avg b { color: #ff7a4a; text-shadow: 0 1px 0 #000, 0 0 8px rgba(255,40,0,.6); }
 #hero-stats .hs-tally span { font-size: 9px; letter-spacing: .3px; white-space: nowrap; margin-right: 4px; }
 #hero-stats .hs-tally b { font-size: 13px; color: #e8c890; }
