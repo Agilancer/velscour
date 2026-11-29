@@ -1,2 +1,1018 @@
-// placeholder (phase 2: the aura family, docs/SPELL_FX.md)
-export const DEFS = {};
+// Spell effects, the aura family (phase 2: docs/SPELL_FX.md "Every ability"): the looks every class shares for buffs,
+// auras, transformations, shields, wind and shouts, heals, smoke bombs and fear shouts, and summon arrivals. One palette
+// and one edge per element; what you stand in all fight stays quiet (a low ring at the feet with its element's own edge:
+// gold motes, embers, frost crystals, a toxic lip, a heartbeat, a crackle, a banner's dusty hem), the casts are the
+// moments: a pulse rolling out along the floor, a column and sigil and shockwave for a transformation, a shell of panes
+// rising for a shield, gusts wrapping the hero, a shout made visible, a smoke bomb rolling out, an arrival per summon.
+import { spawn, addDecal } from './vfx.js';
+import { CLASS_SKILLS } from '../data/skills.js';
+import { colourSprites } from '../core/util.js';
+import { AuraFx } from '../game/hazards.js';
+import {
+  glow, hot, streak, star, floorGlow, addFx, light, flash, fxN, fxK, deep, onFloor, refractRing, shimmer, glowSprite,
+  easeOut, easeOut3, clamp, rand, randi, TAU, isoX, isoY, ISO, R2PX, HW, HH, noise1, mixHex, puffSprite, runePath, jagPts, strokePts,
+} from './fxkit.js';
+
+const PI = Math.PI;
+const P = (x, y, z = 0) => [isoX(x, y), isoY(x, y) - z];
+const K = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+const wrap = (d) => (((d + PI) % TAU) + TAU) % TAU - PI;
+// one palette per element: the colour, its near-white, a deep body colour for additive strokes, the ink under them, motes
+const PAL = {
+  holy: { col: '#ffd45a', hot: '#fff4c8', deep: '#b87410', ink: '#1a1002', mote: ['#fff6d8', '#ffd860', '#c88a18'] },
+  fire: { col: '#ff8a24', hot: '#ffe6a0', deep: '#c42a00', ink: '#1c0602', mote: ['#fff0b0', '#ffa030', '#e04408', '#5a1404'] },
+  cold: { col: '#78d0ff', hot: '#eafaff', deep: '#1c5ed0', ink: '#04121c', mote: ['#f4fdff', '#a8e4ff', '#4a9ae8'] },
+  light: { col: '#a8c8ff', hot: '#f0f6ff', deep: '#3e5cff', ink: '#060a18', mote: ['#ffffff', '#b8d4ff', '#5a7aff'] },
+  poison: { col: '#8ee034', hot: '#eaffb0', deep: '#2c7810', ink: '#081004', mote: ['#e0ffa0', '#8ee034', '#3a7a14'] },
+  acid: { col: '#4aa4ff', hot: '#dcf2ff', deep: '#0e30a8', ink: '#020818', mote: ['#e0f4ff', '#5ab0ff', '#1a48c0'] },
+  blood: { col: '#ec2430', hot: '#ffb4a8', deep: '#7a0410', ink: '#140002', mote: ['#ffc0b0', '#f03040', '#8a0812'] },
+  shadow: { col: '#4fe8d6', hot: '#d4fff8', deep: '#0a4a48', ink: '#04080a', mote: ['#d4fff8', '#4fe8d6', '#147a72'] }, // ink, a cold teal rim
+  arcane: { col: '#ff4ad8', alt: '#3ee4ff', hot: '#ffe6fa', deep: '#5a0a58', ink: '#0a0210', mote: ['#ffe6fa', '#ff4ad8', '#3ee4ff'] },
+  astral: { col: '#5ab0ff', alt: '#c8a8ff', hot: '#f2fbff', deep: '#1430a0', ink: '#02061a', mote: ['#f2fbff', '#7ac0ff', '#3a5ae0'] },
+  phys: { col: '#e8cc90', hot: '#fff2d4', deep: '#8a6430', ink: '#160e04', mote: ['#fff2d4', '#e8cc90', '#9a7a48'] },
+};
+const DUST = ['#a89270', '#7a6a50', '#4a4034'], INKP = ['#26302e', '#121816', '#060808'], BONE = ['#f2e8d0', '#c8b898', '#8a7a60'];
+const SOUL = { col: '#7affd0', hot: '#e8fff6', deep: '#0a5a48', ink: '#020a08', mote: ['#e8fff6', '#7affd0', '#1a8a6a'] }; // the dead's souls
+const FEAR = { col: '#c4d0e4', hot: '#f4f8ff', deep: '#4a5a80', ink: '#06080c', mote: ['#f4f8ff', '#c4d0e4', '#6a7aa0'] };
+const EARTH = { col: '#ff9a3a', hot: '#ffe0a0', deep: '#a04000', ink: '#140800', mote: ['#ffe0a0', '#ff9a3a', '#8a3a08'] }; // light through cracks in the floor
+const TECH = { col: '#ffc050', hot: '#fff0c8', deep: '#a05a00', ink: '#140a00', mote: ['#ffffff', '#ffc050', '#c06a10'] };
+const WIND = { col: '#d8eef0', hot: '#ffffff', deep: '#5a8a96', ink: '#081014' };
+const SMOKE = ['#d8d0c4', '#b0aaa2', '#94908c', '#787680', '#5c5a64'];
+const palOf = (el, src) => (el === 'arcane' && src && src.classId === 'arcane_sorcerer' ? PAL.astral : PAL[el] || PAL.phys);
+
+// a soft shaft of light (heals, banners, the transformation's column): bright at the foot, fading up, soft at the sides
+const shaftSprite = colourSprites(24, 64, (x, r, g, b) => {
+  for (let i = 0; i < 64; i++) {
+    const side = Math.pow(Math.sin((PI * (i + 0.5)) / 64), 1.8), gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, `rgba(${r},${g},${b},0)`); gr.addColorStop(0.5, `rgba(${r},${g},${b},${0.45 * side})`); gr.addColorStop(1, `rgba(${r},${g},${b},${0.95 * side})`);
+    x.fillStyle = gr; x.fillRect(i, 0, 1, 64);
+  }
+});
+function shaft(ctx, x, y, w, h, col, a) { if (a <= 0.01) return; ctx.globalAlpha = Math.min(1, a * fxK()); ctx.drawImage(shaftSprite(col), x - w / 2, y - h, w, h); }
+const ellipse = (ctx, x, y, r) => { ctx.beginPath(); ctx.ellipse(x, y, Math.max(0.1, r), Math.max(0.1, r * ISO), 0, 0, TAU); };
+function groove(ctx, x, y, r, ink, a, w = 3) { // a dark line under a bright ring: it reads on any floor
+  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = ink; ctx.globalAlpha = Math.min(1, a); ctx.lineWidth = w; ellipse(ctx, x, y + 1, r); ctx.stroke();
+}
+/** a part drawn in the depth-sorted pass just before `who`: behind him, but in front of the walls behind him (a column
+ *  rising behind the hero on the floor layer would be cut off by the wall at his back) */
+function behindOf(who, draw, alive) {
+  const w = who && who.world;
+  if (!w || !w.addHazard) return null;
+  const key = () => who.x + who.y - 0.02 + (who.fly ? 0.2 : 0);
+  return w.addHazard({ x: who.x, y: who.y, depth: key(),
+    update() { if (!alive()) return false; this.x = who.x; this.y = who.y; this.depth = key(); return true; },
+    draw(ctx) { draw(ctx); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } });
+}
+/** effect e in three parts: e.draw(ctx, 'floor') under the bodies, 'back' just behind `who`, 'front' over everything */
+function layered(e, who) {
+  const back = behindOf(who, (c) => e.draw(c, 'back'), () => !e.done);
+  addFx({ add: false, update: (dt) => { const r = e.update(dt); if (!r) e.done = true; return r; }, draw: (c) => { e.draw(c, 'floor'); if (!back) e.draw(c, 'back'); } }, 'ground');
+  addFx({ add: false, update: () => !e.done, draw: (c) => e.draw(c, 'front') }, 'top');
+  return e;
+}
+
+// ---------------------------------------------------------------- motes: the element lifting off the floor
+function mote(el, C, x, y, z, s = 1, up = 1) {
+  const q = rand(TAU), v = rand(0.05, 0.25), vx = Math.cos(q) * v, vy = Math.sin(q) * v;
+  switch (el) {
+    case 'cold': return spawn({ type: 'flake', x, y, z, vx, vy, vz: rand(8, 22) * up, vr: rand(-5, 5), rot: rand(TAU), life: rand(0.6, 1.1), size: rand(1, 1.6) * s, ramp: ['#ffffff', '#c8ecff', '#6aaef0'], alpha: 0.9, long: 1.7 });
+    case 'poison': return spawn({ type: 'puff', x, y, z, vx, vy, vz: rand(6, 14) * up, life: rand(0.8, 1.3), size: rand(2, 3) * s, size1: rand(6, 9) * s, v: randi(0, 3), rot: rand(TAU), ramp: ['#9ae840', '#4a9a18', '#1a4008'], alpha: 0.3, add: true });
+    case 'acid': if (Math.random() < 0.5) return spawn({ type: 'pop', x, y, z: 0, life: rand(0.35, 0.6), size: rand(1, 2) * s, size1: rand(4, 7) * s, ramp: [C.hot, C.col], alpha: 0.7, w: 1.2 }); break;
+    case 'phys': if (Math.random() < 0.5) return spawn({ type: 'puff', x, y, z: Math.min(z, 4), vx: vx * 3, vy: vy * 3, drag: 1.5, vz: rand(3, 9), life: rand(0.7, 1.1), size: rand(2.5, 4) * s, size1: rand(7, 11) * s, v: randi(0, 3), rot: rand(TAU), ramp: DUST, alpha: 0.22 }); break;
+    case 'shadow': if (Math.random() < 0.4) return spawn({ type: 'puff', x, y, z: Math.min(z, 10), vx, vy, vz: rand(6, 14), life: rand(0.8, 1.2), size: rand(2.5, 4) * s, size1: rand(7, 10) * s, v: randi(0, 3), rot: rand(TAU), ramp: INKP, alpha: 0.32 }); break;
+  }
+  return spawn({ type: 'ember', x, y, z, vx, vy, vz: rand(16, 34) * up, drag: 0.6, life: rand(0.5, 0.95), size: rand(0.6, 1.1) * s, ramp: C.mote, add: true, fl: rand(10, 20), seed: rand(9) });
+}
+
+// ---------------------------------------------------------------- a ring with its element's edge
+// fire and shadow break into embers / a torn rim, poison and acid wobble, lightning crackles (a fresh jag each frame)
+const VX = new Float32Array(49), VY = new Float32Array(49);
+function elemRing(ctx, el, C, x, y, R, a, t, w = 1.4) {
+  if (R < 1 || a <= 0.01) return;
+  const n = 48, wob = el === 'poison' || el === 'acid' ? 2.2 : 0, jag = el === 'light' ? 2.4 : 0, broken = el === 'fire' || el === 'shadow';
+  for (let i = 0; i <= n; i++) {
+    const q = (i / n) * TAU, r = R + (wob ? wob * noise1(q * 2.5 + t * 3, 9) : 0) + (jag && i % n ? rand(-jag, jag) : 0);
+    VX[i] = x + Math.cos(q) * r; VY[i] = y + Math.sin(q) * r * ISO;
+  }
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const passes = [['source-over', C.ink, w + 2.2, 0.35, 1], ['lighter', deep(C.col, 0.25), w + 2, 0.5 * fxK(), 0], ['lighter', el === 'blood' || el === 'fire' ? C.col : C.hot, w, 0.9, 0]];
+  for (const [op, col, lw, al, dy] of passes) {
+    ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw;
+    if (!broken) { ctx.globalAlpha = Math.min(1, al * a); ctx.beginPath(); ctx.moveTo(VX[0], VY[0] + dy); for (let i = 1; i <= n; i++) ctx.lineTo(VX[i], VY[i] + dy); ctx.stroke(); continue; }
+    for (let i = 0; i < n; i++) {
+      const g = clamp(0.5 + 0.8 * noise1(i * 0.7 + t * 5, 13), 0, 1);
+      if (g < 0.08) continue;
+      ctx.globalAlpha = Math.min(1, al * a * g); ctx.beginPath(); ctx.moveTo(VX[i], VY[i] + dy); ctx.lineTo(VX[i + 1], VY[i + 1] + dy); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ================================================================ the auras you stand in (AuraFx: every frame, quiet)
+const auKey = (au) => '_auFx_' + (au.buff && au.buff.id);
+function newest(au) { const k = auKey(au); if (!au._born) { au._born = true; au.src[k] = au; } return au.src[k] === au; }
+const auA = (au) => clamp(au.t / (au._kind === 'shield' || au._kind === 'bone' || au._kind === 'blades' ? 0.05 : 0.4), 0, 1) * clamp((au.buff?.t ?? 1) / 0.6, 0, 1);
+/** a 'top' layer part of an aura (the aura itself draws under the bodies): its near half, its motes */
+function companion(au, draw, tick, back) {
+  if (au._top) return;
+  let chk = 0.5, on = true;
+  au._top = addFx({ add: false, draw: draw ? (c) => draw(c, au) : () => {},
+    update: (dt) => {
+      const s = au.src;
+      on = !(s.dead || !au.buff || au.buff.t <= 0) && s[auKey(au)] === au;
+      if ((chk -= dt) <= 0) { chk = 0.5; if (!au.world || !au.world.hazards.includes(au)) on = false; }
+      if (on && tick) tick(au, dt);
+      return on;
+    } }, 'top');
+  if (back) au._back = behindOf(au.src, (c) => back(c, au), () => on);
+}
+const auraKind = (fx, el, s, b) => (b.transform || fx === 'transform' ? 'transform' : fx === 'bone' ? 'bone' : fx === 'shield' ? (s.classId === 'boomerang_knight' ? 'blades' : 'shield')
+  : fx === 'wind' || fx === 'feather' ? 'wind' : fx === 'smoke' ? 'smoke' : 'ring');
+const shieldMat = (el, cls) => (cls === 'lancer' ? 'kite' : el === 'cold' ? 'ice' : el === 'fire' ? 'scale' : el === 'phys' ? 'stone' : 'glass');
+
+// the quiet ring at the feet, one edge per element (clipped to the room)
+const CRYST = Array.from({ length: 14 }, (_, i) => ({ q: ((i + 0.3 * Math.sin(i * 7.1)) / 14) * TAU, h: 4 + ((i * 5) % 7), w: 1.6 + ((i * 3) % 3) * 0.45, lean: Math.sin(i * 3.7) * 0.25 }));
+function floorRing(ctx, au, el, C, px, gy, R, a, t, loud) {
+  const L = ctx;
+  L.lineCap = 'round';
+  switch (el) {
+    case 'fire': { // an ember ring: broken coals breathing in and out of heat
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.3, deep(C.col, 0.3), (loud ? 0.2 : 0.14) * a);
+      groove(L, px, gy, R, C.ink, 0.35 * a);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.deep; L.lineWidth = 3; L.globalAlpha = 0.35 * a; ellipse(L, px, gy, R); L.stroke();
+      for (let i = 0; i < 18; i++) {
+        const q0 = (i / 18) * TAU + t * 0.25, f = clamp(0.5 + 0.6 * noise1(i * 1.9 + t * 2.6, 3), 0, 1), heat = f * f;
+        L.strokeStyle = heat > 0.5 ? C.hot : C.col; L.lineWidth = 1 + 1.4 * heat; L.globalAlpha = (0.15 + 0.7 * heat) * a;
+        L.beginPath(); L.ellipse(px, gy, R, R * ISO, 0, q0, q0 + (TAU / 18) * (0.4 + 0.45 * f)); L.stroke();
+      }
+      break;
+    }
+    case 'cold': { // frost crystals standing round him, a glint running round them
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.2, deep(C.col, 0.3), 0.12 * a);
+      groove(L, px, gy, R, C.ink, 0.3 * a, 2);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.col; L.lineWidth = 1; L.globalAlpha = 0.4 * a; ellipse(L, px, gy, R); L.stroke();
+      const sw = t * 0.9, hk = loud ? 1.35 : 1;
+      for (const c of CRYST) {
+        const x = px + Math.cos(c.q) * R, y = gy + Math.sin(c.q) * R * ISO, h = c.h * hk, tx = x + c.lean * h;
+        L.globalCompositeOperation = 'source-over';
+        L.fillStyle = '#dcf4ff'; L.globalAlpha = 0.62 * a; L.beginPath(); L.moveTo(x - c.w, y); L.lineTo(tx, y - h); L.lineTo(x, y + 0.8); L.fill(); // the lit facet
+        L.fillStyle = '#3470b8'; L.globalAlpha = 0.6 * a; L.beginPath(); L.moveTo(x, y + 0.8); L.lineTo(tx, y - h); L.lineTo(x + c.w, y); L.fill(); // the shaded one
+        const d = Math.abs(wrap(c.q - sw));
+        if (d < 0.45) { L.globalCompositeOperation = 'lighter'; star(L, tx, y - h, 4.5, '#ffffff', (1 - d / 0.45) * 0.75 * a, 0); }
+      }
+      break;
+    }
+    case 'poison': { // a toxic lip of mist round the ring, a slow sick pulse in the rim
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.25, deep(C.col, 0.35), 0.13 * a);
+      const pc = deep(C.col, 0.2);
+      for (let i = 0; i < 11; i++) {
+        const q = (i / 11) * TAU + t * 0.16 + noise1(i + t * 0.3, 5) * 0.3, x = px + Math.cos(q) * R, y = gy + Math.sin(q) * R * ISO - 3, s = 8 + 3 * noise1(i * 2.3 + t * 0.7, 6);
+        L.globalAlpha = 0.2 * a * fxK(); L.drawImage(puffSprite(pc, i), x - s, y - s * 0.6, s * 2, s * 1.2);
+      }
+      const pl = 0.5 + 0.5 * Math.sin(t * 2.2);
+      groove(L, px, gy, R, C.ink, 0.25 * a, 2);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.col; L.lineWidth = 1.3; L.globalAlpha = (0.25 + 0.35 * pl) * a; ellipse(L, px, gy, R); L.stroke();
+      break;
+    }
+    case 'acid': { // a wobbling lip of ooze
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.2, deep(C.col, 0.3), 0.14 * a);
+      elemRing(L, 'acid', C, px, gy, R, 0.75 * a, t, 1.3);
+      break;
+    }
+    case 'blood': { // a stain under him, the rim beating like a heart (two beats, a rest)
+      const ph = (t * 0.85) % 1, hb = Math.max(Math.exp(-((ph / 0.05) ** 2)), 0.65 * Math.exp(-(((ph - 0.17) / 0.05) ** 2)), Math.exp(-(((ph - 1) / 0.05) ** 2)));
+      L.globalCompositeOperation = 'source-over'; L.fillStyle = C.ink; L.globalAlpha = 0.3 * a; ellipse(L, px, gy, R * 0.96); L.fill();
+      const r = R * (1 + 0.07 * hb);
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, r * 1.25, C.deep, (0.12 + 0.22 * hb) * a);
+      L.strokeStyle = C.deep; L.lineWidth = 3; L.globalAlpha = (0.35 + 0.35 * hb) * a; ellipse(L, px, gy, r); L.stroke();
+      L.strokeStyle = C.col; L.lineWidth = 1.2; L.globalAlpha = (0.3 + 0.55 * hb) * a; ellipse(L, px, gy, r); L.stroke();
+      break;
+    }
+    case 'light': { // a thin ring and a crackle running over it now and then
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.2, deep(C.col, 0.35), 0.1 * a);
+      groove(L, px, gy, R, C.ink, 0.3 * a, 2);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.col; L.lineWidth = 1.1; L.globalAlpha = 0.4 * a; ellipse(L, px, gy, R); L.stroke();
+      if (noise1(t * 3.1, 21) > -0.15) elemRing(L, 'light', C, px, gy, R, (loud ? 0.75 : 0.5) * a, t, 0.9);
+      break;
+    }
+    case 'shadow': { // an ink stain, a torn teal rim
+      L.globalCompositeOperation = 'source-over'; L.fillStyle = C.ink; L.globalAlpha = 0.32 * a; ellipse(L, px, gy, R); L.fill();
+      elemRing(L, 'shadow', C, px, gy, R, 0.8 * a, t, 1.2);
+      break;
+    }
+    case 'arcane': case 'astral': { // two counter-turning rings, glints of the second colour riding them
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.2, deep(C.col, 0.3), 0.13 * a);
+      groove(L, px, gy, R, C.ink, 0.35 * a);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.col; L.lineWidth = 1.3; L.globalAlpha = 0.55 * a; ellipse(L, px, gy, R); L.stroke();
+      L.setLineDash([4, 7]); L.lineDashOffset = t * 9; L.strokeStyle = C.alt; L.lineWidth = 1; L.globalAlpha = 0.45 * a; ellipse(L, px, gy, R * 0.76); L.stroke(); L.setLineDash([]);
+      for (let i = 0; i < 4; i++) { const q = -t * 0.8 + (i * TAU) / 4, x = px + Math.cos(q) * R, y = gy + Math.sin(q) * R * ISO; star(L, x, y, 5, i % 2 ? C.alt : C.hot, 0.6 * a, 0); }
+      break;
+    }
+    case 'holy': { // a gold ring, a fine engraved one inside, slow motes of light riding it
+      L.globalCompositeOperation = 'lighter'; floorGlow(L, px, gy, R * 1.2, deep(C.col, 0.35), (loud ? 0.2 : 0.14) * a);
+      groove(L, px, gy, R, C.ink, 0.32 * a);
+      L.globalCompositeOperation = 'lighter';
+      L.strokeStyle = deep(C.col, 0.2); L.lineWidth = 3; L.globalAlpha = 0.3 * a * fxK(); ellipse(L, px, gy, R); L.stroke();
+      L.strokeStyle = C.hot; L.lineWidth = 1.1; L.globalAlpha = 0.6 * a; ellipse(L, px, gy, R); L.stroke();
+      L.setLineDash([5, 6]); L.lineDashOffset = -t * 6; L.strokeStyle = C.col; L.lineWidth = 1; L.globalAlpha = 0.3 * a; ellipse(L, px, gy, R * 0.72); L.stroke(); L.setLineDash([]);
+      for (let i = 0; i < 3; i++) { const q = t * 0.7 + (i * TAU) / 3, x = px + Math.cos(q) * R, y = gy + Math.sin(q) * R * ISO; glow(L, x, y, 7, C.col, 0.4 * a); hot(L, x, y, 2, C.hot, 0.8 * a); }
+      break;
+    }
+    default: { // physical: a war banner's dusty hem, pennant notches pointing out, turning slowly
+      L.globalCompositeOperation = 'source-over'; L.strokeStyle = '#3a3024'; L.lineWidth = 5; L.globalAlpha = 0.2 * a; ellipse(L, px, gy + 1, R); L.stroke();
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = deep(C.col, 0.3); L.lineWidth = 2.4; L.globalAlpha = 0.3 * a; ellipse(L, px, gy, R); L.stroke();
+      L.strokeStyle = C.col; L.lineWidth = 1; L.globalAlpha = 0.5 * a; ellipse(L, px, gy, R); L.stroke();
+      const chev = () => {
+        L.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const q = (i / 8) * TAU + t * 0.3, c0 = Math.cos(q - 0.11), s0 = Math.sin(q - 0.11), c1 = Math.cos(q + 0.11), s1 = Math.sin(q + 0.11);
+          L.moveTo(px + c0 * (R + 1.5), gy + s0 * (R + 1.5) * ISO); L.lineTo(px + Math.cos(q) * (R + 6), gy + Math.sin(q) * (R + 6) * ISO); L.lineTo(px + c1 * (R + 1.5), gy + s1 * (R + 1.5) * ISO);
+        }
+      };
+      L.globalCompositeOperation = 'source-over'; L.strokeStyle = C.ink; L.lineWidth = 2.6; L.globalAlpha = 0.4 * a; L.translate(0, 1); chev(); L.stroke(); L.translate(0, -1);
+      L.globalCompositeOperation = 'lighter'; L.strokeStyle = C.col; L.lineWidth = 1.2; L.globalAlpha = 0.65 * a; chev(); L.stroke();
+    }
+  }
+  L.globalAlpha = 1; L.globalCompositeOperation = 'source-over';
+}
+
+// a transformation hugs the hero: a faint body of its light behind and round him, motes (tongues, flakes...) lifting off
+function hugDraw(ctx, au, part) {
+  const s = au.src, C = au._C, a = auA(au), t = au.t, [px, gy] = P(s.x, s.y);
+  if (a <= 0.01) return;
+  const br = 0.75 + 0.25 * noise1(t * 1.3, 11);
+  ctx.globalCompositeOperation = 'lighter';
+  if (part === 'back') { ctx.globalAlpha = 0.3 * a * br * fxK(); ctx.drawImage(glowSprite(deep(C.col, 0.2)), px - 30, gy - 84, 60, 96); } // a halo behind his silhouette
+  else if (au.el === 'light' && noise1(t * 6, 3) > 0.35) { // little arcs crawling over him
+    const f = Math.floor(t * 12);
+    if (au._af !== f) { au._af = f; const q = rand(TAU), z0 = rand(14, 50), ax = Math.cos(q) * 9, ay = -z0; au._arc = jagPts(ax, ay, ax + Math.cos(q) * rand(8, 14), ay + rand(-10, 6), 0.35, 3); }
+    ctx.translate(px, gy); ctx.lineCap = 'round';
+    ctx.strokeStyle = C.deep; ctx.lineWidth = 2.2; ctx.globalAlpha = 0.5 * a; strokePts(ctx, au._arc);
+    ctx.strokeStyle = C.hot; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.9 * a; strokePts(ctx, au._arc);
+    ctx.translate(-px, -gy);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function hugTick(au, dt) {
+  const s = au.src, C = au._C, el = au.el;
+  light(s.x, s.y, 1.5, 0.3 * auA(au), 50, C.col); // he glows a little
+  if (Math.random() < dt * 9) { const q = rand(TAU), d = rand(0.12, 0.32); mote(el, C, s.x + Math.cos(q) * d, s.y + Math.sin(q) * d, rand(4, 46), 0.9, 0.8); }
+  if (el === 'fire' && Math.random() < dt * 6) {
+    const q = rand(TAU);
+    spawn({ type: 'tongue', x: s.x + Math.cos(q) * 0.3, y: s.y + Math.sin(q) * 0.3, z: 1, vz: rand(8, 16), life: rand(0.35, 0.55), size: rand(2, 3), ramp: ['#fff0b0', '#ff9a28', '#d83a06', '#601204'], v: randi(0, 2), alpha: 0.5, add: true, seed: q });
+  }
+}
+function ringTick(au, dt) {
+  const s = au.src;
+  if (Math.random() < dt * (au._kind === 'smoke' ? 4 : 2.5)) {
+    const q = rand(TAU), R = (au._R || 25) / R2PX;
+    if (au._kind === 'smoke') spawn({ type: 'puff', x: s.x + Math.cos(q) * 0.2, y: s.y + Math.sin(q) * 0.2, z: 2, vz: rand(8, 16), life: rand(0.8, 1.2), size: rand(3, 5), size1: rand(9, 13), v: randi(0, 3), rot: rand(TAU), ramp: SMOKE.slice(2), alpha: 0.28 });
+    else mote(au.el, au._C, s.x + Math.cos(q) * R, s.y + Math.sin(q) * R, 2, 0.8, 0.7);
+  }
+}
+
+// a shield: a crown of panes round his feet (its own material), first shooting up into a shell round him, then settling
+const PN = 10, PQ = Array.from({ length: PN }, (_, i) => ((i + 0.5) * TAU) / PN + 0.3);
+const PORD = PQ.map((q, i) => i).sort((i, j) => Math.sin(PQ[i]) - Math.sin(PQ[j]));
+function drawPanes(ctx, au, part) {
+  const s = au.src, C = au._C, mat = au._mat, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y);
+  if (a <= 0.01) return;
+  const settle = easeOut(K(t, 0.6, 1.15)), H0 = mat === 'stone' ? 42 : 58, Hc = mat === 'stone' ? 12 : mat === 'kite' ? 18 : 15, R = mat === 'kite' ? 25 : 23, boost = 1 - settle, sw = t * 1.4;
+  const front = part === 'front', dq = (PI / PN) * (mat === 'scale' ? 1.06 : mat === 'kite' ? 0.78 : 0.84), fk = front ? 0.65 : 1;
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  if (part === 'floor') { // the foot of the shell on the floor
+    ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, px, gy, R * 1.25, deep(C.col, 0.3), (0.12 + 0.2 * boost) * a);
+    ctx.strokeStyle = C.col; ctx.lineWidth = 1; ctx.globalAlpha = 0.4 * a; ellipse(ctx, px, gy, R); ctx.stroke();
+    ctx.globalAlpha = 1; return;
+  }
+  for (const i of PORD) {
+    const q = PQ[i];
+    if ((Math.sin(q) > 0) !== front) continue;
+    const ord = Math.abs(wrap(q - PI / 2)) / PI, rise = easeOut3(K(t, ord * 0.22, ord * 0.22 + 0.16)); // from the front round to the back
+    if (rise <= 0) continue;
+    const h = (H0 + (Hc - H0) * settle) * rise + (mat === 'ice' ? (i % 3) * 2 : 0);
+    const x0 = px + Math.cos(q - dq) * R, y0 = gy + Math.sin(q - dq) * R * ISO, x1 = px + Math.cos(q + dq) * R, y1 = gy + Math.sin(q + dq) * R * ISO, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+    const edge = Math.abs(Math.cos(q)), gl = Math.max(0, 1 - Math.abs(wrap(q - sw)) / 0.6) * settle, top = rise < 1 ? 1 : 0.6 + 0.4 * boost;
+    const tipX = mx + (x1 - x0) * 0.12, tipY = my - h - 6;
+    const outline = () => {
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h);
+      if (mat === 'ice') ctx.lineTo(tipX, tipY);
+      else if (mat === 'scale' || mat === 'kite') ctx.quadraticCurveTo(mx, my - h - (mat === 'kite' ? 6 : 8), x1, y1 - h);
+      else if (mat === 'stone') ctx.lineTo(mx, my - h + 3);
+      ctx.lineTo(x1, y1 - h); ctx.lineTo(x1, y1);
+      if (mat === 'kite') ctx.lineTo(mx, my + 4);
+      ctx.closePath();
+    };
+    const topEdge = () => {
+      ctx.beginPath(); ctx.moveTo(x0, y0 - h);
+      if (mat === 'ice') ctx.lineTo(tipX, tipY);
+      else if (mat === 'scale' || mat === 'kite') ctx.quadraticCurveTo(mx, my - h - (mat === 'kite' ? 6 : 8), x1, y1 - h);
+      else if (mat === 'stone') ctx.lineTo(mx, my - h + 3);
+      ctx.lineTo(x1, y1 - h);
+    };
+    if (mat === 'stone' || mat === 'kite') { // solid stuff: normal blend, lit from the top-left
+      const lit = Math.cos(q) < 0; // the left-hand faces catch the light
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = mat === 'stone' ? (lit ? '#8a7e68' : '#5a5040') : (lit ? '#a0aabc' : '#6a7486'); ctx.globalAlpha = Math.min(1, (0.5 + 0.25 * settle) * a * (front ? 0.6 : 1)); outline(); ctx.fill();
+      ctx.strokeStyle = mat === 'stone' ? '#1c1610' : '#10141c'; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.6 * a * fk; ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mat === 'stone' ? '#e0d0b0' : '#f0f6ff'; ctx.lineWidth = 1.3 + 0.4 * boost; ctx.globalAlpha = Math.min(1, (0.5 + 0.4 * gl + 0.3 * boost) * a * top); topEdge(); ctx.stroke();
+      if (mat === 'stone') { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#140e08'; ctx.lineWidth = 1; ctx.globalAlpha = 0.7 * a * fk; ctx.beginPath(); ctx.moveTo(mx - 1, my - h + 3); ctx.lineTo(mx + 1.5, my - h * 0.6); ctx.lineTo(mx - 0.5, my - h * 0.3); ctx.stroke(); }
+      if (mat === 'kite') { ctx.globalCompositeOperation = 'lighter'; hot(ctx, mx, my - h * 0.5, 2.4, '#fff0c0', (0.4 + 0.5 * gl) * a); }
+    } else if (mat === 'ice') { // two facets each, a cold glint on the tip
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = '#cdeeff'; ctx.globalAlpha = (0.2 + 0.2 * boost) * a * fk; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h); ctx.lineTo(tipX, tipY); ctx.lineTo(mx, my); ctx.fill();
+      ctx.fillStyle = '#3a72b8'; ctx.globalAlpha = (0.26 + 0.14 * boost) * a * fk; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(tipX, tipY); ctx.lineTo(x1, y1 - h); ctx.lineTo(x1, y1); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#eafaff'; ctx.lineWidth = 1.1 + 0.5 * boost; ctx.globalAlpha = Math.min(1, (0.55 + 0.3 * edge + 0.3 * gl) * a * top); topEdge(); ctx.stroke();
+      ctx.strokeStyle = '#7ab8ff'; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.4 * a * fk; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(tipX, tipY); ctx.stroke(); // the ridge between the facets
+      if (gl > 0.2) star(ctx, tipX, tipY, 6, '#ffffff', gl * 0.8 * a, 0);
+    } else { // light: glass panes, bright where seen edge on (fresnel), a glint running round
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = deep(C.col, 0.3); ctx.globalAlpha = Math.min(1, (0.08 + 0.14 * edge + 0.2 * boost + 0.12 * gl) * a * fk * fxK()); outline(); ctx.fill();
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = C.ink; ctx.lineWidth = 2.2; ctx.globalAlpha = 0.2 * a; topEdge(); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(C.col, 0.15); ctx.lineWidth = 3.2; ctx.globalAlpha = Math.min(1, (0.25 + 0.35 * boost) * a * fxK()); topEdge(); ctx.stroke();
+      ctx.strokeStyle = C.hot; ctx.lineWidth = (mat === 'scale' ? 1.4 : 1.2) + 0.6 * boost; ctx.globalAlpha = Math.min(1, (0.5 + 0.3 * edge + 0.35 * gl) * a * top); topEdge(); ctx.stroke();
+      ctx.strokeStyle = C.col; ctx.lineWidth = 0.9; ctx.globalAlpha = (0.25 + 0.35 * edge) * a; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h); ctx.moveTo(x1, y1); ctx.lineTo(x1, y1 - h); ctx.stroke();
+      if (mat === 'scale') { ctx.strokeStyle = C.col; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.35 * a; ctx.beginPath(); ctx.moveTo(x0, y0 - h * 0.45); ctx.quadraticCurveTo(mx, my - h * 0.45 - 5, x1, y1 - h * 0.45); ctx.stroke(); }
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+function shellTick(au, dt) { // light (frost, embers, grit) shed off the shell's top while it stands tall
+  const s = au.src, t = au.t;
+  if (t > 0.9 || Math.random() > dt * 40) return;
+  const q = rand(TAU), H = 58 * (1 - easeOut(K(t, 0.6, 1.15))), el = au._mat === 'stone' || au._mat === 'kite' ? 'phys' : au.el;
+  const C = au._C;
+  if (au._mat === 'stone') spawn({ type: 'flake', x: s.x + Math.cos(q) * 0.36, y: s.y + Math.sin(q) * 0.36, z: H, vx: Math.cos(q) * 0.6, vy: Math.sin(q) * 0.6, vz: rand(10, 40), g: 260, life: rand(0.35, 0.6), size: rand(1, 1.6), long: 1.1, rot: rand(TAU), vr: rand(-9, 9), ramp: ['#9a8c74', '#5a4e3e'], alpha: 1 });
+  else spawn({ type: 'ember', x: s.x + Math.cos(q) * 0.36, y: s.y + Math.sin(q) * 0.36, z: H, vz: rand(-10, 20), drag: 1, life: rand(0.3, 0.6), size: rand(0.6, 1), ramp: el === 'phys' ? ['#fff2d4', '#c8b898'] : C.mote, add: true, seed: q });
+  if (t < 0.6 && au._mat !== 'stone') light(s.x, s.y, 1.6, 0.5, 50, C.col);
+}
+// bones (Bone Armor, Bone Shield) or blades (Blade Barrier, Chakram Shield) spiralling up out of the floor into an orbit
+function bone(ctx, x, y, L, rot, a, glowCol) {
+  const ux = Math.cos(rot), uy = Math.sin(rot), nx = -uy, ny = ux;
+  if (glowCol) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, x, y, L * 1.8, glowCol, 0.22 * a); }
+  ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+  for (const [col, w, k] of [['#1a140c', 3.6, 2.1], ['#e6dcc2', 2, 1.4]]) { // a dark outline, then the bone: a shaft, two knobs each end
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = w; ctx.globalAlpha = 0.95 * a;
+    ctx.beginPath(); ctx.moveTo(x - ux * L, y - uy * L); ctx.lineTo(x + ux * L, y + uy * L); ctx.stroke();
+    ctx.beginPath();
+    for (const e of [-1, 1]) for (const f of [-1, 1]) { const cx = x + ux * L * e + nx * k * 0.55 * f, cy = y + uy * L * e + ny * k * 0.55 * f; ctx.moveTo(cx + k * 0.8, cy); ctx.arc(cx, cy, k * 0.8, 0, TAU); }
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#fffaf0'; ctx.lineWidth = 0.7; ctx.globalAlpha = 0.7 * a; ctx.beginPath(); ctx.moveTo(x - ux * L * 0.7, y - uy * L * 0.7 - 0.6); ctx.lineTo(x + ux * L * 0.7, y + uy * L * 0.7 - 0.6); ctx.stroke();
+}
+function blade(ctx, x, y, r, rot, a) {
+  ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+  for (const [col, w] of [['#10141a', 3.8], ['#b8c2d0', 2.2]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.globalAlpha = 0.95 * a; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.6, rot, -1.3, 1.3); ctx.stroke(); }
+  ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.7 * a; ctx.beginPath(); ctx.ellipse(x, y, r + 0.8, (r + 0.8) * 0.6, rot, -1, 1); ctx.stroke();
+}
+function drawOrbit(ctx, au, part) {
+  const s = au.src, C = au._C, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y), bl = au._kind === 'blades';
+  if (a <= 0.01) return;
+  const n = bl ? 4 : 6, sp = bl ? 3.4 : 1.2, form = easeOut3(K(t, 0, 0.7)), r = 62 - 40 * form, z0 = 3 + (bl ? 22 : 26) * form;
+  if (part === 'floor') { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, px, gy, 30, deep(bl ? '#c8d8f0' : C.col, 0.35), 0.14 * a); ctx.globalAlpha = 1; return; }
+  const front = part === 'front';
+  for (let i = 0; i < n; i++) {
+    const q = t * sp + (i * TAU) / n + (1 - form) * 4, sn = Math.sin(q);
+    if ((sn > 0) !== front) continue;
+    const x = px + Math.cos(q) * r, y = gy + sn * r * ISO - z0 - 3 * Math.sin(t * 2 + i * 1.7), dim = front ? 1 : 0.7;
+    if (bl) { // a smear along the orbit behind each blade
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#c8d8f0'; ctx.lineCap = 'round';
+      for (let m = 0; m < 3; m++) { ctx.lineWidth = 2.4 - m * 0.7; ctx.globalAlpha = 0.25 * (1 - m / 3) * a * dim; ctx.beginPath(); ctx.ellipse(px, gy - z0, r, r * ISO, 0, q - 0.25 - m * 0.22, q - m * 0.22); ctx.stroke(); }
+      blade(ctx, x, y, 6, t * 14 + i, a * dim);
+    } else bone(ctx, x, y, 5, q + PI / 2 + 0.5 * Math.sin(t * 1.3 + i), a * dim, C.col);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+
+// wind: gusts running round his feet, rising a little, tapering behind
+function drawGusts(ctx, au, part) {
+  const s = au.src, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y), dark = au.buff.fx === 'feather', front = part === 'front';
+  if (a <= 0.01) return;
+  if (part === 'floor') { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#2a2a24'; ctx.lineWidth = 3; ctx.globalAlpha = 0.14 * a; ellipse(ctx, px, gy + 1, 24); ctx.stroke(); ctx.globalAlpha = 1; return; }
+  ctx.lineCap = 'round';
+  for (let j = 0; j < 3; j++) {
+    const qh = t * 2.4 + (j * TAU) / 3, r = 24 + 4 * Math.sin(t * 1.3 + j * 2), z = 3 + 9 * (0.5 + 0.5 * Math.sin(t * 0.9 + j * 2.1));
+    for (let m = 0; m < 7; m++) {
+      const b0 = qh - m * 0.15, mid = b0 - 0.075, k = 1 - m / 7;
+      if ((Math.sin(mid) > 0) !== front) continue;
+      const lw = 0.5 + 2 * k;
+      if (dark) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#0a0e10'; ctx.lineWidth = lw + 0.6; ctx.globalAlpha = 0.45 * k * a; ctx.beginPath(); ctx.ellipse(px, gy - z + m * 0.6, r, r * ISO, 0, b0 - 0.15, b0); ctx.stroke(); }
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = dark ? PAL.shadow.col : WIND.col; ctx.lineWidth = dark ? lw * 0.4 : lw; ctx.globalAlpha = (dark ? 0.4 : 0.35) * k * a;
+      ctx.beginPath(); ctx.ellipse(px, gy - z + m * 0.6, r, r * ISO, 0, b0 - 0.15, b0); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function gustTick(au, dt) {
+  const s = au.src, dark = au.buff.fx === 'feather';
+  if (Math.random() > dt * 2) return;
+  const q0 = rand(TAU), r = 0.55, cx = s.x, cy = s.y;
+  spawn({ type: 'flake', x: cx + Math.cos(q0) * r, y: cy + Math.sin(q0) * r, z: rand(2, 10), vz: rand(4, 12), life: rand(0.7, 1.1), size: rand(1.2, 1.8), long: dark ? 3 : 2, rot: rand(TAU), vr: rand(-6, 6), ramp: dark ? ['#2a2632', '#141018'] : ['#c8c098', '#8a8460'], alpha: 0.85, q: q0,
+    upd: (p, dt) => { p.q += 3 * dt; p.x = s.x + Math.cos(p.q) * r; p.y = s.y + Math.sin(p.q) * r; return true; } });
+}
+
+function auraHook(ctx, au) {
+  const b = au.buff, s = au.src;
+  if (!b || !s || b.fx === 'note') return false; // (the Bard's songs keep his notation)
+  if (!newest(au)) return true;
+  const fx = b.fx || 'aura';
+  if (!au._kind) {
+    au._kind = auraKind(fx, au.el, s, b); au._C = palOf(au.el, s); au._mat = shieldMat(au.el, s.classId);
+    if (au._kind === 'ring') { // auras stacked on one hero: each its own ring
+      const L = (s._auRings = (s._auRings || []).filter((o) => o !== au && o.buff && o.buff.t > 0 && o.world && o.world.hazards.includes(o)));
+      au._R = 25 + 5 * Math.min(2, L.length); L.push(au);
+    }
+    const k = au._kind;
+    const part = (fn, p) => (c, a) => fn(c, a, p);
+    if (k === 'transform') companion(au, part(hugDraw, 'front'), hugTick, part(hugDraw, 'back'));
+    else if (k === 'shield') companion(au, part(drawPanes, 'front'), shellTick, part(drawPanes, 'back'));
+    else if (k === 'bone' || k === 'blades') companion(au, part(drawOrbit, 'front'), null, part(drawOrbit, 'back'));
+    else if (k === 'wind') companion(au, part(drawGusts, 'front'), gustTick, part(drawGusts, 'back'));
+    else companion(au, null, ringTick);
+  }
+  const k = au._kind, C = au._C, a = auA(au), t = au.t, [px, gy] = P(s.x, s.y);
+  if (a <= 0.01) return true;
+  if (k === 'shield') { drawPanes(ctx, au, 'floor'); if (!au._back) drawPanes(ctx, au, 'back'); }
+  else if (k === 'bone' || k === 'blades') { drawOrbit(ctx, au, 'floor'); if (!au._back) drawOrbit(ctx, au, 'back'); }
+  else if (k === 'wind') { onFloor(ctx, s.x, s.y, 1, () => drawGusts(ctx, au, 'floor')); if (!au._back) drawGusts(ctx, au, 'back'); }
+  else if (k === 'smoke') onFloor(ctx, s.x, s.y, 1, () => { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#06080a'; ctx.globalAlpha = 0.22 * a; ellipse(ctx, px, gy, 22); ctx.fill(); elemRing(ctx, 'shadow', PAL.shadow, px, gy, 22, 0.45 * a, t, 1); });
+  else {
+    const R = k === 'transform' ? 31 : au._R || 25, el = C === PAL.astral ? 'astral' : au.el;
+    onFloor(ctx, s.x, s.y, R / R2PX + 0.3, () => floorRing(ctx, au, el, C, px, gy, R, k === 'transform' ? a : 0.8 * a, t, k === 'transform'));
+    if (k === 'transform' && !au._back) hugDraw(ctx, au, 'back');
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  return true;
+}
+
+// ================================================================ the casts
+// a buff rolls out along the floor from his feet: a ring of its element, motes lifting where it passes
+class AuraPulse {
+  constructor(x, y, el, C, R, dur) { Object.assign(this, { x, y, el, C, R, dur, t: 0, add: false }); light(x, y, R + 1, 0.8, 20, C.col); }
+  update(dt) {
+    this.t += dt;
+    const k = this.t / this.dur;
+    if (k < 0.75) { const r = this.R * easeOut3(k); for (let i = 0; i < fxN(2); i++) { const q = rand(TAU); mote(this.el, this.C, this.x + Math.cos(q) * r, this.y + Math.sin(q) * r, 2, 0.9); } }
+    return this.t < this.dur;
+  }
+  draw(ctx) {
+    const k = this.t / this.dur, R = this.R * R2PX * easeOut3(k), [x, y] = P(this.x, this.y), a = Math.pow(1 - k, 1.3) * Math.min(1, k * 14), C = this.C;
+    onFloor(ctx, this.x, this.y, this.R + 0.3, () => {
+      ctx.globalCompositeOperation = 'lighter';
+      if (k < 0.35) floorGlow(ctx, x, y, 34 + R * 0.5, deep(C.col, 0.3), 0.32 * (1 - k / 0.35));
+      for (let j = 1; j <= 3; j++) { ctx.strokeStyle = deep(C.col, 0.2); ctx.lineWidth = 3; ctx.globalAlpha = 0.22 * a * (1 - j / 4) * fxK(); ellipse(ctx, x, y, Math.max(1, R - j * 4)); ctx.stroke(); } // the trailing band
+      elemRing(ctx, this.el, C, x, y, R, a, this.t, 1.6 * (1 - k) + 0.6);
+    });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+// a transformation: motes drawn in, a sigil inscribed under him, then a column rising round him, the sigil flaring,
+// a shockwave out along the floor (bending what it passes) and the element bursting out of the ring
+class Transform {
+  constructor(p, el, C, big) {
+    Object.assign(this, { p, el, C, t: 0, dur: 1.4, T0: 0.2, R: big ? 2.8 : 2.3, hit: false, x: p.x, y: p.y, sk: [] });
+    for (let i = 0; i < 16; i++) this.sk.push({ q: (i / 16) * TAU + rand(-0.2, 0.2), r: rand(14, 28), d: rand(0, 0.22), h: rand(90, 170), w: rand(1.4, 2.8) });
+    for (let i = 0; i < fxN(24); i++) { // anticipation: motes sucked in off the floor
+      const q = rand(TAU), d = rand(1, 1.8);
+      spawn({ type: 'ember', x: p.x + Math.cos(q) * d, y: p.y + Math.sin(q) * d, z: rand(2, 24), vx: (-Math.cos(q) * d) / 0.22, vy: (-Math.sin(q) * d) / 0.22, vz: rand(20, 60), life: 0.22, size: rand(0.7, 1.2), ramp: C.mote, add: true });
+    }
+    light(p.x, p.y, 2.5, 0.5, 30, C.col);
+  }
+  update(dt) {
+    this.t += dt;
+    const p = this.p; this.x = p.x; this.y = p.y;
+    if (!this.hit && this.t >= this.T0) { this.hit = true; flash(0.08); light(this.x, this.y, this.R + 2.5, 1.7, 40, this.C.col); burstOf(this.el, this.C, this.x, this.y, this.R); }
+    else if (this.hit && this.t < 1) { const f = 1 - this.t; light(this.x, this.y, this.R + 1, 1.1 * f, 40, this.C.col); light(this.x, this.y, 2, 1.1 * f, 140, this.C.col); }
+    return this.t < this.dur;
+  }
+  draw(ctx, part) {
+    const t = this.t, C = this.C, [x, y] = P(this.x, this.y), k1 = K(t, this.T0, this.T0 + 0.4), col = K(t, this.T0 - 0.05, this.T0 + 0.1) * (1 - K(t, this.T0 + 0.3, 1.2)), front = part === 'front';
+    if (part === 'floor') {
+      // the sigil under him: inscribed through the wind-up, flaring at the moment, fading slowly
+      const sw = easeOut(K(t, 0, this.T0)), fl = Math.exp(-Math.pow((t - this.T0) / 0.12, 2)), a = Math.min(1, t * 10) * (1 - K(t, 0.45, this.dur));
+      onFloor(ctx, this.x, this.y, this.R + 0.3, () => {
+        ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, 70, deep(C.col, 0.3), (0.2 + 0.4 * fl) * a);
+        sigil(ctx, x, y, 1.3 * R2PX, C, sw, a, t, fl);
+        if (k1 > 0 && k1 < 1) { const R = this.R * R2PX * easeOut3(k1), a1 = Math.pow(1 - k1, 1.2); for (let j = 1; j <= 3; j++) { ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(C.col, 0.2); ctx.lineWidth = 4; ctx.globalAlpha = 0.25 * a1 * (1 - j / 4) * fxK(); ellipse(ctx, x, y, Math.max(1, R - j * 6)); ctx.stroke(); } elemRing(ctx, this.el, C, x, y, R, a1, t, 2.4 * (1 - k1) + 0.8); }
+      });
+      return;
+    }
+    if (!front) {
+      const ch = 230 * easeOut3(K(t, this.T0 - 0.05, this.T0 + 0.22)); // the column, behind him: he stands dark against it
+      ctx.globalCompositeOperation = 'lighter'; shaft(ctx, x, y + 3, 62, ch, deep(C.col, 0.25), 0.55 * col); shaft(ctx, x, y + 2, 26, ch * 0.9, C.col, 0.5 * col);
+    } else if (k1 > 0.04 && k1 < 0.7) refractRing(ctx, x, y, this.R * R2PX * easeOut3(k1), 9, 0.07 * (1 - k1));
+    for (const s of this.sk) { // the streaks of the column round him, the near ones over him
+      if ((Math.sin(s.q) > 0) !== front) continue;
+      const kk = K(t, this.T0 + s.d * 0.4, this.T0 + 0.5 + s.d), lift = easeOut(K(t, this.T0 + 0.3 + s.d, this.T0 + 0.95 + s.d));
+      if (kk <= 0 || lift >= 1) continue;
+      const bx = x + Math.cos(s.q) * s.r, by = y + Math.sin(s.q) * s.r * ISO, zt = s.h * easeOut3(kk), zb = s.h * 0.85 * lift, len = zt - zb, a = (front ? 0.85 : 0.7) * (1 - lift) * Math.min(1, kk * 4);
+      if (len < 2) continue;
+      ctx.globalCompositeOperation = 'lighter';
+      streak(ctx, bx, by - (zt + zb) / 2, len, s.w, deep(C.col, 0.15), a, PI / 2);
+      streak(ctx, bx, by - (zt + zb) / 2 - len * 0.1, len * 0.7, s.w * 0.35, C.hot, a * 0.8, PI / 2);
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+/** a transformation's sigil: two rings drawn on by a sweep, an eight-point star between them, runes round the band */
+function sigil(ctx, x, y, R, C, sw, a, t, fl) {
+  if (sw <= 0 || a <= 0.01) return;
+  const path = () => {
+    ctx.beginPath();
+    ctx.arc(0, 0, R, -PI / 2, -PI / 2 + sw * TAU); ctx.moveTo(R * 0.8 * Math.cos(-PI / 2), R * 0.8 * Math.sin(-PI / 2)); ctx.arc(0, 0, R * 0.8, -PI / 2, -PI / 2 + sw * TAU);
+    const m = Math.floor(sw * 8);
+    for (let i = 0; i < m; i++) { const q0 = -PI / 2 + (i * TAU) / 8, q1 = q0 + (3 * TAU) / 8; ctx.moveTo(Math.cos(q0) * R * 0.8, Math.sin(q0) * R * 0.8); ctx.lineTo(Math.cos(q1) * R * 0.8, Math.sin(q1) * R * 0.8); }
+    for (let i = 0; i < Math.floor(sw * 12); i++) { const q = -PI / 2 + ((i + 0.5) * TAU) / 12 + t * 0.15; runePath(ctx, i * 5 + 1, Math.cos(q) * R * 0.9, Math.sin(q) * R * 0.9, 3.2, q + PI / 2); }
+  };
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, ISO); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = C.ink; ctx.lineWidth = 3.2; ctx.globalAlpha = 0.45 * a; ctx.translate(0, 1.4 / ISO); path(); ctx.stroke(); ctx.translate(0, -1.4 / ISO);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = deep(C.col, 0.25); ctx.lineWidth = 3; ctx.globalAlpha = Math.min(1, (0.35 + 0.4 * fl) * a * fxK()); path(); ctx.stroke();
+  ctx.strokeStyle = C.col; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.85 * a; path(); ctx.stroke();
+  if (fl > 0.05) { ctx.strokeStyle = C.hot; ctx.lineWidth = 0.7; ctx.globalAlpha = fl * a; path(); ctx.stroke(); }
+  ctx.restore();
+}
+/** the element bursting out of a transformation's ring */
+function burstOf(el, C, x, y, R) {
+  const n = fxN(22);
+  for (let i = 0; i < n; i++) {
+    const q = rand(TAU), d = rand(0.3, 0.8), sp = rand(1.2, 3.2), cx = x + Math.cos(q) * d, cy = y + Math.sin(q) * d, vx = Math.cos(q) * sp, vy = Math.sin(q) * sp;
+    switch (el) {
+      case 'fire': spawn({ type: 'tongue', x: cx, y: cy, z: 0, vx: vx * 0.3, vy: vy * 0.3, vz: rand(20, 50), drag: 2, life: rand(0.35, 0.6), size: rand(2.5, 4), ramp: ['#fff0b0', '#ffa030', '#e04408', '#6a1404'], v: randi(0, 2), alpha: 0.7, add: true, seed: q }); break;
+      case 'cold': spawn({ type: 'flake', x: cx, y: cy, z: rand(0, 6), vx, vy, vz: rand(60, 130), g: 280, drag: 1, life: rand(0.5, 0.8), size: rand(1.6, 2.6), long: 2.8, rot: rand(TAU), vr: rand(-10, 10), ramp: ['#ffffff', '#c8ecff', '#5a9ae0'] }); break;
+      case 'phys': spawn({ type: 'puff', x: cx, y: cy, z: 2, vx: vx * 0.8, vy: vy * 0.8, drag: 2.4, vz: rand(4, 12), life: rand(0.9, 1.4), size: rand(4, 6), size1: rand(12, 18), v: randi(0, 3), rot: rand(TAU), ramp: DUST, alpha: 0.32 }); break;
+      case 'shadow': spawn({ type: 'puff', x: cx, y: cy, z: 4, vx: vx * 0.8, vy: vy * 0.8, drag: 2.4, vz: rand(6, 16), life: rand(0.8, 1.2), size: rand(4, 6), size1: rand(10, 15), v: randi(0, 3), rot: rand(TAU), ramp: INKP, alpha: 0.45 }); break;
+      case 'blood': spawn({ type: 'puff', x: cx, y: cy, z: 4, vx: vx * 0.7, vy: vy * 0.7, drag: 2.4, vz: rand(6, 16), life: rand(0.7, 1.1), size: rand(3, 5), size1: rand(9, 13), v: randi(0, 3), rot: rand(TAU), ramp: ['#c01020', '#6a0410', '#2a0004'], alpha: 0.45, add: i % 3 === 0 }); break;
+      case 'poison': spawn({ type: 'puff', x: cx, y: cy, z: 3, vx: vx * 0.6, vy: vy * 0.6, drag: 2, vz: rand(8, 20), life: rand(0.8, 1.3), size: rand(3, 5), size1: rand(9, 14), v: randi(0, 3), rot: rand(TAU), ramp: ['#9ae840', '#4a9a18', '#1a4008'], alpha: 0.35, add: true }); break;
+      case 'light': spawn({ type: 'spark', x: cx, y: cy, z: rand(4, 30), vx: vx * 1.6, vy: vy * 1.6, vz: rand(-20, 80), g: 200, drag: 1.5, life: rand(0.2, 0.4), size: rand(0.8, 1.3), ramp: C.mote, hot: '#ffffff', add: true }); break;
+      default: spawn({ type: 'ember', x: cx, y: cy, z: rand(4, 40), vx: vx * 0.5, vy: vy * 0.5, vz: rand(30, 70), drag: 1.2, life: rand(0.6, 1), size: rand(0.8, 1.4), ramp: C.mote, add: true, seed: q });
+    }
+  }
+  if (el === 'cold') addDecal(x, y, '#bfe8ff', 1.1, 'frost', 0.45);
+  if (el === 'light') for (let i = 0; i < 3; i++) { const q = (i / 3) * TAU + rand(0.6); addFx(new SkyArc(x + Math.cos(q) * 0.5, y + Math.sin(q) * 0.5, C, 0.03 * i)); }
+}
+class SkyArc { // a forked bolt down out of the dark onto the ring
+  constructor(x, y, C, d) { Object.assign(this, { x, y, C, d, t: 0, add: true, segs: null }); }
+  update(dt) { this.t += dt; return this.t < this.d + 0.16; }
+  draw(ctx) {
+    const k = this.t - this.d;
+    if (k < 0) return;
+    const [x, y] = P(this.x, this.y);
+    if (!this.segs || (k > 0.05 && !this.re)) { this.re = k > 0.05; this.segs = forkBoltLite(x + rand(-20, 20), y - 170, x, y); }
+    drawBoltLite(ctx, this.segs, this.C, (1 - k / 0.16) * (k < 0.03 || k > 0.06 ? 1 : 0.5));
+  }
+}
+const forkBoltLite = (ax, ay, bx, by) => [jagPts(ax, ay, bx, by, 0.22, 8)];
+function drawBoltLite(ctx, segs, C, a) {
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [col, w, al] of [[C.deep, 5, 0.35], [C.col, 2.2, 0.8], ['#ffffff', 0.8, 1]]) { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.globalAlpha = al * a * (col === '#ffffff' ? 1 : fxK()); for (const p of segs) strokePts(ctx, p); }
+  ctx.globalAlpha = 1;
+}
+
+// a shout made visible: rings of air thrown out from his chest, warped and broken, settling onto the floor as they
+// spread, kicking dust off it; a fear shout leaves each foe it passes shivering in a contracting ripple
+class SoundWave {
+  constructor(src, x, y, R, el, C, fear) {
+    Object.assign(this, { src, x, y, R, el, C, fear, t: 0, add: false, hitSet: new Set(), targets: fear ? fear : null });
+    light(x, y, R, 0.6, 30, C.col);
+  }
+  update(dt) {
+    this.t += dt;
+    const k = K(this.t, 0, 0.42), r = this.R * easeOut(k);
+    if (k < 1) for (let i = 0; i < fxN(5); i++) { // dust kicked off the floor at the front
+      const q = rand(TAU), sp = rand(0.6, 1.4);
+      spawn({ type: 'puff', x: this.x + Math.cos(q) * r, y: this.y + Math.sin(q) * r, z: 1, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, drag: 2.5, vz: rand(3, 8), life: rand(0.5, 0.9), size: rand(3, 5), size1: rand(10, 15), v: randi(0, 3), rot: rand(TAU), ramp: this.el === 'fire' ? ['#6a4a30', '#3a2a1e', '#1a120c'] : ['#c8b898', '#8a7a60', '#4a4034'], alpha: 0.34 });
+      if (this.el === 'fire' && i === 0) spawn({ type: 'ember', x: this.x + Math.cos(q) * r, y: this.y + Math.sin(q) * r, z: rand(2, 14), vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(10, 30), drag: 1, life: rand(0.4, 0.8), size: rand(0.7, 1.1), ramp: PAL.fire.mote, add: true });
+    }
+    if (this.targets) for (const c of this.targets) if (!this.hitSet.has(c) && Math.hypot(c.x - this.x, c.y - this.y) <= r + 0.3) { this.hitSet.add(c); layered(new FearRipple(c, this.C), c); }
+    return this.t < 0.75;
+  }
+  draw(ctx, part) {
+    const [x, gy] = P(this.x, this.y), C = this.C, k0 = K(this.t, 0, 0.42);
+    if (part === 'back') return;
+    if (part === 'front') { if (k0 > 0.05 && k0 < 0.75) refractRing(ctx, x, gy, this.R * R2PX * easeOut(k0), 8, 0.06 * (1 - k0)); return; } // the air bends over the bodies it passes
+    onFloor(ctx, this.x, this.y, this.R + 0.3, () => {
+      for (let i = 0; i < 3; i++) {
+        const d = i * 0.08, k = K(this.t, d, d + 0.42 + i * 0.05);
+        if (k <= 0 || k >= 1) continue;
+        const R = this.R * R2PX * easeOut(k), z = 30 * Math.pow(1 - k, 2), a = Math.pow(1 - k, 1.1) * Math.min(1, k * 10) * (1 - i * 0.25), y = gy - z;
+        ctx.lineCap = 'round';
+        for (const [op, col, lw, al, dy] of [['source-over', C.ink, 4.5 * (1 - k) + 2, 0.4, 1.5], ['lighter', deep(C.col, 0.2), 7 * (1 - k) + 2, 0.55 * fxK(), 0], ['lighter', C.col, 3 * (1 - k) + 1, 0.6, 0], ['lighter', C.hot, 1.4 * (1 - k) + 0.5, 0.9, 0]]) {
+          ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw;
+          for (let j = 0; j < 20; j++) { // broken arcs, each bulging out of round (the air warping)
+            const q0 = (j / 20) * TAU + i * 0.4, g = clamp(0.75 + 0.7 * noise1(j * 0.9 + i * 7, 3 + this.t * 2), 0, 1), rr = Math.max(1, R + 4 * noise1(j * 1.3 + i * 3.1, 8) * Math.min(1, R / 20));
+            if (g < 0.15) continue;
+            ctx.globalAlpha = Math.min(1, al * a * g); ctx.beginPath(); ctx.ellipse(x, y + dy, rr, rr * ISO, 0, q0, q0 + (TAU / 20) * 0.82); ctx.stroke();
+          }
+        }
+      }
+    });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+class FearRipple { // rings contracting round a foe's body, shivering
+  constructor(c, C) { Object.assign(this, { c, C, t: 0 }); }
+  update(dt) { this.t += dt; return this.t < 0.6 && !this.c.dead; }
+  draw(ctx, part) {
+    if (part === 'floor') return;
+    const front = part === 'front', k = this.t / 0.6, c = this.c, [x, gy] = P(c.x, c.y), C = this.C, j = (1 - k) * 1.6;
+    for (let i = 0; i < 2; i++) {
+      const kk = (k + i * 0.35) % 1, r = 22 * (1 - kk) + 6, a = Math.sin(PI * kk) * (1 - k * 0.6), y = gy - 26 + rand(-j, j);
+      ctx.lineCap = 'round';
+      for (const [op, col, lw, al] of [['source-over', C.ink, 2.6, 0.3], ['lighter', C.col, 1.2, 0.7]]) {
+        ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = al * a;
+        ctx.beginPath(); ctx.ellipse(x + rand(-j, j), y, r * 0.75, r * 0.5, 0, front ? 0 : PI, front ? PI : TAU); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+// gusts wrapping round him and rising: tapered helix streaks, dust kicked out at his feet (feathers for a cloak of them)
+class Swirl {
+  constructor(p, fx) {
+    const dark = fx === 'feather';
+    Object.assign(this, { p, dark, t: 0, g: [] });
+    for (let i = 0; i < 6; i++) this.g.push({ q0: (i / 6) * TAU + rand(-0.3, 0.3), w: rand(7, 9.5), r0: rand(28, 38), d: rand(0, 0.16), rise: rand(60, 90) });
+    for (let i = 0; i < fxN(10); i++) { const q = rand(TAU), sp = rand(1, 1.8); spawn({ type: 'puff', x: p.x + Math.cos(q) * 0.3, y: p.y + Math.sin(q) * 0.3, z: 1, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, drag: 2.5, vz: rand(2, 6), life: rand(0.6, 1), size: rand(3, 4), size1: rand(8, 12), v: randi(0, 3), rot: rand(TAU), ramp: DUST, alpha: 0.24 }); }
+    const n = fxN(dark ? 14 : 6), px = p.x, py = p.y;
+    for (let i = 0; i < n; i++) {
+      const q0 = rand(TAU), r0 = rand(0.4, 0.7);
+      spawn({ type: 'flake', x: px, y: py, z: rand(2, 20), vz: rand(30, 70), g: 30, life: rand(0.7, 1.1), size: rand(1.4, 2.2), long: dark ? 3.2 : 2, rot: rand(TAU), vr: rand(-8, 8), ramp: dark ? ['#2a2632', '#141018', '#08060a'] : ['#d8d0a8', '#9a9470'], alpha: 0.9, q: q0, rr: r0,
+        upd: (pp, dt) => { pp.q += 7 * dt; pp.rr += 0.5 * dt; pp.x = p.x + Math.cos(pp.q) * pp.rr; pp.y = p.y + Math.sin(pp.q) * pp.rr; return true; } });
+    }
+  }
+  update(dt) { this.t += dt; if (this.t < 0.6) light(this.p.x, this.p.y, 1.8, 0.45, 60, this.dark ? PAL.shadow.col : WIND.col); return this.t < 0.85; }
+  draw(ctx, part) {
+    if (part === 'floor') return;
+    const [px, gy] = P(this.p.x, this.p.y), t = this.t, front = part === 'front';
+    ctx.lineCap = 'round';
+    for (const g of this.g) {
+      const k = K(t, g.d, g.d + 0.65);
+      if (k <= 0 || k >= 1) continue;
+      const qh = g.q0 + g.w * (t - g.d), r = g.r0 * (1 - 0.4 * k), zh = 4 + g.rise * easeOut(k), a = Math.sin(PI * k);
+      for (let m = 0; m < 9; m++) {
+        const b0 = qh - m * 0.17, mid = b0 - 0.085, kk = 1 - m / 9, y = gy - (zh - m * 3.2);
+        if ((Math.sin(mid) > 0) !== front) continue;
+        if (this.dark) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#08080c'; ctx.lineWidth = 2.6 * kk + 0.5; ctx.globalAlpha = 0.5 * kk * a; ctx.beginPath(); ctx.ellipse(px, y, r, r * ISO, 0, b0 - 0.17, b0); ctx.stroke(); }
+        if (!this.dark) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = WIND.ink; ctx.lineWidth = 3.4 * kk + 1; ctx.globalAlpha = 0.18 * kk * a; ctx.beginPath(); ctx.ellipse(px, y + 1.2, r, r * ISO, 0, b0 - 0.17, b0); ctx.stroke(); }
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = this.dark ? PAL.shadow.col : WIND.col; ctx.lineWidth = (this.dark ? 0.9 : 4) * kk + 0.6; ctx.globalAlpha = (this.dark ? 0.5 : 0.8) * kk * a * fxK();
+        ctx.beginPath(); ctx.ellipse(px, y, r, r * ISO, 0, b0 - 0.17, b0); ctx.stroke();
+        if (!this.dark && m === 0) { ctx.strokeStyle = WIND.hot; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.6 * a; ctx.stroke(); }
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+
+// a smoke bomb: a flash and a crack at the centre, then grey puffs rolling out to the cloud's edge and billowing up
+class FlashPop {
+  constructor(x, y, r) { Object.assign(this, { x, y, r, t: 0, add: false }); light(x, y, 3, 1.6, 20, '#ffd8a0'); }
+  update(dt) { this.t += dt; return this.t < 0.6; }
+  draw(ctx) {
+    const [x, y] = P(this.x, this.y), t = this.t;
+    if (t < 0.12) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, x, y - 8, 34 * (1 - t / 0.12) + 10, '#ff9a40', 0.5 * (1 - t / 0.12)); }
+    const k = K(t, 0, 0.35), R = this.r * R2PX * easeOut3(k);
+    if (k < 1) onFloor(ctx, this.x, this.y, this.r + 0.2, () => { groove(ctx, x, y, R, '#0a0a0c', 0.4 * (1 - k), 3); ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#9a948c'; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.55 * (1 - k); ellipse(ctx, x, y, R); ctx.stroke(); });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+  drawCore(ctx) { if (this.t < 0.05) { const [x, y] = P(this.x, this.y); ctx.globalCompositeOperation = 'lighter'; hot(ctx, x, y - 8, 9, '#fff4e0', 1 - this.t / 0.05); ctx.globalAlpha = 1; } }
+}
+function smokeBomb(x, y, r, n = 40, bang = true) {
+  if (bang) {
+    addFx(new FlashPop(x, y, r));
+    for (let i = 0; i < fxN(10); i++) { const q = rand(TAU), sp = rand(2, 4.5); spawn({ type: 'spark', x, y, z: 6, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(30, 110), g: 320, drag: 1.2, life: rand(0.2, 0.4), size: rand(0.8, 1.2), ramp: ['#ffe0a0', '#ff8a30', '#a03008'], hot: '#fff4d0', add: true }); }
+  }
+  n = fxN(n);
+  for (let i = 0; i < n; i++) { // a rolling front, coasting to rest across the cloud (drag D: it travels v / D)
+    const q = rand(TAU), d = r * Math.sqrt(rand(0.04, 1)) * 0.85, D = 2.8;
+    spawn({ type: 'puff', x, y, z: rand(2, 8), vx: Math.cos(q) * d * D, vy: Math.sin(q) * d * D, drag: D, vz: rand(2, 9), life: rand(1.6, 2.6), size: rand(6, 9), size1: rand(18, 28), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.5, 0.5), ramp: SMOKE, alpha: rand(0.55, 0.72) });
+  }
+  const ne = bang ? Math.round(n / 2) : 0;
+  for (let i = 0; i < ne; i++) { // the rolling edge: the cloud's rim is the zone's
+    const q = (i / ne) * TAU + rand(-0.1, 0.1), d = r * rand(0.82, 0.95), D = 3.2;
+    spawn({ type: 'puff', x, y, z: rand(1, 5), vx: Math.cos(q) * d * D, vy: Math.sin(q) * d * D, drag: D, vz: rand(1, 5), life: rand(1.4, 2.2), size: rand(5, 7), size1: rand(14, 20), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.6, 0.6), ramp: SMOKE, alpha: rand(0.5, 0.65) });
+  }
+  for (let i = 0; i < fxN(Math.round(n / 5)); i++) { const q = rand(TAU), d = rand(0, r * 0.4); spawn({ type: 'puff', x: x + Math.cos(q) * d, y: y + Math.sin(q) * d, z: rand(8, 20), vz: rand(8, 18), life: rand(1.6, 2.4), size: rand(9, 12), size1: rand(24, 32), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.3, 0.3), ramp: SMOKE, alpha: 0.55 }); } // the billow
+}
+
+// ================================================================ heals
+// a soft column of green-gold light, motes rising in it, a ring of the element's tokens (leaves, crosses, drops,
+// bubbles, bones, cogs) spiralling up round him; he is lit, not whited out
+const HEALS = {
+  holy: { col: '#ffe48a', mote: ['#fffbe0', '#ffe48a', '#b8d860'], tok: 'cross', tc: '#fff2b0' },
+  phys: { col: '#a8f070', mote: ['#f0ffd8', '#a8f070', '#4aa020'], tok: 'leaf', tc: '#8ee050' },
+  blood: { col: '#ff6a6a', mote: ['#ffd8d0', '#ff5a5a', '#a01020'], tok: 'drop', tc: '#e82838' },
+  acid: { col: '#6ab8ff', mote: ['#e0f4ff', '#6ab8ff', '#1a48c0'], tok: 'bubble', tc: '#a8dcff' },
+  shadow: { col: '#7affd0', mote: ['#e8fff6', '#7affd0', '#1a8a6a'], tok: 'bone', tc: '#e6dcc2' },
+  gunner: { col: '#a8f070', mote: ['#ffffff', '#ffd070', '#ff8a20'], tok: 'cog', tc: '#ffd070' },
+};
+class HealColumn {
+  constructor(p, H) {
+    Object.assign(this, { p, H, t: 0, dur: 1.15, q0: rand(TAU) });
+    light(p.x, p.y, 2.4, 0.75, 34, H.col);
+    for (let i = 0; i < fxN(20); i++) { const q = rand(TAU), d = Math.sqrt(Math.random()) * 0.45; spawn({ type: 'ember', x: p.x + Math.cos(q) * d, y: p.y + Math.sin(q) * d, z: rand(0, 20), vz: rand(26, 60), drag: 0.6, life: rand(0.6, 1.1), size: rand(0.6, 1.1), ramp: H.mote, add: true, seed: q }); }
+    if (H.tok === 'cog') for (let i = 0; i < fxN(8); i++) { const q = rand(TAU), sp = rand(1, 2.4); spawn({ type: 'spark', x: p.x, y: p.y, z: 26, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(20, 80), g: 300, drag: 1, life: rand(0.25, 0.45), size: 1, ramp: ['#ffe0a0', '#ff8a30'], hot: '#fff4d0', add: true }); }
+  }
+  update(dt) { // the column lights what it stands in, high up too (the dark would swallow it above his head)
+    this.t += dt;
+    if (this.t < 0.9) { const f = 1 - this.t / 0.9; light(this.p.x, this.p.y, 2.2, 0.6 * f, 34, this.H.col); light(this.p.x, this.p.y, 1.7, 0.8 * f, 120, this.H.col); }
+    return this.t < this.dur;
+  }
+  draw(ctx, part) {
+    const t = this.t, H = this.H, [px, gy] = P(this.p.x, this.p.y), a = Math.min(1, t / 0.12) * (1 - K(t, 0.55, this.dur)), front = part === 'front';
+    if (part === 'floor') { onFloor(ctx, this.p.x, this.p.y, 1, () => { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, px, gy, 44, deep(H.col, 0.3), 0.4 * a); }); return; }
+    ctx.globalCompositeOperation = 'lighter';
+    if (!front) { shaft(ctx, px, gy + 3, 50, 175, deep(H.col, 0.25), 0.6 * a); shaft(ctx, px, gy + 2, 20, 150, H.col, 0.4 * a); } // behind him
+    else shaft(ctx, px, gy + 2, 22, 110, deep(H.col, 0.3), 0.16 * a); // a little over him: lit, not hidden
+    const n = 9;
+    for (let i = 0; i < n; i++) { // the ring of tokens spiralling up
+      const d = (i % 3) * 0.06, k = K(t, d, d + 0.95), q = this.q0 + (i * TAU) / n + k * 3.2, sn = Math.sin(q);
+      if (k <= 0 || k >= 1 || (sn > 0) !== front) continue;
+      const r = 26 - 12 * k, x = px + Math.cos(q) * r, y = gy + sn * r * ISO - (4 + 66 * easeOut(k)), al = Math.sin(PI * Math.min(1, k * 1.2)) * (front ? 1 : 0.7);
+      token(ctx, H.tok, x, y, H.tc, al, q + t * 3);
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+function token(ctx, tok, x, y, col, a, rot) {
+  ctx.globalCompositeOperation = 'lighter'; glow(ctx, x, y, 7, col, 0.35 * a);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  switch (tok) {
+    case 'cross': ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#3a2808'; ctx.lineWidth = 3; ctx.globalAlpha = 0.5 * a; plus(ctx, x, y + 0.6, 3.2); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.globalAlpha = a; plus(ctx, x, y, 3.2); break;
+    case 'leaf': {
+      const c = Math.cos(rot), s = Math.sin(rot) * 0.5;
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#2a6a10'; ctx.globalAlpha = 0.9 * a; ctx.beginPath(); ctx.moveTo(x - c * 4, y - s * 4); ctx.quadraticCurveTo(x - s * 4, y + c * 2.4, x + c * 4, y + s * 4); ctx.quadraticCurveTo(x + s * 4, y - c * 2.4, x - c * 4, y - s * 4); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = col; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.9 * a; ctx.beginPath(); ctx.moveTo(x - c * 3.6, y - s * 3.6); ctx.lineTo(x + c * 3.6, y + s * 3.6); ctx.stroke();
+      break;
+    }
+    case 'drop': ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#5a0008'; ctx.globalAlpha = 0.8 * a; ctx.beginPath(); ctx.moveTo(x, y - 4.2); ctx.quadraticCurveTo(x + 3, y, x, y + 2.4); ctx.quadraticCurveTo(x - 3, y, x, y - 4.2); ctx.fill(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col; ctx.globalAlpha = 0.8 * a; ctx.beginPath(); ctx.arc(x - 0.6, y, 1.3, 0, TAU); ctx.fill(); break;
+    case 'bubble': ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.globalAlpha = 0.85 * a; ctx.beginPath(); ctx.arc(x, y, 2.6, 0, TAU); ctx.stroke(); hot(ctx, x - 0.9, y - 0.9, 1.1, '#ffffff', 0.8 * a); break;
+    case 'bone': bone(ctx, x, y, 3.2, rot, a, null); break;
+    default: { // a little cog
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#2a1a04'; ctx.lineWidth = 3.2; ctx.globalAlpha = 0.5 * a; ctx.beginPath(); ctx.arc(x, y + 0.6, 2.4, 0, TAU); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.globalAlpha = a; ctx.beginPath(); ctx.arc(x, y, 2.4, 0, TAU);
+      for (let i = 0; i < 6; i++) { const q = rot + (i * TAU) / 6; ctx.moveTo(x + Math.cos(q) * 2.4, y + Math.sin(q) * 2.4); ctx.lineTo(x + Math.cos(q) * 3.8, y + Math.sin(q) * 3.8); }
+      ctx.stroke();
+    }
+  }
+}
+function plus(ctx, x, y, s) { ctx.beginPath(); ctx.moveTo(x - s, y); ctx.lineTo(x + s, y); ctx.moveTo(x, y - s * 1.2); ctx.lineTo(x, y + s * 1.2); ctx.stroke(); }
+
+// ================================================================ summon arrivals (one per kind of summon)
+const ARRIVE = {
+  skeleton: 'bone', ghoul: 'bone', revive: 'bone', wraith: 'bone', abomination: 'bone', blade: 'bone',
+  totem: 'earth', ancient: 'earth', golem: 'earth', scarecrow: 'earth', cauldron: 'earth', hive: 'earth', bear: 'earth',
+  slime: 'goo', grub: 'goo', dragon: 'flame', hydra: 'flame', lantern: 'flame',
+  knight: 'banner', banner: 'banner', guardian: 'banner', tesla: 'tech', turret: 'tech', drone: 'tech', mech: 'tech', drum: 'tech',
+  bird: 'feather', clone: 'mirror',
+};
+const arrivePal = (kind, el, src) => (kind === 'bone' && (el === 'phys' || el === 'shadow') ? SOUL : kind === 'tech' && el === 'phys' ? TECH : kind === 'earth' && el === 'phys' ? EARTH : palOf(el, src));
+class Arrival {
+  constructor(kind, x, y, R, el, C, n, src) {
+    Object.assign(this, { kind, x, y, R, el, C, n, w: src && src.world, t: 0, dur: { bone: 1.15, earth: 1.2, goo: 1.1, flame: 1, banner: 1, tech: 0.9, feather: 1, mirror: 0.8 }[kind] || 0.9, spawned: 0, cr: null, drops: null });
+    light(x, y, R + 1.5, 1, 30, C.col);
+    const N = (m) => fxN(m + Math.min(6, n) * 2);
+    if (kind === 'bone') {
+      for (let i = 0; i < N(8); i++) { const q = rand(TAU), sp = rand(0.3, 1.1); spawn({ type: 'flake', x: x + rand(-0.25, 0.25), y: y + rand(-0.25, 0.25), z: 2, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(70, 140), g: 320, life: rand(0.5, 0.8), size: rand(1.3, 2), long: 2.4, rot: rand(TAU), vr: rand(-12, 12), ramp: BONE, alpha: 1 }); }
+      for (let i = 0; i < fxN(6); i++) { const q = rand(TAU), d = rand(0, R * 0.6); spawn({ type: 'puff', x: x + Math.cos(q) * d, y: y + Math.sin(q) * d, z: 2, vz: rand(4, 10), life: rand(0.8, 1.2), size: rand(4, 6), size1: rand(10, 15), v: randi(0, 3), rot: rand(TAU), ramp: INKP, alpha: 0.35 }); }
+    } else if (kind === 'earth') {
+      this.cr = [];
+      for (let i = 0; i < 7; i++) { const q = (i / 7) * TAU + rand(-0.3, 0.3), L = R * R2PX * rand(0.65, 1.05); this.cr.push(jagPts(0, 0, Math.cos(q) * L, Math.sin(q) * L * ISO, 0.28, 5)); }
+      for (let i = 0; i < N(8); i++) { const q = rand(TAU), sp = rand(0.4, 1.4); spawn({ type: 'flake', x, y, z: 2, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(80, 160), g: 360, life: rand(0.5, 0.9), size: rand(1.5, 2.4), long: 1.2, rot: rand(TAU), vr: rand(-10, 10), ramp: ['#8a7a60', '#5a4a38', '#3a2e22'], alpha: 1 }); }
+      for (let i = 0; i < fxN(8); i++) { const q = rand(TAU), sp = rand(0.6, 1.4); spawn({ type: 'puff', x, y, z: 2, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, drag: 2.2, vz: rand(4, 12), life: rand(0.8, 1.3), size: rand(4, 6), size1: rand(11, 16), v: randi(0, 3), rot: rand(TAU), ramp: DUST, alpha: 0.32 }); }
+      addDecal(x, y, 'rgba(12,9,6,0.5)', 0.7, 'scorch', 0.5);
+    } else if (kind === 'goo') {
+      this.drops = [];
+      for (let i = 0; i < fxN(16); i++) { const q = rand(TAU), sp = i < 5 ? rand(0.2, 0.5) : rand(0.8, 2.2); this.drops.push({ x, y, z: 4, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: i < 5 ? rand(120, 170) : rand(50, 110), s: rand(1.6, 3.2), lt: -1 }); }
+      for (let i = 0; i < 3; i++) spawn({ type: 'pop', x, y, z: 0, life: 0.4 + i * 0.12, size: 3, size1: R * R2PX * (0.6 + i * 0.25), ramp: [C.hot, C.col], alpha: 0.75, w: 2 });
+    } else if (kind === 'flame') {
+      addDecal(x, y, 'rgba(14,8,4,0.55)', 0.8, 'scorch', 0.6);
+    } else if (kind === 'tech') {
+      for (let i = 0; i < N(10); i++) { const q = rand(TAU), sp = rand(1, 3); spawn({ type: 'spark', x, y, z: rand(4, 14), vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(40, 120), g: 280, drag: 1, life: rand(0.25, 0.55), size: rand(0.8, 1.3), ramp: ['#ffffff', C.col, C.deep], hot: '#ffffff', add: true }); }
+    } else if (kind === 'feather') {
+      const dark = el === 'shadow';
+      for (let i = 0; i < N(10); i++) { const q = rand(TAU), sp = rand(0.6, 1.8); spawn({ type: 'flake', x, y, z: rand(6, 26), vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(30, 80), g: 50, drag: 1.6, life: rand(0.9, 1.4), size: rand(1.6, 2.4), long: 3.2, rot: rand(TAU), vr: rand(-7, 7), ramp: dark ? ['#2a2234', '#141018', '#0a080c'] : ['#fff8e0', '#e8d8b0', '#a89470'], alpha: 0.95 }); }
+    }
+    if (kind !== 'goo' && kind !== 'tech') for (let i = 0; i < fxN(kind === 'bone' ? 14 : 8); i++) { const q = rand(TAU), d = rand(0, R * 0.7); spawn({ type: 'ember', x: x + Math.cos(q) * d, y: y + Math.sin(q) * d, z: 2, vz: rand(28, 60), drag: 1.2, life: rand(0.7, 1.2), size: rand(0.8, 1.3), ramp: C.mote, add: true, seed: q }); }
+  }
+  update(dt) {
+    this.t += dt;
+    const { x, y, t, C } = this;
+    if (this.kind === 'flame' && t < 0.45) { // tongues swirling up round the spot
+      for (let want = Math.floor((t / 0.45) * fxN(24)); this.spawned < want; this.spawned++) {
+        const q0 = rand(TAU), r0 = this.R * rand(0.5, 0.85);
+        spawn({ type: 'tongue', x: x + Math.cos(q0) * r0, y: y + Math.sin(q0) * r0, z: 0, vz: rand(30, 60), life: rand(0.45, 0.65), size: rand(2.4, 3.6), ramp: ['#fff0b0', '#ffb030', '#f05a08', '#7a1a04'], v: randi(0, 2), alpha: 0.75, add: true, seed: q0, q: q0, rr: r0,
+          upd: (p, d) => { p.q += 6.5 * d; p.rr = Math.max(0.05, p.rr - 0.7 * d); p.x = x + Math.cos(p.q) * p.rr; p.y = y + Math.sin(p.q) * p.rr; return true; } });
+        if (this.spawned % 2) spawn({ type: 'ember', x: x + Math.cos(q0) * r0, y: y + Math.sin(q0) * r0, z: 4, vz: rand(30, 60), drag: 1, life: rand(0.6, 1), size: rand(0.7, 1.1), ramp: PAL.fire.mote, add: true, seed: q0 });
+      }
+    }
+    if (this.drops) for (const d of this.drops) {
+      if (d.lt >= 0) continue;
+      d.vz -= 380 * dt; d.z += d.vz * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+      if (d.z <= 0) { d.z = 0; d.lt = t; const m = this.w && this.w.map; if (m && !m.isFloor(d.x, d.y)) d.lt = -2; } // (none land in a wall)
+    }
+    if (t < 0.5 && this.kind !== 'goo') { light(x, y, this.R + 1, 0.8 * (1 - t / 0.5), 30, C.col); if (this.kind === 'banner' || this.kind === 'earth') light(x, y, 1.5, 0.8 * (1 - t / 0.5), 110, C.col); }
+    return t < this.dur;
+  }
+  draw(ctx, part) {
+    if (part === 'back') return;
+    const front = part === 'front', { x: tx, y: ty, t, C, R: Rt } = this, [x, y] = P(tx, ty), R = Rt * R2PX, a = Math.min(1, t * 14) * (1 - K(t, this.dur * 0.55, this.dur));
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    switch (this.kind) {
+      case 'bone': { // a circle of the dead's souls inscribed in the floor, bones thrown up out of it
+        if (front) { const fl = Math.exp(-Math.pow((t - 0.25) / 0.1, 2)); ctx.globalCompositeOperation = 'lighter'; streak(ctx, x, y - 34, 74, 2.4, deep(C.col, 0.2), 0.6 * fl, PI / 2); streak(ctx, x, y - 34, 50, 0.8, C.hot, 0.6 * fl, PI / 2); break; }
+        onFloor(ctx, tx, ty, Rt + 0.3, () => {
+          ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = C.ink; ctx.globalAlpha = 0.42 * a; ellipse(ctx, x, y, R * 0.92); ctx.fill();
+          ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R * 0.9, deep(C.col, 0.3), 0.3 * a);
+          circleGlyph(ctx, x, y, R * 0.85, C, easeOut(K(t, 0, 0.28)), a, t, 6);
+        });
+        break;
+      }
+      case 'earth': { // the floor cracks open, light seeping up the seams, a pillar of it rising
+        if (front) {
+          const hk = easeOut3(K(t, 0.04, 0.28)), pa = 1 - K(t, 0.3, 0.95), h = 140 * hk;
+          ctx.globalCompositeOperation = 'lighter'; shaft(ctx, x, y + 2, 26, h, deep(C.col, 0.15), 0.55 * pa); streak(ctx, x, y - h / 2, h, 1, C.hot, 0.5 * pa, PI / 2);
+          break;
+        }
+        const fr = easeOut3(K(t, 0, 0.16)), seam = Math.min(1, t * 8) * (1 - K(t, 0.25, 0.9));
+        onFloor(ctx, tx, ty, Rt + 0.3, () => {
+          ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R * 0.8, deep(C.col, 0.3), 0.35 * seam);
+          ctx.translate(x, y);
+          for (const [op, col, lw, al] of [['source-over', '#0c0806', 2.6, 0.85 * a], ['lighter', deep(C.col, 0.2), 2.2, 0.6 * seam], ['lighter', C.hot, 0.8, 0.9 * seam]]) { ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = Math.min(1, al); for (const p of this.cr) strokePts(ctx, p, fr); }
+          ctx.translate(-x, -y);
+        });
+        break;
+      }
+      case 'goo': { // blobs of ooze thrown out on arcs, splatting flat where they land
+        const body = mixHex(C.col, '#000000', 0.3), rim = mixHex(C.col, '#000000', 0.75);
+        if (!front) onFloor(ctx, tx, ty, Rt + 1, () => { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R, deep(C.col, 0.3), 0.3 * a); });
+        for (const d of this.drops) {
+          if (d.lt === -2 || (d.lt >= 0) === front) continue;
+          const [dx, dy] = P(d.x, d.y, d.z), s = d.s, fa = d.lt >= 0 ? a * (1 - K(t - d.lt, 0.3, 0.7)) : 1;
+          if (fa <= 0.01) continue;
+          const st = d.lt >= 0 ? 0 : Math.min(0.7, Math.abs(d.vz) / 300);
+          ctx.globalCompositeOperation = 'source-over';
+          if (d.lt >= 0) { ctx.fillStyle = rim; ctx.globalAlpha = 0.6 * fa; ctx.beginPath(); ctx.ellipse(dx, dy, s * 1.9, s * 0.75, 0, 0, TAU); ctx.fill(); ctx.fillStyle = body; ctx.globalAlpha = 0.75 * fa; ctx.beginPath(); ctx.ellipse(dx, dy - 0.4, s * 1.5, s * 0.55, 0, 0, TAU); ctx.fill(); }
+          else { ctx.fillStyle = rim; ctx.globalAlpha = 0.9; ctx.beginPath(); ctx.ellipse(dx, dy, s + 0.8, s * (1 + st) + 0.8, 0, 0, TAU); ctx.fill(); ctx.fillStyle = body; ctx.beginPath(); ctx.ellipse(dx, dy, s, s * (1 + st), 0, 0, TAU); ctx.fill(); }
+          ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = C.hot; ctx.globalAlpha = 0.75 * fa; ctx.beginPath(); ctx.arc(dx - s * 0.35, dy - s * 0.4, Math.max(0.6, s * 0.35), 0, TAU); ctx.fill();
+        }
+        break;
+      }
+      case 'flame': { // a ring of fire on the floor round a heat haze
+        if (front) { if (t > 0.08 && t < 0.6) shimmer(ctx, x - 30, y - 90, 60, 90, 1.6, t); break; }
+        const k = easeOut3(K(t, 0, 0.35));
+        onFloor(ctx, tx, ty, Rt + 0.3, () => { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R * 1.1, deep(C.col, 0.3), 0.4 * a); elemRing(ctx, 'fire', C, x, y, R * k, a, t, 2); });
+        break;
+      }
+      case 'banner': { // a beam of light down onto the spot, a crest flaring in it
+        const fl = Math.exp(-Math.pow((t - 0.2) / 0.08, 2)), pa = 1 - K(t, 0.25, 0.85);
+        if (front) {
+          ctx.globalCompositeOperation = 'lighter'; shaft(ctx, x, y + 2, 26, 220, deep(C.col, 0.15), 0.5 * pa * Math.min(1, t * 8));
+          star(ctx, x, y - 38, 24, C.col, 0.7 * fl, 0); star(ctx, x, y - 38, 10, C.hot, 0.8 * fl, PI / 4);
+          break;
+        }
+        onFloor(ctx, tx, ty, Rt + 0.3, () => {
+          ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R, deep(C.col, 0.3), 0.35 * a);
+          elemRing(ctx, 'holy', C, x, y, R * easeOut3(K(t, 0.1, 0.4)), a, t, 1.4);
+          ctx.setLineDash([6, 5]); ctx.lineDashOffset = -t * 20; ctx.strokeStyle = C.col; ctx.lineWidth = 1; ctx.globalAlpha = 0.45 * a; ellipse(ctx, x, y, R * 0.7); ctx.stroke(); ctx.setLineDash([]);
+        });
+        break;
+      }
+      case 'tech': { // corner brackets closing in on the spot, a dashed ring turning: deployed
+        if (front) { const fl = 1 - K(t, 0, 0.18); ctx.globalCompositeOperation = 'lighter'; streak(ctx, x, y - 24, 56, 1.6, C.col, 0.7 * fl, PI / 2); hot(ctx, x, y - 6, 6, C.hot, 0.6 * fl); break; }
+        const k = easeOut3(K(t, 0, 0.3)), b = Rt * (1.7 - 0.7 * k), rot = (1 - k) * 0.5;
+        onFloor(ctx, tx, ty, Rt * 1.8, () => {
+          ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R, deep(C.col, 0.3), 0.3 * a);
+          const cs = [0, 1, 2, 3].map((i) => { const q = rot + PI / 4 + (i * PI) / 2; return [Math.cos(q) * b * Math.SQRT2, Math.sin(q) * b * Math.SQRT2]; }); // the square's corners (tiles)
+          const ex = (u, v, dy) => [x + (u - v) * HW, y + (u + v) * HH + dy];
+          const pts = (op, col, lw, al, dy) => {
+            ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.globalAlpha = al; ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+              const [cx, cy] = cs[i], [ax, ay] = cs[(i + 3) % 4], [bx, by] = cs[(i + 1) % 4];
+              const p0 = ex(cx + (ax - cx) * 0.28, cy + (ay - cy) * 0.28, dy), p1 = ex(cx, cy, dy), p2 = ex(cx + (bx - cx) * 0.28, cy + (by - cy) * 0.28, dy);
+              ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
+            }
+            ctx.stroke();
+          };
+          pts('source-over', C.ink, 3, 0.5 * a, 1); pts('lighter', C.col, 1.6, 0.85 * a, 0); pts('lighter', C.hot, 0.6, 0.7 * a, 0);
+          ctx.setLineDash([3, 5]); ctx.lineDashOffset = t * 30; ctx.strokeStyle = C.col; ctx.lineWidth = 1; ctx.globalAlpha = 0.5 * a; ellipse(ctx, x, y, R * 0.75); ctx.stroke(); ctx.setLineDash([]);
+        });
+        break;
+      }
+      case 'feather': { // a gust ring blowing out with the feathers
+        if (front) break;
+        const k = easeOut(K(t, 0, 0.5));
+        onFloor(ctx, tx, ty, Rt + 0.4, () => elemRing(ctx, 'phys', el2(this.el), x, y, R * (0.4 + 0.6 * k), (1 - k) * a, t, 1.2));
+        break;
+      }
+      case 'mirror': { // slivers of glass flickering upright on the spot, the air bending
+        if (!front) { onFloor(ctx, tx, ty, Rt + 0.3, () => elemRing(ctx, 'arcane', C, x, y, R * easeOut3(K(t, 0, 0.3)), a, t, 1.2)); break; }
+        if (t < 0.4) shimmer(ctx, x - 30, y - 84, 60, 84, 2.2, t);
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 5; i++) { const ox = (i - 2) * 9 + noise1(i * 3 + t * 4, 2) * 3, fl = clamp(0.5 + noise1(i * 5.3 + t * 9, 4), 0, 1), h = 50 + ((i * 17) % 30); streak(ctx, x + ox, y - h / 2 - 4, h, 1.1, i % 2 ? C.alt || C.hot : C.col, 0.7 * fl * a, PI / 2); }
+        break;
+      }
+      default: { // a spirit: a ring of its element opening, a soft flare rising out of it
+        if (front) { const fl = Math.exp(-Math.pow((t - 0.15) / 0.12, 2)); ctx.globalCompositeOperation = 'lighter'; streak(ctx, x, y - 30, 64, 2.2, deep(C.col, 0.2), 0.6 * fl, PI / 2); break; }
+        onFloor(ctx, tx, ty, Rt + 0.3, () => { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, x, y, R, deep(C.col, 0.3), 0.3 * a); elemRing(ctx, this.el, C, x, y, R * easeOut3(K(t, 0, 0.35)), a, t, 1.4); });
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+const el2 = (el) => (el === 'shadow' ? PAL.shadow : WIND);
+/** a ring glyph drawn on by a sweep: two rings, an n-point star between them, runes round the band */
+function circleGlyph(ctx, x, y, R, C, sw, a, t, n) {
+  if (sw <= 0) return;
+  const path = () => {
+    ctx.beginPath(); ctx.arc(0, 0, R, -PI / 2, -PI / 2 + sw * TAU); ctx.moveTo(0, -R * 0.74); ctx.arc(0, 0, R * 0.74, -PI / 2, -PI / 2 + sw * TAU);
+    for (let i = 0; i < Math.floor(sw * n); i++) { const q0 = -PI / 2 + (i * TAU) / n, q1 = q0 + (2 * TAU) / n; ctx.moveTo(Math.cos(q0) * R * 0.74, Math.sin(q0) * R * 0.74); ctx.lineTo(Math.cos(q1) * R * 0.74, Math.sin(q1) * R * 0.74); }
+    for (let i = 0; i < Math.floor(sw * 10); i++) { const q = -PI / 2 + ((i + 0.5) * TAU) / 10; runePath(ctx, i * 3 + 2, Math.cos(q) * R * 0.87, Math.sin(q) * R * 0.87, 2.8, q + PI / 2); }
+  };
+  ctx.save(); ctx.translate(x, y); ctx.scale(1, ISO);
+  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = C.ink; ctx.lineWidth = 3; ctx.globalAlpha = 0.5 * a; ctx.translate(0, 1.2 / ISO); path(); ctx.stroke(); ctx.translate(0, -1.2 / ISO);
+  ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(C.col, 0.25); ctx.lineWidth = 2.8; ctx.globalAlpha = 0.45 * a * fxK(); path(); ctx.stroke();
+  ctx.strokeStyle = C.col; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.9 * a; path(); ctx.stroke();
+  ctx.restore();
+}
+
+// ================================================================ the hooks
+function buffCast(p, sk, E, el, fx, buff) {
+  if (!p || fx === 'note') return false; // (the Bard's songs keep his notation)
+  const C = palOf(el, p), m = (sk && sk.m) || {};
+  switch (fx) {
+    case 'transform': layered(new Transform(p, C === PAL.astral ? 'astral' : el, C, (m.cd || 0) >= 45), p); return true;
+    case 'shield': case 'bone': addFx(new AuraPulse(p.x, p.y, el, C, 1.3, 0.5), 'ground'); return true; // (the aura raises the shell itself)
+    case 'wind': case 'feather': layered(new Swirl(p, fx), p); return true;
+    case 'shout': layered(new SoundWave(p, p.x, p.y, 2.4, el, el === 'phys' ? PAL.phys : C, null), null); addFx(new AuraPulse(p.x, p.y, el, C, 1.6, 0.6), 'ground'); return true;
+    case 'smoke': smokeBomb(p.x, p.y, 0.8, 12, false); return true;
+    default: addFx(new AuraPulse(p.x, p.y, C === PAL.astral ? 'astral' : el, C, m.party ? 2.6 : 2, 0.7), 'ground'); return true;
+  }
+}
+function healHook(p, sk, E, el) {
+  if (!p) return false;
+  const H = p.classId === 'gunner' ? HEALS.gunner : HEALS[el] || HEALS.phys;
+  layered(new HealColumn(p, H), p);
+  return true;
+}
+function curseHook(x, y, r, E, p, fx, el) {
+  if (fx === 'smoke') { smokeBomb(x, y, r, 40, true); return true; }
+  if (fx === 'shout') {
+    const w = p && p.world, foes = w ? w.hostiles(p.team, x, y, r) : [];
+    layered(new SoundWave(p, x, y, r, el, el === 'fire' ? PAL.fire : el === 'blood' ? PAL.blood : FEAR, foes), null);
+    return true;
+  }
+  return false;
+}
+function summonHook(p, sk, x, y, E, n) {
+  if (!sk) return false;
+  const kind = ARRIVE[sk.fx] || 'spirit', el = sk.el || 'phys', C = arrivePal(kind, el, p);
+  const R = kind === 'bone' ? 0.75 + 0.12 * Math.min(6, n) : kind === 'tech' ? 0.7 : 0.8 + 0.08 * Math.min(6, n);
+  layered(new Arrival(kind, x, y, R, el, C, n, p), null);
+  return true;
+}
+
+// ================================================================ showcase (tools/tests/spellfx.js)
+function castNamed(p, name, foes) {
+  const sk = (CLASS_SKILLS[p.classId] || []).find((s) => s.name === name);
+  if (!sk) return;
+  const t = foes[0] || p;
+  p.castLock = 0; p.cooldowns = {}; p.mana = 99999;
+  p.tryUseSkill(sk, t.x, t.y, t);
+}
+export const DEFS = {
+  fx: {
+    aura_buff: {
+      name: 'Element Auras', cat: 'aura', cls: 'paladin', biome: 'cathedral', at: [6, 24, 80], focus: [2.2, 0.2],
+      desc: 'The cast rolls a ring of the element out along the floor from his feet (a soft trailing band, motes lifting where it passes); then a quiet ring at the feet for the whole buff, each element with its own edge: gold with riding motes (holy), breathing coals (fire), standing frost crystals with a running glint (cold), a toxic mist lip (poison), a heartbeat (blood), a crackle (lightning), a torn teal rim on an ink stain (shadow), a banner hem of pennant notches (physical).',
+      uses: 'Every aura and shout buff without a look of its own (Fanaticism, Holy Freeze Aura, Bloodlust, Horn of Winter, Hunter\'s Call, Heart of the Oak, Battle Orders...); stacked auras take rings of their own.',
+      demo(w, p, foes) {
+        castNamed(p, 'Fanaticism', foes);
+        ['fire', 'cold', 'poison', 'blood', 'light', 'phys'].forEach((el, i) => { const f = foes[i]; if (f) w.addHazard(new AuraFx({ world: w, src: f, el, buff: { id: 'demo_' + el, fx: 'aura', t: 12, max: 12 } })); });
+      },
+    },
+    aura_transform: {
+      name: 'Transformation', cat: 'aura', cls: 'barbarian', biome: 'shadow', at: [8, 20, 70], focus: [1.4, -0.6],
+      desc: 'Motes sucked in while a sigil is inscribed under him (two rings, an eight-point star, runes), then the moment: a column of light behind him (he stands dark against it), streaks rising round him (the near ones over him), the sigil flaring, a shockwave of the element\'s edge out along the floor bending what it passes, the element bursting out (tongues, ice shards, dust, ink, blood mist, sparks and bolts); then a louder ring and a faint body of light round him, motes lifting off.',
+      uses: 'Every transformation without its own look: Crusade, Avatar of Dawn, Lich Form, Wrath of the Berserker, Dragonsoul, Avatar of Storms, Purgatory, Nevermore, Mech Suit, Colossal Form...',
+      demo(w, p, foes) { castNamed(p, 'Wrath of the Berserker', foes); },
+    },
+    aura_heal: {
+      name: 'Healing Light', cat: 'aura', cls: 'totem_master', biome: 'plague', at: [6, 22, 50], focus: [1.2, -0.8],
+      desc: 'A soft column of green-gold light behind him and a fainter one over him (lit, not whited out), motes rising in it, and a ring of the element\'s tokens spiralling up round him: crosses (holy), leaves (physical), blood drops, bubbles (the Slime Lord), bones (Mend Bones), cogs and sparks (the Gunner\'s Repair Kit).',
+      uses: 'Every heal: Rebirth, Rallying Cry, Rune Tap, Cannibalize, Repair Kit, Mantra of Healing, Crimson Vial, Mend Bones.',
+      demo(w, p, foes) { castNamed(p, 'Rebirth', foes); },
+    },
+    aura_summon: {
+      name: 'Summon Arrivals', cat: 'aura', cls: 'necromancer', biome: 'catacombs', at: [6, 18, 44], focus: [2.6, -0.2],
+      desc: 'An arrival per kind of summon: a circle of souls inscribed in the floor with bones thrown up (the dead), cracks of light and a pillar (totems, ancients), a goo splash of blobs that splat flat (slimes), fire swirling up (dragons), a beam and a crest (knights, banners), corner brackets closing in and sparks (turrets, teslas, drones), feathers and a gust (birds), slivers of glass and bent air (clones), an element ring for the rest.',
+      uses: 'Every summon without its own arrival (Raise Skeleton, Army of the Dead, the totems, the slimes, the drakes, the knights, the turrets, the ravens, Mirror Images...).',
+      demo(w, p, foes) { // the cast, and three more kinds of arrival beside the pack
+        castNamed(p, 'Raise Skeleton', foes);
+        [['earth', 'phys', EARTH, 3], ['goo', 'acid', PAL.acid, 4], ['tech', 'light', PAL.light, 5]].forEach(([k, el, C, i]) => { const f = foes[i]; if (f) layered(new Arrival(k, f.x - 0.9, f.y + 0.5, k === 'tech' ? 0.7 : 0.9, el, C, 1, p), null); });
+      },
+    },
+  },
+  hooks: { buffCast, aura: auraHook, heal: healHook, curse: curseHook, summonCast: summonHook },
+};
