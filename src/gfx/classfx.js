@@ -109,8 +109,8 @@ class HeroGlow {
     const [ox, oy, oz] = castOrigin(this.p, this.p.facing), tx = isoX(ox, oy), ty = isoY(ox, oy) - oz;
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, f * 1.4) * 0.2;
     ctx.drawImage(glowSprite(this.c[0]), px - s, py - s * 1.3, s * 2, s * 2.6);
-    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.6;
-    ctx.drawImage(glowSprite(this.c[0]), tx - s * 0.6, ty - s * 0.6, s * 1.2, s * 1.2);
+    ctx.globalAlpha = Math.min(1, f * 1.4) * 0.45;
+    ctx.drawImage(glowSprite(this.c[0]), tx - s * 0.45, ty - s * 0.45, s * 0.9, s * 0.9);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
@@ -128,9 +128,10 @@ export function classCastFx(p, sk, L, tx, ty) {
   T.fx(ox, oy, n, k, 'cast', E);
   const g = p._classGlow;
   if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12));
-  if (tier >= 1) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
+  const shot = sk.kind === 'proj' || sk.kind === 'beam' || sk.kind === 'chain'; // these flare at the weapon instead (gfx/fxkit.js castFlare): no rings on the floor under him
+  if (tier >= 1 && !shot) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
   const bard = p.classId === 'bard'; // the Bard's ranks show on his notes and staves instead of a bloom over him
-  if (tier >= 2 && !bard) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
+  if (tier >= 2 && !bard && !shot) { addEffect(new Ring(p.x, p.y, 0.05, 0.6 + tier * 0.2, 0.55, T.c[1], 2, { fill: true })); addLight(p.x, p.y, 3 + tier, 0.6); }
   const far = Math.hypot(tx - p.x, ty - p.y) > 0.8 && Math.hypot(tx - p.x, ty - p.y) < 14;
   if (tier >= 3 && far) { T.fx(tx, ty, Math.round(n * 0.6), k, 'hit', E); addEffect(new Ring(tx, ty, 0.1, 1.4, 0.5, T.c[0], 4)); }
   if (tier >= 4 && !bard) { addEffect(new Column(p.x, p.y, T.c[0], 0.45, 16, 180)); if (!sk.m.free) camera.shake(1.2); }

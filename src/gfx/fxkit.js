@@ -106,15 +106,22 @@ const tongueCaches = [0, 1, 2].map((v) => colourSprites(48, 64, (x, r, g, b) => 
 }));
 export const tongueSprite = (col, v = 0) => tongueCaches[v % 3](col);
 
+// ---------------------------------------------------------------- the additive budget
+// Many big effects at once each glow a little less, so a busy fight doesn't sum to white soup (and phones, whose small
+// screens pack the same effects tighter, a little less again). Set once a frame from the live effect count (render.js).
+let addK = 1;
+export function fxBudget(n) { addK = Math.max(0.6, Math.min(1, 1.1 - 0.012 * n)) * (G.touch ? 0.82 : 1); }
+export const fxK = () => addK;
+
 // ---------------------------------------------------------------- drawing helpers
-export function glow(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a; ctx.drawImage(glowSprite(col), x - r, y - r, r * 2, r * 2); }
-export function hot(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a; ctx.drawImage(hotSprite(col), x - r, y - r, r * 2, r * 2); }
+export function glow(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a * addK; ctx.drawImage(glowSprite(col), x - r, y - r, r * 2, r * 2); }
+export function hot(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a * addK; ctx.drawImage(hotSprite(col), x - r, y - r, r * 2, r * 2); }
 /** a glow squashed onto the floor */
-export function floorGlow(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a; ctx.drawImage(glowSprite(col), x - r, y - r * ISO, r * 2, r * 2 * ISO); }
-export function ring(ctx, x, y, r, col, a = 1, squash = ISO) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a; ctx.drawImage(ringSprite(col), x - r, y - r * squash, r * 2, r * 2 * squash); }
+export function floorGlow(ctx, x, y, r, col, a = 1) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a * addK; ctx.drawImage(glowSprite(col), x - r, y - r * ISO, r * 2, r * 2 * ISO); }
+export function ring(ctx, x, y, r, col, a = 1, squash = ISO) { if (r <= 0 || a <= 0) return; ctx.globalAlpha = a * addK; ctx.drawImage(ringSprite(col), x - r, y - r * squash, r * 2, r * 2 * squash); }
 export function streak(ctx, x, y, len, thick, col, a = 1, rot = 0) {
   if (len <= 0 || a <= 0) return;
-  ctx.globalAlpha = a;
+  ctx.globalAlpha = a * addK;
   if (!rot) { ctx.drawImage(streakSprite(col), x - len / 2, y - thick * 4, len, thick * 8); return; }
   const T = ctx.getTransform();
   ctx.translate(x, y); ctx.rotate(rot); ctx.drawImage(streakSprite(col), -len / 2, -thick * 4, len, thick * 8);
@@ -122,7 +129,7 @@ export function streak(ctx, x, y, len, thick, col, a = 1, rot = 0) {
 }
 export function star(ctx, x, y, r, col, a = 1, rot = 0) {
   if (r <= 0 || a <= 0) return;
-  ctx.globalAlpha = a;
+  ctx.globalAlpha = a * addK;
   if (!rot) { ctx.drawImage(starSprite(col), x - r, y - r, r * 2, r * 2); return; }
   const T = ctx.getTransform();
   ctx.translate(x, y); ctx.rotate(rot); ctx.drawImage(starSprite(col), -r, -r, r * 2, r * 2);
@@ -176,7 +183,7 @@ const TAPER_N = 5;
 const trunkW = (f) => 0.8 + 0.95 * Math.pow(Math.abs(f - 0.5) * 2, 2), branchW = (f) => 1 - 0.75 * f;
 export function drawBolt(ctx, segs, col, a = 1, w = 3, core = '#ffffff', frac = 1, halo = 1, body = col) {
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  const passes = [[col, 0.34 * halo, 4.2], [body, 0.9, 1.5], [core, 1, 0.45]];
+  const passes = [[col, 0.34 * halo * addK, 4.2], [body, 0.9 * addK, 1.5], [core, 1, 0.45]];
   for (const [c, al, ww] of passes) {
     if (al <= 0) continue;
     ctx.strokeStyle = c; ctx.globalAlpha = a * al;
@@ -368,7 +375,7 @@ export function drawFxParticle(ctx, p, x, y, k, size, B) {
     }
     case 'ember': {
       const f = 0.55 + 0.45 * Math.sin(p.life * (p.fl || 23) + (p.seed || 0));
-      ctx.globalAlpha = Math.min(1, (1 - k) * 2) * f;
+      ctx.globalAlpha = Math.min(1, (1 - k) * 2) * f * addK;
       const s = size * 2.4;
       ctx.drawImage(hotSprite(rampAt(p, k)), x - s, y - s, s * 2, s * 2);
       return true;
@@ -412,13 +419,13 @@ export function addFx(e, layer = 'top') {
 }
 
 // ---------------------------------------------------------------- the flare at the weapon as a spell leaves it
-class CastFlare {
-  constructor(x, y, z, col, s) { Object.assign(this, { x, y, z, col, s, t: 0, dur: 0.14, add: true, rot: rand(TAU) }); }
+class CastFlare { // small and brief (<= 10 px, 3 frames): the hero must never vanish behind his own cast
+  constructor(x, y, z, col, s) { Object.assign(this, { x, y, z, col, s: Math.min(1, s), t: 0, dur: 0.05, add: true, rot: rand(TAU) }); }
   update(dt) { this.t += dt; return this.t < this.dur; }
   draw(ctx) {
-    const k = this.t / this.dur, x = isoX(this.x, this.y), y = isoY(this.x, this.y) - this.z, s = this.s * (0.6 + 0.6 * k);
-    glow(ctx, x, y, 16 * s, this.col, 0.9 * (1 - k));
-    star(ctx, x, y, 14 * s, '#ffffff', 1 - k, this.rot);
+    const k = this.t / this.dur, x = isoX(this.x, this.y), y = isoY(this.x, this.y) - this.z, s = this.s * (0.7 + 0.3 * k);
+    glow(ctx, x, y, 10 * s, this.col, 0.7 * (1 - k));
+    star(ctx, x, y, 9 * s, '#ffffff', 0.7 * (1 - k), this.rot);
     ctx.globalAlpha = 1;
   }
 }
@@ -429,4 +436,34 @@ export function castFlare(x, y, z, col, s = 1) {
     const a = rand(TAU), v = rand(0.6, 1.6);
     spawnP({ type: 'ember', x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: rand(-20, 40), drag: 3, life: rand(0.15, 0.3), size: rand(0.7, 1.2), ramp: ['#ffffff', col], add: true });
   }
+}
+
+// ---------------------------------------------------------------- floor clips
+// A ring, a frost front or a ground glow drawn round (x, y) stays on the room's floor: clip it to the floor tiles within
+// its radius (a cached Path2D of tile diamonds in world px; the cache empties with the level).
+let clipWorld = null;
+const clipCache = new Map();
+export function floorClipReset(w) { if (w !== clipWorld) { clipWorld = w; clipCache.clear(); } }
+export function floorPath(x, y, r) {
+  const w = clipWorld || G.world;
+  if (!w || !w.map) return null;
+  const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
+  let p = clipCache.get(key);
+  if (p) return p;
+  p = new Path2D();
+  const m = w.map, R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
+  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
+    if (!m.isFloor(tx + 0.5, ty + 0.5) || (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
+    const px = isoX(tx, ty), py = isoY(tx, ty);
+    p.moveTo(px, py - 0.6); p.lineTo(px + HW + 0.6, py + HH); p.lineTo(px, py + 2 * HH + 0.6); p.lineTo(px - HW - 0.6, py + HH); p.closePath();
+  }
+  if (clipCache.size > 96) clipCache.clear();
+  clipCache.set(key, p);
+  return p;
+}
+/** draw fn(ctx) clipped to the floor within r tiles of (x, y) */
+export function onFloor(ctx, x, y, r, fn) {
+  const p = floorPath(x, y, r);
+  if (!p) return fn(ctx);
+  ctx.save(); ctx.clip(p); fn(ctx); ctx.restore();
 }

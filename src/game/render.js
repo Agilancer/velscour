@@ -3,7 +3,8 @@ import { flushBeasts } from '../gfx/beasts3d.js';
 import { G } from '../state.js';
 import { camera, isoX, isoY, HW, HH, TW, TH, elevationAt } from '../core/view.js';
 import { makeCanvas, TAU, clamp, rgba, shade, hexToRgb, measureCtx, rasterSprites } from '../core/util.js';
-import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals, hasLayer } from '../gfx/vfx.js';
+import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals, hasLayer, effects as fxList } from '../gfx/vfx.js';
+import { fxBudget, floorClipReset } from '../gfx/fxkit.js';
 import { orbitShieldDepth } from '../gfx/lancershields.js';
 import { drawWallTorch, wallTorchRect } from '../gfx/walltorches.js';
 import { drawWallHanging, wallHangingRect } from '../gfx/wallhangings.js';
@@ -817,7 +818,7 @@ export function renderWorld(ctx, world) {
   };
   occEnqueue = { map, fn: enqueue };
   for (const h of world.hazards) {
-    if (h.ground) h.draw(ctx);
+    if (h.ground) { if (!h.overGround) h.draw(ctx); }
     else if (h.shieldVariant && h.pos) {
       // Each rotating shield has its own world depth! The far-side shields
       // render BEFORE the Lancer; the near-side shields render AFTER him.
@@ -830,7 +831,9 @@ export function renderWorld(ctx, world) {
     else if (typeof h.depth === 'number') enqueue(h.depth, 1, h);
     else top.push(h);
   }
+  fxBudget(fxList.length); floorClipReset(world); // the additive budget for this frame (gfx/fxkit.js)
   drawEffects(ctx, 'ground');
+  for (const h of world.hazards) if (h.ground && h.overGround) h.draw(ctx); // a monster's telegraph stays readable over the hero's floor effects
 
   // depth sorted pass
   const p = world.player;
@@ -1104,6 +1107,7 @@ export function renderWorld(ctx, world) {
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
   ctx.globalCompositeOperation = 'source-over';
+  for (const h of world.hazards) if (h.drawEdge) { h.drawEdge(ctx); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } // a monster's telegraph edge over every hero effect
 
   // ---------------------------------------------------------- screen space
   ctx.setTransform(1, 0, 0, 1, 0, 0);

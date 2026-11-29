@@ -281,6 +281,7 @@ export class Delayed {
     this.E = elem(this.el);
     this.team = this.src ? this.src.team : this.team;
     this.tele = this.team === 'enemy' || this.showRing !== false;
+    this.overGround = this.team === 'enemy'; // drawn over the hero's floor effects (render.js)
     this.H = this.o && this.o.sk ? spellOf(this.o.sk) : null;
   }
   update(dt) {

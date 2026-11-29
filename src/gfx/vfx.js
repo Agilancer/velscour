@@ -6,7 +6,7 @@ import { camera, isoX, isoY, HW, HH, screenDirToTile } from '../core/view.js';
 import { makeCanvas, rand, TAU, shade, randi, pick, fmt, shuffle, clamp, colourSprites, measureCtx, spriteCanvas, frozen, cpuCanvas } from '../core/util.js';
 import { groundHidden } from './terrain.js';
 import { bonesReady, boneDeck, boneLook, drawBoneGib } from './bonegibs.js';
-import { drawFxParticle } from './fxkit.js';
+import { drawFxParticle, fxK } from './fxkit.js';
 
 export const ELEM = {
   phys: { name: 'Physical', core: '#ffffff', glow: '#e0d8c8', dark: '#7a7060', sfx: 'phys' },
@@ -845,7 +845,7 @@ export function drawParticles(ctx, vr, emissive = false) {
     if (want !== mode) { ctx.globalCompositeOperation = want; mode = want; }
     switch (p.type) {
       case 'glow': {
-        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5);
+        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5) * (p.add ? fxK() : 1); // (the additive budget: gfx/fxkit.js)
         const s = size * 3;
         ctx.drawImage(glowSprite(p.color), px - s, py - s, s * 2, s * 2);
         break;
