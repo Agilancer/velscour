@@ -450,3 +450,28 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
     - Slime Pool painting over a near wall;
     - Spear Rain's telegraph and impacts;
     - Bone Prison not enclosing its target.
+- **Round 3:** both critics **approved**, at 8/10 each.
+  - Per-family scores:
+    - the veteran gave melee 8, aura 7.5, missile 8, ground 8 and the new monster row 7.5;
+    - the designer gave melee 8.5, aura 8, missile 8, ground 8 and the monster row 8.
+  - The designer's best five:
+    - Smite;
+    - Heaven's Fury;
+    - Bone Prison;
+    - the Tesla Coil arrival;
+    - the hostile telegraphs.
+  - The veteran's best five:
+    - Fireball;
+    - Rain of Arrows;
+    - Paladin Sweep;
+    - Dragonsoul;
+    - Crusade.
+  - A polish pass followed, on their last notes:
+    - the wall clip no longer cuts effects anchored to the hero (True Dragon Form at a wall end);
+    - every monster shot gets a hostile rim;
+    - Acid Geyser columns break into drops;
+    - Windrunner's ribbons sit between knee and chest;
+    - Battle Orders and Howl are told apart;
+    - Earthquake and Bone Prison get better materials;
+    - crows have a body;
+    - blood swings are drawn normal-blend.
