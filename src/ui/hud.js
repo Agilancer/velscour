@@ -10,7 +10,7 @@ import { CLASSES } from '../data/classes.js';
 import { SKILLS, effLevel, manaCost, rageCost, cooldown, CLASS_SKILLS } from '../data/skills.js';
 import { xpToNext } from '../game/player.js';
 import { drawMinimap } from '../game/render.js';
-import { assign, SLOT_LABELS } from './skills.js';
+import { assign, SLOT_LABELS, skillBriefTip } from './skills.js';
 import { elem } from '../gfx/vfx.js';
 import { pickTaunt } from '../data/taunts.js';
 
@@ -57,6 +57,7 @@ export const HUD = {
   last: {},
   portraitOrbFrames: null,
   init() {
+    initBuffTips($('#buff-row'));
     UI.hud = this;
     const geo = A.hudGeo;
     // the bar's aspect (and how much room it takes at the bottom) comes from the art's geometry
@@ -125,11 +126,11 @@ export const HUD = {
       d.append(nomana, cd, cdt, cnt);
       const entry = { d, icon, cd, cdt, cnt, nomana, map, last: {} };
       this.slots.push(entry);
+      // (a label, not a title: the native tooltip would show over the game's own)
+      d.setAttribute('aria-label', typeof map === 'string' ? { hp: 'Healing Potion (Z)', mp: 'Mana Potion (X)', rejuv: 'Rejuvenation Potion (R)', fury: 'Elixir of Fury (V)' }[map] : `Skill slot ${SLOT_LABELS[map]}`);
       if (typeof map === 'string') {
-        d.title = { hp: 'Healing Potion (Z)', mp: 'Mana Potion (X)', rejuv: 'Rejuvenation Potion (R)', fury: 'Elixir of Fury (V)' }[map];
         d.addEventListener('pointerdown', (e) => { e.stopPropagation(); G.player && G.player.usePotion(map); });
       } else {
-        d.title = `Skill slot ${SLOT_LABELS[map]}`;
         let pressT = 0, longT = null;
         d.addEventListener('pointerdown', (e) => {
           e.stopPropagation();
@@ -701,8 +702,8 @@ export const HUD = {
       const row = $('#buff-row');
       // Defiance stacks and the town's blessing ride on the save (game/defiance.js), shown as the first two
       const extra = [];
-      if (c.defiance) extra.push({ name: `Defiance ${c.defiance.n}: ${defianceText(c.defiance.n)} until you clear Depth ${c.defiance.block + 4}`, color: '#ff5a2a', n: c.defiance.n });
-      if (c.blessing) extra.push({ name: `${c.blessing.name}: ${c.blessing.left} more depth${c.blessing.left > 1 ? 's' : ''}`, color: '#ffe080', n: c.blessing.left });
+      if (c.defiance) extra.push({ name: `Defiance ${c.defiance.n}: ${defianceText(c.defiance.n)} until you clear Depth ${c.defiance.block + 4}`, color: '#ff5a2a', n: c.defiance.n, id: 'defiance' });
+      if (c.blessing) extra.push({ name: `${c.blessing.name}: ${c.blessing.left} more depth${c.blessing.left > 1 ? 's' : ''}`, color: '#ffe080', n: c.blessing.left, id: 'blessing' });
       // minions out, per summoning skill (settings: minionCounts)
       const mins = new Map();
       if (G.settings.minionCounts !== false && w) for (const m of w.creatures) if (m.summon && !m.dead && m.owner === p && m.skillId && SKILLS[m.skillId]) mins.set(m.skillId, (mins.get(m.skillId) || 0) + 1);
@@ -713,24 +714,25 @@ export const HUD = {
         for (const x of extra) {
           const d = el('div', 'buff');
           d.style.background = `radial-gradient(circle, ${x.color}, #200800)`;
-          d.title = x.name;
+          d.dataset.tip = 'x:' + x.id;
           d.appendChild(el('span', '', x.n));
           row.appendChild(d);
         }
         for (const [id, n] of mins) {
           const d = el('div', 'buff minion'), sk = SKILLS[id];
           const im = new Image(); im.src = skillIconURL(sk); im.style.width = '100%'; d.appendChild(im);
-          d.title = `${sk.name}: ${n} out`;
+          d.dataset.tip = 'm:' + id;
           d.appendChild(el('span', '', n));
           row.appendChild(d);
         }
+        refreshBuffTip();
         for (const b of p.buffs) {
           if (b.hidden) continue;
           const d = el('div', 'buff');
           const sk = SKILLS[b.id];
           if (sk) { const im = new Image(); im.src = skillIconURL(sk); im.style.width = '100%'; d.appendChild(im); }
           else { d.style.background = elem(b.el).glow; }
-          d.title = b.name;
+          d.dataset.tip = 'b:' + b.id;
           if (!b.aura) d.appendChild(el('span', '', Math.ceil(b.t)));
           row.appendChild(d);
         }
@@ -875,12 +877,77 @@ export const HUD = {
   show(v) { $('#hud').classList.toggle('hidden', !v); if (v) { this.layoutMobile(); this.applyVisibilitySettings(); } },
 };
 
-function slotTip(map) {
+export function slotTip(map, touchBtn = false) {
   if (typeof map === 'string') return `<b>${{ hp: 'Healing Potion', mp: 'Mana Potion', rejuv: 'Rejuvenation Potion', fury: 'Elixir of Fury' }[map]}</b><div class="dim">Key ${{ hp: 'Z', mp: 'X', rejuv: 'R', fury: 'V' }[map]} · Buy more from the Alchemist</div>`;
   const id = G.char.bar[map];
   if (!id) return `<b>Empty slot [${SLOT_LABELS[map]}]</b><div class="dim">Click to choose a skill, or drag one here from the Skill Book (B).</div>`;
-  const sk = SKILLS[id];
-  return `<b style="color:#ffe2a0">${escapeHtml(sk.name)}</b> <span class="dim">[${SLOT_LABELS[map]}]</span><div class="dim">Click to change</div>`;
+  return skillBriefTip(SKILLS[id]) + `<div class="dim" style="font-size:12px;margin-top:3px">${touchBtn ? 'Tap to cast · hold to keep casting' : `Key [${SLOT_LABELS[map]}] · Click to change`}</div>`;
+}
+
+// buffs on the hero (the upper left row): what each one does, how long it has left
+const BUFF_STATS = { dmg: ['% damage', 1], as: ['% attack speed', 1], armor: ['% armor', 1], res: [' all resistances', 0], regen: [' life regeneration', 0],
+  speed: ['% movement speed', 1], crit: ['% critical chance', 1], thorns: [' thorns', 0], leech: ['% life leech', 1], block: ['% block', 1], life: ['% life', 1],
+  cdr: ['% cooldown reduction', 1], proj: [' projectiles', 0], reduce: ['% less damage taken', 1], mf: ['% magic find', 1], gf: ['% gold find', 1], xp: ['% experience', 1] };
+function buffStatsHtml(stats) {
+  const rows = Object.entries(stats || {}).filter(([k, v]) => BUFF_STATS[k] && v).map(([k, v]) => {
+    const [lbl] = BUFF_STATS[k], n = Math.round(v * 10) / 10;
+    return `<div style="color:${v > 0 ? '#9fe08a' : '#ff8080'}">${k === 'reduce' ? n : (n > 0 ? '+' : '') + n}${lbl}</div>`;
+  });
+  return rows.length ? `<div style="margin:4px 0;font-size:13px">${rows.join('')}</div>` : '';
+}
+function buffTip(key) {
+  const p = G.player, c = G.char;
+  if (!p || !c) return '';
+  const [kind, id] = [key[0], key.slice(2)];
+  if (kind === 'x') {
+    if (id === 'defiance' && c.defiance) return `<b style="color:#ff8a5a">Defiance ${c.defiance.n}</b><div style="margin:4px 0">${escapeHtml(defianceText(c.defiance.n))}</div><div class="dim" style="font-size:12px">Earned by dying in this five-depth block. Lasts until you clear Depth ${c.defiance.block + 4}.</div>`;
+    if (id === 'blessing' && c.blessing) return `<b style="color:#ffe080">${escapeHtml(c.blessing.name)}</b><div class="dim" style="font-size:12px;margin-top:3px">The town's blessing: ${c.blessing.left} more depth${c.blessing.left > 1 ? 's' : ''}.</div>`;
+    return '';
+  }
+  if (kind === 'm') {
+    const sk = SKILLS[id]; if (!sk) return '';
+    let n = 0; for (const m of (G.world ? G.world.creatures : [])) if (m.summon && !m.dead && m.owner === p && m.skillId === id) n++;
+    return skillBriefTip(sk, `<div style="color:#8fe08a;font-size:13px">${n} minion${n === 1 ? '' : 's'} out</div>`);
+  }
+  const b = p.buffs.find((x) => x.id === id);
+  if (!b) return '';
+  const left = b.aura || b.t > 1e5 ? (b.aura ? 'Aura: lasts while it is kept up' : 'Lasts for this level') : `${Math.ceil(b.t)}s left${b.max ? ` of ${Math.round(b.max)}s` : ''}`;
+  const [title, ...rest] = String(b.name || id).split(': ');
+  const head = `<b style="color:#ffe2a0">${escapeHtml(title)}</b>${rest.length ? `<div style="margin-top:3px">${escapeHtml(rest.join(': '))}</div>` : ''}`;
+  const stats = buffStatsHtml(b.stats), time = `<div class="dim" style="font-size:12px;margin-top:3px">${left}</div>`;
+  const sk = SKILLS[b.id] || (String(b.id).startsWith('aura_') && SKILLS[b.id.slice(5)]);
+  if (sk) return skillBriefTip(sk, stats + time);
+  return `${head}${stats || (rest.length ? '' : `<div class="dim" style="font-size:12px;margin-top:3px">${b.el ? escapeHtml(elem(b.el).name) + ' ' : ''}blessing</div>`)}${time}`;
+}
+let buffTipKey = null; // the buff whose tooltip is open: its time left is redrawn as it counts down
+function refreshBuffTip() {
+  if (!buffTipKey || UI.tipEl.classList.contains('hidden') || UI.tipKey !== 'buff:' + buffTipKey) return;
+  const h = buffTip(buffTipKey);
+  if (h) UI.tipEl.innerHTML = h; else UI.hideTip();
+}
+function initBuffTips(row) {
+  const at = (e) => { const d = e.target.closest && e.target.closest('.buff'); return d && row.contains(d) ? d : null; };
+  let cur = null;
+  const show = (d, e, touch) => {
+    const key = d.dataset.tip; cur = buffTipKey = key;
+    UI.showTip(buffTip(key), e.clientX, e.clientY, touch, d);
+    UI.tipKey = 'buff:' + key; // (set after: a tipKey with a refresh fn would make UI.refresh look for an anchor by data-tip-key)
+  };
+  row.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse' || UI.isTouchTip) return;
+    const d = at(e);
+    if (d && d.dataset.tip !== cur) show(d, e, false);
+    else if (!d && cur) { cur = null; UI.hideTip(); }
+  });
+  row.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && cur && !UI.isTouchTip) { cur = null; UI.hideTip(); } });
+  row.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') e.stopPropagation(); });
+  row.addEventListener('pointerup', (e) => {
+    if (e.pointerType === 'mouse') return;
+    const d = at(e); if (!d) return;
+    e.stopPropagation();
+    if (UI.isTouchTip && cur === d.dataset.tip && !UI.tipEl.classList.contains('hidden')) { cur = null; UI.hideTip(); return; }
+    show(d, e, true);
+  });
 }
 
 /** Pick a learned skill for a bar slot. */

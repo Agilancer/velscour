@@ -1,11 +1,11 @@
 // Mobile touch controls: virtual joystick (handled in input.js) + skill button cluster.
 import { G } from '../state.js';
 import { el } from '../core/util.js';
-import { $ } from './ui.js';
+import { $, UI } from './ui.js';
 import { skillIcon } from './icons.js';
 import { SKILLS, cooldown, manaCost, rageCost, effLevel } from '../data/skills.js';
 import { SLOT_LABELS, RMB } from '../data/bar.js';
-import { chooser } from './hud.js';
+import { chooser, slotTip } from './hud.js';
 import { Macros, MACRO_N } from '../game/macros.js';
 
 // Landscape uses the original radial skill cluster; portrait shows all 14 skill
@@ -37,10 +37,10 @@ export const TouchUI = {
       const k = el('div', 'k');
       b.append(cv, cd, k);
       const t = { b, cv, cd, k, bar, ring, ang, last: {} };
-      let holdT = null, longT = null, fired = false;
+      let holdT = null, longT = null, tipT = null, fired = false;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
-        clearInterval(holdT); clearTimeout(longT);   // a second finger on the button: the first one's repeat must not run on forever
+        clearInterval(holdT); clearTimeout(longT); clearTimeout(tipT);   // a second finger on the button: the first one's repeat must not run on forever
         b.classList.add('pressed');
         fired = false;
         try { b.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -48,10 +48,14 @@ export const TouchUI = {
         const id = G.char && G.char.bar[bar];
         if (!id) { longT = setTimeout(() => chooser(bar), 10); return; }
         G.controls.useSlot(bar); fired = true;
+        tipT = setTimeout(() => { tipT = null; UI.showTip(slotTip(bar, true), 0, 0, true, b); }, 450); // held: what the skill does, until let go
         holdT = setInterval(() => G.controls.useSlot(bar), 120);
         longT = setTimeout(() => { clearInterval(holdT); holdT = null; if (!fired) chooser(bar); }, 1200);
       });
-      const up = () => { b.classList.remove('pressed'); clearInterval(holdT); clearTimeout(longT); holdT = null; longT = null; };
+      const up = () => {
+        b.classList.remove('pressed'); clearInterval(holdT); clearTimeout(longT); clearTimeout(tipT); holdT = null; longT = null; tipT = null;
+        if (UI.touchTipTarget === b) UI.hideTip();
+      };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointercancel', up);
       b.addEventListener('lostpointercapture', up);
