@@ -1260,7 +1260,7 @@ export const DEFS = {
       blast: thunderheadBlast,
     },
     'wizard:Ball Lightning': { fx: 'plasma', projTick: plasmaTick },
-    'wizard:Static Field': { nova(nw) { addFx(new StaticDome(nw.x, nw.y, nw.r)); sfx('light'); return true; } },
+    'wizard:Static Field': { quiet: true, nova(nw) { addFx(new StaticDome(nw.x, nw.y, nw.r)); sfx('light'); return true; } }, // (quiet: no class flourish over the caster, once classfx.js reads it)
     'lancer:Storm Lance': { beamDraw: braidDraw, beamTick: braidTick },
     'wizard:Teleport': { blink: warpBlink },
     'boomerang_knight:Tempest Dash': { blink: warpBlink },
