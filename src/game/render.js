@@ -30,6 +30,7 @@ import { drawWyrm } from '../gfx/breachdragon.js';
 import { skyBack, skyWorld, skyFx, skyFront, drawSkyGate } from '../gfx/skyship.js';
 import { drawCine } from './cinema.js';
 import { obelisk } from './happenings.js';
+import { drawPropCorpse, hasProp3D, drawProp3D, prop3DBox } from '../gfx/props3d.js';
 import { endgameUnlocked } from './endgame.js';
 import { heresyRankOf } from './heresies.js';
 import { addLight } from '../gfx/vfx.js';
@@ -245,6 +246,7 @@ function drawWall(ctx, o, k, alpha) {
 function drawProp(ctx, pr, alpha) {
   const x = isoX(pr.x, pr.y), y = isoY(pr.x, pr.y) - (pr.z || 0);
   if (alpha < 1) ctx.globalAlpha = alpha;
+  if (pr.prop3d && drawProp3D(ctx, pr.prop3d, x, y, { color: pr.prop3dColor, lit: pr.prop3dLit ?? 1, flip: pr.flip, alpha, halo: pr.halo || 0, scale: pr.prop3dScale || 1 })) { if (alpha < 1) ctx.globalAlpha = 1; return; } // Blender-built (gfx/props3d.js); else its own look
   if (TOWN_PROP_KINDS.has(pr.kind)) { drawTownProp(ctx, pr, G.time); if (alpha < 1) ctx.globalAlpha = 1; if (pr.talkT > 0) drawTownSpeech(ctx, pr, x, y - (pr.kind === 'axe_rack' ? 96 : 60)); return; }
   if (pr.kind === 'flame') {
     // a lit wall torch on a town building: a flickering flame over the pack's unlit torch head
@@ -357,7 +359,7 @@ function drawBuilding(ctx, b, alpha) {
 
 function drawChest(ctx, c) {
   const x = isoX(c.x, c.y), y = isoY(c.x, c.y);
-  if (c.draw) return c.draw(ctx, x, y); // shrines, remains, cursed chests (game/happenings.js)
+  if (c.draw && c.draw(ctx, x, y) !== false) return; // shrines, remains, cursed chests (game/happenings.js), props (false: not loaded, a chest stands in)
   const glowOf = () => { if (c.opened) return; ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 + Math.sin(G.time * 3) * 0.15; ctx.drawImage(glowSprite(c.rare ? '#c080ff' : '#ffd060'), x - 28, y - 40, 56, 46); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; };
   // Act III's chests are the Bellmourn chest, its lid swinging open (gfx/chest3d.js); purple when rare
   if (G.world && G.world.phobos && drawChest3D(ctx, c, x, y, c.rare ? 'rare' : 'plain')) return glowOf();
@@ -408,6 +410,7 @@ function drawScenarioGlyph(ctx, p) {
   ctx.strokeStyle=col;ctx.lineWidth=shrine?2:1.5;
   ctx.beginPath();ctx.ellipse(x,y+1,radius,radius*.46,0,0,TAU);ctx.stroke();
   ctx.beginPath();ctx.ellipse(x,y+1,radius*.69,radius*.28,0,-t*.4,4.4-t*.4);ctx.stroke();
+  if(p.prop3d&&hasProp3D(p.prop3d)){ctx.restore();return;}   // the task's own object stands there (gfx/props3d.js): only the ring
   ctx.globalAlpha=.66;
   ctx.fillStyle=col;
   const z=shrine?68:36,tipY=y-z+Math.sin(t*2+p.y)*2;
@@ -450,6 +453,7 @@ function drawPortal(ctx, p) {
 }
 
 function drawCorpse(ctx, c) {
+  if (c.prop3d) { const f = c.t > 34 ? 1 - (c.t - 34) / 6 : 1; if (drawPropCorpse(ctx, c, Math.max(0, f)) || hasProp3D(c.prop3d)) return; } // a broken object (gfx/props3d.js)
   const img = c._img || (c._img = (c.art && enemyImage(c.art, c.swap, 'dark')) || pixelSprite(c.sprite, c.pal, 6, { dark: true }));
   const px = (c.px || 2.3) * (c.scale || 1) / 6;
   const h = img._art ? c.artH * (c.scale || 1) : img.height * px, w = img._art ? h * img.width / img.height : img.width * px;
@@ -808,9 +812,9 @@ export function renderWorld(ctx, world) {
   for (const f of world.fallen || []) drawPetCorpse(ctx, f, isoX(f.x, f.y), isoY(f.x, f.y));
   // ground layer hazards & effects
   // Reuse records by insertion index (sort rearranges the active array only).
-  const frame = world.renderFrame || (world.renderFrame = { pool: [], sorted: [], top: [], walls: [] });
-  const { pool, sorted, top, walls } = frame;
-  sorted.length = 0; top.length = 0; walls.length = 0;
+  const frame = world.renderFrame || (world.renderFrame = { pool: [], sorted: [], top: [], walls: [], behind: [] });
+  const { pool, sorted, top, walls } = frame, behind = frame.behind || (frame.behind = []);
+  sorted.length = 0; top.length = 0; walls.length = 0; behind.length = 0;
   const enqueue = (d, f, o, index = 0) => {
     const i = sorted.length, item = pool[i] || (pool[i] = {});
     item.d = d; item.f = f; item.o = o; item.index = index;
@@ -819,6 +823,9 @@ export function renderWorld(ctx, world) {
   occEnqueue = { map, fn: enqueue };
   for (const h of world.hazards) {
     if (h.ground) { if (!h.overGround) h.draw(ctx); }
+    // worn on someone's back (the signatures' wings, banners, spears: game/signature.js SigBack): drawn in its owner's
+    // slot just before it, under the same hop, clip and mask, so no sort key (a height map's included) can put it in front
+    else if (h.behind) behind.push(h);
     else if (h.shieldVariant && h.pos) {
       // Each rotating shield has its own world depth! The far-side shields
       // render BEFORE the Lancer; the near-side shields render AFTER him.
@@ -970,8 +977,16 @@ export function renderWorld(ctx, world) {
     // be drawn again over them; offsets in the keys (fliers, loot) are kept
     for (const it of sorted) {
       const o = it.o;
-      if (it.f === 2 || it.f === 11 || !o || typeof o.x !== 'number' || typeof o.y !== 'number') continue;
-      it.d = standKey(o.x, o.y) + (it.d - o.x - o.y);
+      if (it.f === 2 || !o) continue;
+      if (it.f === 11) {   // a Lancer's orbiting shield: by its own tile, but never on the wrong side of him (far ones behind, near ones in front)
+        const s = o.src, [x, y, a] = o.pos[it.index], own = standKey(x, y), K = standKey(s.x, s.y) + (s.fly ? 0.2 : 0);
+        it.d = Math.cos(a) + Math.sin(a) >= 0 ? Math.max(own, K + 1e-4) : Math.min(own, K - 1e-4);
+        continue;
+      }
+      // what follows a creature without a place of its own (an orbit, a dragon behind her) keeps its offset from that creature's key
+      const at = typeof o.x === 'number' && typeof o.y === 'number' ? o : o.p || o.m || o.src;
+      if (!at || typeof at.x !== 'number' || typeof at.y !== 'number') continue;
+      it.d = standKey(at.x, at.y) + (it.d - at.x - at.y);
     }
     for (const v of views) v.d = standKey(...v.at);
     const occ = frame.occ || (frame.occ = []);
@@ -1026,12 +1041,13 @@ export function renderWorld(ctx, world) {
         if(hz)o.z=oldZ+hz;
         const hc=world.cave?world.cave.horizon(o):null; // behind higher ground in the caves: hidden below its edge
         if(hc===-Infinity){ // drawn under an empty clip all the same: its rim and bar still show on the see-through layer
-          ctx.save();ctx.beginPath();ctx.rect(0,0,0,0);ctx.clip();o.draw(ctx);ctx.restore();
+          ctx.save();ctx.beginPath();ctx.rect(0,0,0,0);ctx.clip();for(const b of behind)if(b.behind===o)b.draw(ctx);o.draw(ctx);ctx.restore(); // (his wings keep their 3D cell)
           if(hz)o.z=oldZ;o.sbox=null;break;
         }
         if(hc!==null){ctx.save();ctx.beginPath();ctx.rect(vr.x0-200,vr.y0-900,vr.x1-vr.x0+400,hc-(vr.y0-900));ctx.clip();}
         const mk=world.cave&&world.cave.mask?world.cave.mask(o):null; // the Pirate Seas: masts and the funnel in front cut their shapes out of it
         if(mk){ctx.save();ctx.beginPath();ctx.rect(vr.x0-200,vr.y0-900,vr.x1-vr.x0+400,vr.y1-vr.y0+1800);mk(ctx);ctx.clip('evenodd');}
+        for(const b of behind)if(b.behind===o)b.draw(ctx); // on his back: just before him, hopping with him
         o.draw(ctx);
         if(mk)ctx.restore();
         if(hc!==null)ctx.restore();

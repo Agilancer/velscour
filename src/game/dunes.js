@@ -6,6 +6,7 @@
 //  - the door: the pyramid's door is sealed by a slab until every camp is won; it sinks, and the party walks in;
 //  - the tomb: room after room, each a step down, its way on sealed by a slab until its fight is won; a boss halfway;
 //  - the burial chamber: the pyramid's master rises from the sarcophagus; its fall opens a portal there.
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
 import { G } from '../state.js';
 import { UI } from '../ui/ui.js';
 import { HUD } from '../ui/hud.js';
@@ -187,6 +188,7 @@ export function createDuneRun(world, gen, biome, onSuccess) {
   const chamber = dv.chamber;
   for (const s of dv.seals) for (const i of s.tiles) map.block[i] = 1;   // every way on is sealed until its room is won
   if (world.looks) { const ids = world.looks.ids.bind(world.looks); world.looks.ids = () => [...ids(), 'va_crystal', 'eb_m105', 'gold_chalice']; }   // the things to break
+  preloadProps3D(['singing_obelisk', 'scarab_egg_sac', 'canopic_jar', 'dig_cache']);   // their Blender art (gfx/props3d.js)
   const inRoom = (e, x, y) => x >= e.rm.x0 - 0.2 && x <= e.rm.x1 + 1.2 && y >= e.rm.y0 - 0.2 && y <= e.rm.y1 + 1.2;
   const deepIn = (e, x, y) => x >= e.rm.x0 + 1 && x < e.rm.x1 && y >= e.rm.y0 + 1 && y < e.rm.y1;   // a tile in: clear of the slab's tiles
   const roomIn = (e, x, y) => x >= e.rm.x0 + 0.5 && x <= e.rm.x1 + 0.5 && y >= e.rm.y0 + 0.5 && y <= e.rm.y1 + 0.5;
@@ -324,13 +326,22 @@ export function createDuneRun(world, gen, biome, onSuccess) {
     }
   }
   /** A still object to break (an obelisk, a canopic jar, an egg sac): a monster that never moves, its tick its power. */
-  function relic(e, x, y, name, art, tick) {
+  function relic(e, x, y, name, art, tick, prop) {
     const m = makeMonster(world, 'golem', biome, lvl, 'champion', x, y, 0, { art, swap: v.swap, tint: v.tint });
     m.name = name; m.static = true; m.speed = 0; m.maxHp *= 0.9; m.hp = m.maxHp; m.scale = (m.scale || 1) * 1.15; m.awake = true; m.xp *= 0.5;
+    if (prop) { m.prop3d = prop.id; m.prop3dColor = prop.color || null; m.prop3dScale = prop.scale || 1; m.prop3dFlip = Math.random() < 0.5; m.aura = null; } // Blender-built (gfx/props3d.js)
     m.wardTick = (dt) => { m.moving = false; tick && tick(m, dt); };
     world.add(m); e.objs.push(m);
     burst(x, y, 10, 'arcane', 20, 4);
     return m;
+  }
+  /** A buried cache to dig out: a marker stake and a chest corner in the sand, an open pit once dug (gfx/props3d.js). */
+  function digCache(mk) {
+    world.addHazard({ x: mk.x, y: mk.y, depth: mk.x + mk.y, b: 0, update(dt) { this.b = mk.done ? Math.min(1, this.b + dt * 2) : 0; return G.world === world; },
+      draw(ctx) {
+        const dig = !mk.done && mk.t > 0 ? Math.sin(G.time * 30) * 0.8 : 0;   // (isoY stands on the dunes' ground)
+        drawProp3D(ctx, 'dig_cache', isoX(this.x, this.y) + dig, isoY(this.x, this.y), { broken: this.b, lit: mk.done ? 0 : 0.6 + 0.4 * Math.sin(G.time * 4), flip: (this.x * 3 | 0) % 2 === 1 });
+      } });
   }
   const progressOf = (e) => {
     switch (e.kind) {
@@ -367,13 +378,13 @@ export function createDuneRun(world, gen, biome, onSuccess) {
           o.pulse = 4;
           for (const m of alive(e.foes)) if (Math.hypot(m.x - o.x, m.y - o.y) < 8) { m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.12); addEffect(new Ring(m.x, m.y, 0.2, 1, 0.4, v.pyramid.glyph, 2)); }
           addEffect(new Ring(o.x, o.y, 0.3, 8, 0.8, v.pyramid.glyph, 3));
-        });
+        }, { id: 'singing_obelisk', color: v.pyramid.glyph, scale: 0.8 });
       }
         wave(e, 4, { how: 'burrow', at: c, r1: R }); break;
       case 'storm': e.limit = 34; storm(e); break;
       case 'dig': for (let k = 0; k < 3; k++) {
         const a = k / 3 * 6.283 + rand(0, 1), [x, y] = spotNear(e.x + Math.cos(a) * R * 0.55, e.y + Math.sin(a) * R * 0.55, 0, 2);
-        if (x != null) e.marks.push({ x, y, t: 0, done: false });
+        if (x != null) { const mk = { x, y, t: 0, done: false }; e.marks.push(mk); digCache(mk); }
       }
         wave(e, 3, { at: c, r1: R }); break;
       case 'nest': for (let k = 0; k < 3; k++) {
@@ -382,7 +393,7 @@ export function createDuneRun(world, gen, biome, onSuccess) {
           if ((o.brood = (o.brood || 2) - dt) > 0 || alive(e.foes).length > 10) return;
           o.brood = 5;
           const [sx, sy] = spotNear(o.x, o.y, 0.8, 2.5); if (sx != null) foe(e, sx, sy, { arch: 'beetle', how: 'burrow' });
-        });
+        }, { id: 'scarab_egg_sac', scale: 0.95 });
       }
         wave(e, 5, { arch: 'beetle', at: c, r1: R }); break;
       case 'duel': {
@@ -404,7 +415,7 @@ export function createDuneRun(world, gen, biome, onSuccess) {
           if ((o.raise = (o.raise || 5) - dt) > 0 || alive(e.foes).length > 8) return;
           o.raise = 9;
           const [sx, sy] = spotNear(o.x, o.y, 1, 3); if (sx != null) { const m = foe(e, sx, sy, { arch: 'zombie', how: 'burrow' }); if (m) m.name = 'Risen ' + (m.name || 'Mummy'); }
-        });
+        }, { id: 'canopic_jar', color: v.pyramid.glyph, scale: 0.85 });
       }
         wave(e, 3, { arch: 'zombie' }); break;
       case 'swarm': e.wave = 1; wave(e, 10, { arch: 'beetle', how: 'wall', r0: 2, r1: 9 }); break;

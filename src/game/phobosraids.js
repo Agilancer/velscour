@@ -94,7 +94,7 @@ sig('ph_chains', 'Elector\'s Chains', (R) => {
   const a = A(R), m = R.m, n = 2 + (R.pi >= 2 ? 1 : 0), p = hero(R);
   for (let i = 0; i < n; i++) {
     const ang = rand(TAU), x = a.cx + Math.cos(ang) * a.w * 0.38, y = a.cy + Math.sin(ang) * a.h * 0.38;
-    const c = add(R, x, y, { name: 'Bright Hinge', static: true, hp: 0.025, priority: 7, ai: 'ranged', range: 0, art: null, sprite: 'crystal',
+    const c = add(R, x, y, { name: 'Bright Hinge', static: true, hp: 0.025, priority: 7, ai: 'ranged', range: 0, art: null, sprite: 'crystal', prop3d: 'ward_crystal', prop3dColor: '#e0c080', prop3dScale: 0.85,
       tick: (c, dt) => { const q = hero(R); if (!q) return; if ((c.fx = (c.fx || 0) - dt) <= 0) { c.fx = 0.1; addEffect(new Bolt(c.x, c.y, 30, q.x, q.y, 40, '#c0a070', 0.12, 3)); }
         q.status.slow = { t: 0.3, k: 0.6 }; if ((c.hurt = (c.hurt || 0) - dt) <= 0) { c.hurt = 1; hit(m, q, m.dmg * 0.18, 'phys', { force: true, crit: false, dot: true }); } } });
     c.raidPriority = 7;

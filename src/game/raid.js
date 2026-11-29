@@ -836,6 +836,7 @@ class Raid {
       maxHp: m.maxHp * 0.07, hp: m.maxHp * 0.07, level: m.level, dmg: m.dmg * 0.5, xp: m.xp * 0.01, name: 'Warding Crystal', rank: 'champion',
       aura: E.glow, awake: true, el: this.tpl.el, res: {}, goreType: 'spark', atkCd: 3, isWard: true,
     });
+    c.prop3d = 'ward_crystal'; c.prop3dColor = E.glow; // a Blender-built crystal (gfx/props3d.js)
     c.cd = rand(1, 3);
     c.wardTick = (dt) => {
       c.moving = false;

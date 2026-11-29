@@ -7,7 +7,9 @@ import { depthLevel } from '../data/depth.js';
 import { UI } from '../ui/ui.js';
 import { RNG } from '../core/util.js';
 import { overworldObject } from '../gfx/overworldart.js';
-import { TW } from '../core/view.js';
+import { TW, isoX, isoY } from '../core/view.js';
+import { G } from '../state.js';
+import { drawProp3D, preloadProps3D } from '../gfx/props3d.js';
 import { TOWNSFOLK } from '../data/townsfolk.js';
 import { townFacingFlip } from './townsfolkvisuals.js';
 import { makeFolk, folkWalk } from './folk.js';
@@ -90,6 +92,17 @@ export function createOverworldScenario(world,gen,biome,onSuccess) {
     const j=S.markers.indexOf(marker);if(j>=0)S.markers.splice(j,1);
   };
   const clearMarkers=()=>{for(const p of S.markers.slice())unmark(p);};
+  // the thing a task is about, modelled in Blender (gfx/props3d.js): it stays when its marker goes, sealed, smashed,
+  // emptied, opened or gone dark once done
+  const taskProp=(id,at,color)=>{
+    const h={x:at[0],y:at[1],depth:at[0]+at[1],done:false,d:0,flip:Math.floor(at[0]*7+at[1]*3)%2===1,
+      update(dt){this.d+=((this.done?1:0)-this.d)*Math.min(1,dt*2.5);return G.world===world;},
+      draw(ctx){const d=this.d,o={color,flip:this.flip,halo:1-d,lit:(1-d)*(0.85+Math.sin(G.time*3+this.x)*0.15)};
+        if(id==='relic_pedestal')o.noSpin=d>0.5;else if(id!=='corrupt_totem')o.broken=d;
+        drawProp3D(ctx,id,isoX(this.x,this.y),isoY(this.x,this.y),o);}};
+    world.addHazard(h);preloadProps3D([id]);return h;
+  };
+  const TASK_PROP={rifts:'rift_tear',totems:'corrupt_totem',relics:'relic_pedestal',siege:'war_engine',rescue:'prisoner_cage'};
   const spawn=(arch,at,rank='normal',num=1)=>{
     for(let i=0;i<num;i++){
       const [x,y]=i?world.map.randomNear(at[0],at[1],Math.min(2.6,i*.7+1),rng.fn()):at;
@@ -237,7 +250,8 @@ export function createOverworldScenario(world,gen,biome,onSuccess) {
       }[type]||[squad(6),squad(5,'champion')];
       // The crown vault ends at the relic itself, claimed once its guards are down.
       phases(plan,type==='keep_vault'?()=>{
-        mark('Claim the Crown Relic',at,(m)=>{unmark(m);finish();},'#ffd860');
+        const tp=taskProp('relic_pedestal',at,'#ffd860');
+        mark('Claim the Crown Relic',at,(m)=>{tp.done=true;unmark(m);finish();},'#ffd860').prop3d='relic_pedestal';
         report('The vault is clear — claim the crown relic!');
       }:finish);
       return;
@@ -256,13 +270,17 @@ export function createOverworldScenario(world,gen,biome,onSuccess) {
         const at=site(i+1),idx=i+1;
         const captive=type==='rescue'?person(null,at[0]+1.2,at[1]+.8,(v)=>v.merchant||v.knight||v.guard||v.worker||v.caster):null;
         if(captive){captive.feel('worried',1e6);captive.still=true;captive.chatter=['Get me out of here!','Please, hurry!'];}
-        mark(label+' '+idx,at,(m)=>{
+        const col=type==='rifts'?'#b050ff':type==='totems'?'#5de5a3':'#e6b969';
+        const tp=TASK_PROP[type]?taskProp(TASK_PROP[type],at,col):null;
+        const mk=mark(label+' '+idx,at,(m)=>{
+          if(tp)tp.done=true;
           if(captive){captive.feel('relieved',2.5);captive.say(rng.pick(['Free! Thank you, hero!','I owe you my life!','Bless you!']),2.5);
             captive.after(1.2,()=>{if(S.active)captive.feel('cheer',4);});}
           unmark(m);S.remaining--;S.stage++;report(label+': '+S.stage+'/'+S.goal);
           if(['rifts','totems','siege'].includes(type))group(idx+2,3,type==='rifts'?'wraith':type==='totems'?'shroom':'knight');
           if(S.remaining===0&&(!['rifts','totems','siege'].includes(type)||!live()))finish();
-        },type==='rifts'?'#b050ff':type==='totems'?'#5de5a3':'#e6b969');
+        },col);
+        if(tp)mk.prop3d=TASK_PROP[type];
         if(['rescue','relics','rifts','siege','totems'].includes(type))group(i+2,3,type==='rescue'?'zombie':null);
       }
     };

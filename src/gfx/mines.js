@@ -4,6 +4,8 @@
 // turn (a lamp hangs off its front, so it faces the way it rolls, down a line or back up it), each twice: the whole
 // cart, and only its near walls and wheels, drawn again over a rider so he stands inside it. Without three.js a flat
 // 2D cart stands in.
+import { drawProp3D } from './props3d.js';
+import { G } from '../state.js';
 import { isoX, isoY, camera, HW } from '../core/view.js';
 import { makeCanvas } from '../core/util.js';
 
@@ -128,6 +130,8 @@ function flatCart(ctx, x, y, ang, layer) {
 /** A junction switch: an iron post, a lever thrown toward the line it's set to (-1 left / +1 right), a lamp on top. */
 export function drawLever(ctx, x, y, side, hot) {
   const px = isoX(x, y), py = isoY(x, y);
+  // the Blender lever (gfx/props3d.js), mirrored to lean the way it is thrown; its brass knob glows when it can be pulled
+  if (drawProp3D(ctx, 'rail_lever', px, py, { flip: side > 0, lit: hot ? 0.8 + Math.sin(G.time * 5) * 0.2 : 0 })) return;
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(px, py + 1, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#3a3a42'; ctx.fillRect(px - 9, py - 6, 18, 6);   // the base plate
   ctx.fillStyle = '#24242a'; ctx.fillRect(px - 9, py - 1, 18, 2);
@@ -173,6 +177,7 @@ export function drawRails(ctx, arts) {
 /** A buffer stop at the end of a line: a timber beam across the rails. */
 export function drawBuffer(ctx, x, y, ang) {
   const c = Math.cos(ang), s = Math.sin(ang), nx = -s, ny = c;
+  if (drawProp3D(ctx, 'rail_buffer', isoX(x, y), isoY(x, y), { flip: Math.abs(s) > Math.abs(c) })) return;   // (gfx/props3d.js)
   const w = (u, v, z = 0) => [isoX(x + c * u + nx * v, y + s * u + ny * v), isoY(x + c * u + nx * v, y + s * u + ny * v) - z];
   ctx.fillStyle = '#4a3220'; ctx.strokeStyle = '#21160e'; ctx.lineWidth = 1.5;
   for (const v of [-0.38, 0.38]) { const [a, b] = w(0, v); ctx.fillRect(a - 2.5, b - 12, 5, 12); }

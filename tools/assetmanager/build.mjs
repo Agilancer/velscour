@@ -129,7 +129,7 @@ async function monsters() {
   }
   g = group('Velscour and the wards', { note: 'Generated art (docs/SPRITE_REPLACEMENTS.md): one still frame each.', cmd: 'python tools/replacementart.py', dir: 'assets/source/replacements', doc: 'docs/SPRITE_REPLACEMENTS.md', code: 'src/game/velscour.js src/core/replacementart.js' });
   add(g, { id: 'va_velscour', n: 'Demon Lord Velscour', k: 'ai', src: rep('velscour'), d: 'The final boss at depth 500 (and Velscour Unbound). One frame; his five phases are tints and effects.' });
-  add(g, { id: 'va_crystal', n: 'Warding Crystal', k: 'ai', src: rep('crystal'), d: 'Raid wards, seals, Heart Shards, obelisks and the Unstable Crystal, tinted to the element.' });
+  add(g, { id: 'va_crystal', n: 'Warding Crystal', k: 'ai', src: rep('crystal'), d: 'The stand-in for the Blender-built wards, seals, Heart Shards, obelisks, relics and cairns (gfx/props3d.js) while their art loads.' });
   g = group('3D monsters', { note: 'Baked from a three.js model into sprite sheets and tinted at runtime.', v: 'tools/breachdragon3d.html', code: 'src/gfx/breachdragon.js tools/breachdragon3d.html', doc: 'docs/ETERNAL_BREACH.md' });
   const dj = json('assets/sprites/breach_dragon/dragon.json');
   add(g, { id: 'breach_wyrm', n: 'Ethereal Wyrm of the Breach', k: 'flat3d', y: 'model', thumb: ['assets/sprites/breach_dragon/parts.webp', rect(dj.heads.amethyst)],
@@ -141,16 +141,13 @@ async function monsters() {
   add(g, { id: 'ph_velscour_mirror', n: 'Mirror of Velscour', k: 'recolor', src: rep('velscour'), w: "Velscour's own art tinted pink (src/game/velscour.js)." });
   add(g, { id: 'ph_raid_mirrors', n: 'Raid boss mirror clones', k: 'recolor', w: "The boss's own art at 60% alpha (src/game/raid.js)." });
   add(g, { id: 'ph_grimscale_head', n: 'Grimscale Head', k: 'recolor', w: "The boss's own art, tinted (src/game/raidsigs.js)." });
-  for (const n of ['Frozen Corpse', 'Organ Pipe', 'Blood Thrall'])
+  for (const n of ['Blood Thrall'])   // (the Frozen Corpse and Organ Pipe are Blender props now: environments, 'Quest, event and boss objects')
     add(g, { id: 'ph_' + n.toLowerCase().replace(/ /g, '_'), n, k: 'recolor', w: 'A random zombie, golem or ghoul look, tinted (src/game/raidsigs.js); ASCII until a sheet loads.' });
   const AIR = B.BESTIARY.filter((a) => a.id.startsWith('ap_'));
   add(g, { id: 'ph_sea_captains', n: 'Pirate Seas captains', k: 'recolor', fr: AIR.filter((a) => a.captain).map((a) => artSrc(a.id)), w: 'The Air Pirate captains, hue-shifted and renamed per scenario (NAME_LOOKS in src/game/seabattle.js).' });
   add(g, { id: 'ph_sea_crew', n: 'Pirate Seas crews', k: 'recolor', fr: AIR.filter((a) => !a.captain).map((a) => artSrc(a.id)), w: 'The Air Pirate crews (src/game/seabattle.js): the seas have no crew art of their own.' });
   add(g, { id: 'ph_harpoon_line', n: 'Harpoon Line', k: 'code', w: 'A monster with a boarding-shield look whose draw is replaced by canvas strokes (src/game/seascen/harpoon_weather.js).' });
   add(g, { id: 'ph_haulfast_chain', n: 'Haulfast Chain', k: 'code', w: 'Canvas strokes drawn over a borrowed look (src/game/seascen/three_chains.js).' });
-  add(g, { id: 'ph_singing_obelisk', n: 'Singing Obelisk (dune relic)', k: 'recolor', src: rep('crystal'), w: 'The Warding Crystal art (src/data/dunes.js).' });
-  add(g, { id: 'ph_scarab_egg_sac', n: 'Scarab Egg Sac (dune relic)', k: 'recolor', src: artSrc('eb_m105'), w: 'An Eternal Breach monster look (src/data/dunes.js).' });
-  add(g, { id: 'ph_canopic_jar', n: 'Canopic Jar (dune relic)', k: 'recolor', src: artSrc('gold_chalice'), w: 'A set 2 slime look (src/data/dunes.js).' });
   const SKY = ['cr1', 'cr2', 'da0', 'db7', 'ea1', 'ea2', 'ea6', 'ea12', 'ea14', 'eb17', 'wf0', 'wf4', 'wf5', 'wf9', 'wf10', 'wf11', 'wf12', 'wf13', 'wf14', 'wf16', 'ns_frost'];
   add(g, { id: 'ph_sky_story_foes', n: 'Sky Battle story foes', k: 'recolor', c: SKY.length, fr: SKY.map(artSrc).filter(Boolean), names: SKY.map((id) => ART_BY_ID[id]?.name || id),
     w: 'The Sky Battle stories use pet and minion art as enemies (src/data/skystories/).' });
@@ -516,6 +513,16 @@ async function environments() {
     for (const [k, v] of Object.entries(ix.sprites || {})) add(g, { id: 'tkeep_' + k, n: k.startsWith('trophy_') ? `Keep trophy: ${titleCase(k.replace('trophy_', ''))}` : `Keep: ${titleCase(k)}`, k: '3d', y: 'model', src: [`${dir}/${ix.pages[v.f[0][0]]}`, v.f[0].slice(1, 5)], files: [`${dir}/index.json`] });
     for (const [kind, img, label] of [['banners', 'banners.webp', 'banner'], ['glass', 'glass.webp', 'stained glass'], ['rugs', 'rugs.webp', 'rug']])
       for (const d of D[kind]) add(g, { id: `tkeep_${kind}_${d.id}`, n: `Keep ${label}: ${titleCase(d.id)}`, src: [`${dir}/decor/${img}`, d.r], w: kind === 'banners' ? "From the user's Bellmourn/vesperwrithe banners (no V)." : "From the user's vesperwrithe repo." });
+  }
+  // the quest, event and boss-fight objects modelled in Blender (docs/PROPS_3D.md)
+  {
+    const P3 = json('assets/sprites/props3d.json');
+    g = group('Quest, event and boss objects', { note: 'Modelled in Blender in code (no .blend) with the repo\'s own stone, metal, wood, cloth and gold textures, rendered in Cycles from the game\'s camera: unlit, their light alone (tinted live where a shrine or ward has a colour), broken, and a floating part\'s turn.', cmd: 'python tools/props3d.py', doc: 'docs/PROPS_3D.md', code: 'src/gfx/props3d.js tools/blender/props3d.py tools/blender/props3d_lib.py' });
+    for (const [id, m] of Object.entries(P3)) {
+      const f = `assets/sprites/props3d/${id}.webp`, fr = [[f, m.rects.base]];
+      if (m.rects.broken) fr.push([f, m.rects.broken]);
+      add(g, { id: 'prop3d_' + id, n: titleCase(id), k: '3d', y: 'model', fr, d: m.desc || '', files: ['assets/sprites/props3d.json'] });
+    }
   }
   g = group('Ships and airships', { note: 'Sky Battle ships are baked; the Pirate Seas fleet is built live in three.js. All textured with the airship pack.', v: 'tools/seaships3d.html', code: 'tools/sea3d.js src/gfx/seabattle3d.js src/gfx/skyship.js', doc: 'docs/PIRATE_SEAS.md', dir: 'assets/source/airship' });
   for (const k of Object.keys(sky.sprites)) add(g, { id: 'sky_' + k, n: `Sky Battle: ${titleCase(k)}`, k: '3d', y: 'model', fr: sky.sprites[k].f.slice(0, 24).map((f) => [`assets/tiles/skyship/${sky.pages[f[0]]}`, f.slice(1, 5)]), files: ['assets/tiles/skyship/index.json'] });
