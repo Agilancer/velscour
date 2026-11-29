@@ -425,31 +425,81 @@ function drawOrbit(ctx, au, part) {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
-// wind: gusts running round his feet, rising a little, tapering behind
-function drawGusts(ctx, au, part) {
-  const s = au.src, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y), dark = au.buff.fx === 'feather', front = part === 'front';
+// wind: pale green-white streamlines climbing a helix round the body, feet to over the head (the near turns over him,
+// the far ones behind), each with a fainter ribbon beside it, tapered and fading at both ends; leaves and dust ride
+// them; when he runs, speed lines are left in the air behind him (a short burst as he sets off)
+const AIR = { line: '#e2f4d6', body: '#3a6a46', ink: '#08100a', ia: 0.3, leaf: ['#d0e290', '#7aa040', '#3e5e1c'], dust: ['#ece6d0', '#bcb294', '#7a7260'] };
+const AIRD = { line: PAL.shadow.col, body: PAL.shadow.deep, ink: '#06080a', ia: 0.55, leaf: ['#2a2632', '#141018', '#08060a'], dust: ['#3a3640', '#1a1820', '#08060a'] }; // a cloak of feathers
+const airOf = (fx) => (fx === 'feather' ? AIRD : AIR);
+const HX = 72; // how high the helix climbs, px (a hero is ~60-70 px tall)
+const helixAt = (g, u, t) => [g.q0 + u * g.turns * TAU + t * g.spin, g.R * (1 - 0.3 * u) + 2.4 * noise1(u * 3.1 + g.seed + t * 0.5, 7), 2 + u * HX * g.h]; // [q, r px, z px]
+const SX = new Float32Array(24), SY = new Float32Array(24), SW = new Float32Array(24), SA = new Float32Array(24), SF = new Uint8Array(24);
+/** one streamline: the window [u1 - L, u1] of helix g, thickest and brightest toward its head, fading at both ends */
+function streamline(ctx, px, gy, g, t, u1, L, a, front, wMax, A, ink) {
   if (a <= 0.01) return;
-  if (part === 'floor') { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#2a2a24'; ctx.lineWidth = 3; ctx.globalAlpha = 0.14 * a; ellipse(ctx, px, gy + 1, 24); ctx.stroke(); ctx.globalAlpha = 1; return; }
+  const n = 18, u0 = u1 - L;
+  let m = 0, x0 = 0, y0 = 0, q0 = 0;
+  for (let j = 0; j <= n; j++) {
+    const f = j / n, u = u0 + f * L, [q, r, z] = helixAt(g, u, t), x = px + Math.cos(q) * r, y = gy - z + Math.sin(q) * r * ISO;
+    if (j && u > 0 && u < 1.06) {
+      const env = Math.pow(Math.sin(PI * f), 0.6) * K(u, 0, 0.1) * (1 - K(u, 0.84, 1.06));
+      SX[m] = x0; SY[m] = y0; SX[m + 12] = x; SY[m + 12] = y; // (from, to)
+      SW[m] = (0.3 + wMax * Math.sin(PI * Math.pow(f, 1.5))) * env; SA[m] = a * Math.min(1, env * 1.4) * (0.4 + 0.6 * f); SF[m] = (Math.sin((q + q0) / 2) > 0) === front ? 1 : 0;
+      if (SA[m] > 0.02 && SF[m] && ++m >= 12) break;
+    }
+    x0 = x; y0 = y; q0 = q;
+  }
   ctx.lineCap = 'round';
-  for (let j = 0; j < 3; j++) {
-    const qh = t * 2.4 + (j * TAU) / 3, r = 24 + 4 * Math.sin(t * 1.3 + j * 2), z = 3 + 9 * (0.5 + 0.5 * Math.sin(t * 0.9 + j * 2.1));
-    for (let m = 0; m < 7; m++) {
-      const b0 = qh - m * 0.15, mid = b0 - 0.075, k = 1 - m / 7;
-      if ((Math.sin(mid) > 0) !== front) continue;
-      const lw = 0.4 + 1.4 * k;
-      if (dark) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#0a0e10'; ctx.lineWidth = lw + 0.6; ctx.globalAlpha = 0.45 * k * a; ctx.beginPath(); ctx.ellipse(px, gy - z + m * 0.6, r, r * ISO, 0, b0 - 0.15, b0); ctx.stroke(); }
-      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = dark ? PAL.shadow.col : WIND.col; ctx.lineWidth = dark ? lw * 0.4 : lw; ctx.globalAlpha = (dark ? 0.4 : 0.35) * k * a;
-      ctx.beginPath(); ctx.ellipse(px, gy - z + m * 0.6, r, r * ISO, 0, b0 - 0.15, b0); ctx.stroke();
+  const seg = (i, dy) => { ctx.beginPath(); ctx.moveTo(SX[i], SY[i] + dy); ctx.lineTo(SX[i + 12], SY[i + 12] + dy); ctx.stroke(); };
+  if (ink) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = A.ink; for (let i = 0; i < m; i++) { ctx.lineWidth = SW[i] + 1; ctx.globalAlpha = A.ia * SA[i]; seg(i, 1); } }
+  ctx.globalCompositeOperation = A === AIRD ? 'source-over' : 'lighter';
+  ctx.strokeStyle = A.body; for (let i = 0; i < m; i++) { ctx.lineWidth = SW[i] + 1.6; ctx.globalAlpha = Math.min(1, 0.6 * SA[i] * fxK()); seg(i, 0); }
+  ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = A.line; for (let i = 0; i < m; i++) { ctx.lineWidth = Math.max(0.7, SW[i] * 0.75); ctx.globalAlpha = Math.min(1, SA[i]); seg(i, 0); }
+}
+/** a leaf (or a mote of dust) riding helix g up from u0 at speed su per second */
+function rider(s, g, u0, su, t0, A, dust) {
+  return spawn({ type: 'flake', x: s.x, y: s.y, z: 2, vx: 0, vy: 0, vz: 0, g: 0, drag: 0, free: true, life: (1 - u0) / su + 0.05, size: dust ? rand(0.6, 0.9) : rand(1.3, 1.9), long: dust ? 1 : AIRD === A ? 3.2 : 2.2, rot: rand(TAU), vr: rand(-9, 9),
+    ramp: dust ? A.dust : A.leaf, alpha: dust ? 0.7 : 0.95, u: u0, tt: t0, off: rand(-3, 3),
+    upd: (p, dt) => { p.u += su * dt; p.tt += dt; if (p.u > 1) return false; const [q, r, z] = helixAt(g, p.u, p.tt), qq = q - PI / 4, rr = (r + p.off) / R2PX; p.x = s.x + Math.cos(qq) * rr; p.y = s.y + Math.sin(qq) * rr; p.z = z; return true; } });
+}
+const helix = (j, n, R) => ({ q0: (j / n) * TAU + rand(-0.3, 0.3), turns: rand(1.05, 1.3), spin: rand(1.6, 2.2), R: R + rand(-1.5, 1.5), h: rand(0.92, 1.04), seed: rand(9) });
+const ribbonOf = (g) => ({ ...g, q0: g.q0 + 0.55, R: g.R - 3.5, h: g.h * 0.94, seed: g.seed + 3 }); // the fainter one riding beside it
+
+function drawGusts(ctx, au, part) {
+  const s = au.src, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y), front = part === 'front', A = airOf(au.buff.fx);
+  if (a <= 0.01 || part === 'floor') return;
+  if (!au._g) au._g = [0, 1].map((j) => helix(j, 2, 21));
+  for (let j = 0; j < 2; j++) { // two lines climbing over and over, each time from somewhere else round him
+    const g = au._g[j], ph = t * 0.62 + j * 0.5, cyc = Math.floor(ph), u1 = -0.05 + 1.65 * (ph - cyc), gq = { ...g, q0: g.q0 + cyc * 2.3 };
+    streamline(ctx, px, gy, gq, t, u1, 0.52, 0.85 * a, front, 1.7, A, true);
+    streamline(ctx, px, gy, ribbonOf(gq), t, u1 - 0.07, 0.4, 0.45 * a, front, 0.9, A, false);
+  }
+  if (front && au._sl && au._sl.length) { // speed lines: tapered, fat at the front, left where he was
+    for (const l of au._sl) {
+      const k = l.t / l.life, al = a * (1 - k) * Math.min(1, l.t * 30), L = l.len * (1 - 0.4 * k), x1 = l.x - l.nx * L, y1 = l.y - l.ny * L, w = 2 * (1 - 0.5 * k);
+      const path = (dy) => { ctx.beginPath(); ctx.moveTo(l.x - l.ny * w, l.y + l.nx * w + dy); ctx.lineTo(l.x + l.ny * w, l.y - l.nx * w + dy); ctx.lineTo(x1, y1 + dy); ctx.closePath(); };
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = A.ink; ctx.globalAlpha = A.ia * al; path(1); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = A.body; ctx.globalAlpha = 0.5 * al * fxK(); path(-0.5); ctx.fill(); path(0.5); ctx.fill();
+      ctx.fillStyle = A.line; ctx.globalAlpha = 0.95 * al; path(0); ctx.fill();
     }
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 function gustTick(au, dt) {
-  const s = au.src, dark = au.buff.fx === 'feather';
-  if (Math.random() > dt * 2) return;
-  const q0 = rand(TAU), r = 0.55, cx = s.x, cy = s.y;
-  spawn({ type: 'flake', x: cx + Math.cos(q0) * r, y: cy + Math.sin(q0) * r, z: rand(2, 10), vz: rand(4, 12), life: rand(0.7, 1.1), size: rand(1.2, 1.8), long: dark ? 3 : 2, rot: rand(TAU), vr: rand(-6, 6), ramp: dark ? ['#2a2632', '#141018'] : ['#c8c098', '#8a8460'], alpha: 0.85, q: q0,
-    upd: (p, dt) => { p.q += 3 * dt; p.x = s.x + Math.cos(p.q) * r; p.y = s.y + Math.sin(p.q) * r; return true; } });
+  const s = au.src, A = airOf(au.buff.fx);
+  if (au._g && Math.random() < dt * 1.6) { const j = Math.random() < 0.5 ? 0 : 1, g = au._g[j], ph = au.t * 0.62 + j * 0.5, c = Math.floor(ph); rider(s, { ...g, q0: g.q0 + c * 2.3 }, rand(0, 0.3), 0.85, au.t, A, Math.random() < 0.5); }
+  // speed lines: he moves -> lines hang in the air behind him (a burst as he sets off, then a trickle)
+  const L = (au._sl = au._sl || []);
+  for (let i = L.length - 1; i >= 0; i--) if ((L[i].t += dt) >= L[i].life) L.splice(i, 1);
+  const dx = au._lx == null ? 0 : s.x - au._lx, dy = au._lx == null ? 0 : s.y - au._ly, v = dt > 0 ? Math.hypot(dx, dy) / dt : 0;
+  au._lx = s.x; au._ly = s.y;
+  if (v < 1.2 || v > 40) { au._still = (au._still || 0) + dt; return; }
+  const burst = au._still > 0.3; au._still = 0;
+  const sx = (dx - dy) * HW, sy = (dx + dy) * HH, sl = Math.hypot(sx, sy) || 1, nx = sx / sl, ny = sy / sl, [px, gy] = P(s.x, s.y);
+  for (let i = burst ? fxN(7) : Math.random() < dt * 14 ? 1 : 0; i > 0 && L.length < 16; i--) {
+    const side = rand(-16, 16), back = rand(6, 22) + (burst ? rand(0, 10) : 0);
+    L.push({ x: px - nx * back - ny * side, y: gy - rand(10, 58) + nx * side - ny * back, nx, ny, len: rand(20, 38), t: 0, life: rand(0.28, 0.42) });
+  }
 }
 
 function auraHook(ctx, au) {
@@ -478,7 +528,7 @@ function auraHook(ctx, au) {
   if (k === 'shield' && PLATE[au._mat]) { drawPlates(ctx, au, 'floor'); if (!au._back) drawPlates(ctx, au, 'back'); }
   else if (k === 'shield') { drawPanes(ctx, au, 'floor'); if (!au._back) drawPanes(ctx, au, 'back'); }
   else if (k === 'bone' || k === 'blades') { drawOrbit(ctx, au, 'floor'); if (!au._back) drawOrbit(ctx, au, 'back'); }
-  else if (k === 'wind') { onFloor(ctx, s.x, s.y, 1, () => drawGusts(ctx, au, 'floor')); if (!au._back) drawGusts(ctx, au, 'back'); }
+  else if (k === 'wind') { if (!au._back) drawGusts(ctx, au, 'back'); }
   else if (k === 'smoke') onFloor(ctx, s.x, s.y, 1, () => { ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#06080a'; ctx.globalAlpha = 0.22 * a; ellipse(ctx, px, gy, 22); ctx.fill(); elemRing(ctx, 'shadow', PAL.shadow, px, gy, 22, 0.45 * a, t, 1); });
   else {
     const R = k === 'transform' ? 31 : au._R || 25, el = C === PAL.astral ? 'astral' : au.el;
@@ -682,49 +732,38 @@ class FearRipple { // rings contracting round a foe's body, shivering
   }
 }
 
-// wind wrapping round him and rising: three thin tapered ribbons spiralling up an ellipse round his body (the near
-// turns over him, the far ones behind), a leaf or two carried up on them (feathers for a cloak of them)
+// the wind's cast: three streamlines and their ribbons sweep up round him one after another, feet to over the head,
+// leaves and dust carried up on them, a kick of dust off the floor round his feet
 class Swirl {
   constructor(p, fx) {
-    const dark = fx === 'feather';
-    Object.assign(this, { p, dark, t: 0, g: [] });
-    for (let i = 0; i < 3; i++) this.g.push({ q0: (i / 3) * TAU + rand(-0.3, 0.3), d: i * 0.09 + rand(0, 0.03), spin: rand(6, 7.5), dur: rand(0.9, 1.05), A: rand(4, 5), Hs: rand(20, 28), z0: rand(4, 10), z1: rand(50, 60), seed: rand(9) });
-    const n = fxN(dark ? 12 : 3), px = p.x, py = p.y;
-    for (let i = 0; i < n; i++) { // carried up on the wind: leaves (feathers)
-      const q0 = rand(TAU), r0 = rand(0.3, 0.42);
-      spawn({ type: 'flake', x: px, y: py, z: rand(4, 16), vz: rand(25, 42), g: 0, life: rand(0.8, 1), size: rand(1.4, 2), long: dark ? 3.2 : 2.2, rot: rand(TAU), vr: rand(-8, 8), ramp: dark ? ['#2a2632', '#141018', '#08060a'] : ['#b8d070', '#6a9a30', '#3a5a18'], alpha: 0.95, q: q0, rr: r0,
-        upd: (pp, dt) => { pp.q += 7 * dt; pp.rr += 0.3 * dt; pp.x = p.x + Math.cos(pp.q) * pp.rr; pp.y = p.y + Math.sin(pp.q) * pp.rr; return true; } });
+    const A = airOf(fx);
+    Object.assign(this, { p, A, t: 0, g: [0, 1, 2].map((j) => ({ ...helix(j, 3, 21), d: j * 0.1 + rand(0, 0.03), dur: rand(1.15, 1.3) })) });
+    const n = fxN(A === AIRD ? 10 : 4);
+    for (let i = 0; i < n; i++) { const g = this.g[i % 3]; rider(p, g, rand(0, 0.15), 1.05, 0, A, A !== AIRD && i % 2 === 1); }
+    for (let i = 0; i < fxN(8); i++) { // dust kicked off the floor, outward and round
+      const q = rand(TAU), sp = rand(0.6, 1.3);
+      spawn({ type: 'puff', x: p.x + Math.cos(q) * 0.25, y: p.y + Math.sin(q) * 0.25, z: 1, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, drag: 2.6, vz: rand(4, 10), life: rand(0.5, 0.8), size: rand(2, 3), size1: rand(6, 9), v: randi(0, 3), rot: rand(TAU), ramp: A === AIRD ? INKP : DUST, alpha: 0.22 });
     }
   }
-  update(dt) { this.t += dt; if (this.t < 0.6) light(this.p.x, this.p.y, 1.6, 0.35, 60, this.dark ? PAL.shadow.col : WIND.col); return this.t < 1.3; }
+  update(dt) { this.t += dt; if (this.t < 0.6) light(this.p.x, this.p.y, 1.6, 0.3, 60, this.A.line); return this.t < 1.65; }
   draw(ctx, part) {
     if (part === 'floor') return;
-    const [px, gy] = P(this.p.x, this.p.y), t = this.t, front = part === 'front', dark = this.dark, n = 20;
-    const body = dark ? PAL.shadow.deep : WIND.deep, line = dark ? PAL.shadow.col : WIND.col;
-    ctx.lineCap = 'round';
+    const [px, gy] = P(this.p.x, this.p.y), t = this.t, front = part === 'front';
     for (const g of this.g) {
       const k = K(t, g.d, g.d + g.dur);
       if (k <= 0 || k >= 1) continue;
-      // a helix wrapped round her body: most of a turn over a short rise, climbing from her feet to her shoulders and fading
-      const zc = g.z0 + (g.z1 - g.z0) * easeOut(k), hs = g.Hs * Math.min(1, k * 3), env = Math.sin(PI * k), qh = g.q0 + g.spin * (t - g.d);
-      let x0 = 0, y0 = 0, q0 = 0;
-      for (let j = 0; j <= n; j++) {
-        const f = j / n, z = Math.min(68, Math.max(1, zc + (f - 0.5) * hs)), q = qh - (1 - f) * g.A, r = 17 + 2 * noise1(z * 0.06 + g.seed, 7) - 2 * (z / 70);
-        const x = px + Math.cos(q) * r, y = gy - z + Math.sin(q) * r * ISO;
-        if (j && (Math.sin((q + q0) / 2) > 0) === front) {
-          const w = (0.6 + 2.4 * Math.pow(Math.sin(PI * Math.pow(f, 0.8)), 0.9)) * env, a = Math.min(1, env * 1.3) * (0.4 + 0.6 * f);
-          ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = dark ? '#06080a' : WIND.ink; ctx.lineWidth = w + 1; ctx.globalAlpha = (dark ? 0.5 : 0.28) * a; ctx.beginPath(); ctx.moveTo(x0, y0 + 1); ctx.lineTo(x, y + 1); ctx.stroke();
-          ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = body; ctx.lineWidth = w + 1.5; ctx.globalAlpha = Math.min(1, 0.55 * a * fxK()); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke();
-          ctx.strokeStyle = line; ctx.lineWidth = Math.max(0.7, w * 0.7); ctx.globalAlpha = (dark ? 0.7 : 0.95) * a; ctx.stroke();
-        }
-        x0 = x; y0 = y; q0 = q;
-      }
+      const u1 = -0.05 + 1.62 * easeOut(k), a = Math.min(1, k * 8) * (1 - K(k, 0.85, 1)), tt = t - g.d;
+      streamline(ctx, px, gy, g, tt, u1, 0.6, a, front, 2.6, this.A, true);
+      streamline(ctx, px, gy, ribbonOf(g), tt, u1 - 0.08, 0.46, 0.6 * a, front, 1.2, this.A, false);
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 
-// a smoke bomb: a flash and a crack at the centre, then grey puffs rolling out to the cloud's edge and billowing up
+// a smoke bomb: a flash and a crack at the centre, then one cloud rolling out to the zone's edge. Lumps of 0.6-1.6x
+// size gather round a few clumps (a dome, taller in the middle), drift up and spread so they run together; all the
+// lumps' undersides go down first in a dark violet-grey, then the lit bodies over them, so the dark shows only under
+// the cloud as a whole; the edges boil (each lump breathes on its own noise) and a few wisps curl off the rim
 class FlashPop {
   constructor(x, y, r) { Object.assign(this, { x, y, r, t: 0, add: false }); light(x, y, 3, 1.6, 20, '#ffd8a0'); }
   update(dt) { this.t += dt; return this.t < 0.6; }
@@ -737,28 +776,72 @@ class FlashPop {
   }
   drawCore(ctx) { if (this.t < 0.05) { const [x, y] = P(this.x, this.y); ctx.globalCompositeOperation = 'lighter'; hot(ctx, x, y - 8, 9, '#fff4e0', 1 - this.t / 0.05); ctx.globalAlpha = 1; } }
 }
-function smokeBomb(x, y, r, n = 40, bang = true) {
+const SMK = { under: '#1e1828', body: ['#9c98a0', '#86828e', '#726e7e', '#5e5a6c'], cap: '#c8c2bc', floor: '#07060a' };
+class SmokeCloud {
+  constructor(x, y, r, n, bang, who) {
+    Object.assign(this, { x, y, r, who, t: 0, add: false, b: [], o: [] });
+    const m = G.world && G.world.map, base = clamp(r * R2PX * 0.24, 9, 26), dome = clamp(r * R2PX * 0.32, 6, 34);
+    const cl = Array.from({ length: randi(4, 6) }, () => { const q = rand(TAU), d = r * Math.sqrt(rand(0.05, 1)) * 0.6; return [x + Math.cos(q) * d, y + Math.sin(q) * d]; });
+    for (let i = 0, tries = 0; i < n && tries < n * 3; tries++) {
+      let tx, ty, rim = i >= n * 0.72;
+      if (rim) { const q = (i / n) * TAU * 3.7 + rand(-0.3, 0.3), d = r * rand(0.68, 0.84); tx = x + Math.cos(q) * d; ty = y + Math.sin(q) * d; } // the edge: the zone's
+      else if (i % 3) { const c = cl[i % cl.length], q = rand(TAU), d = r * rand(0, 0.3); tx = c[0] + Math.cos(q) * d; ty = c[1] + Math.sin(q) * d; }
+      else { const q = rand(TAU), d = r * Math.sqrt(rand(0, 1)) * 0.7; tx = x + Math.cos(q) * d; ty = y + Math.sin(q) * d; }
+      for (let j = 0; j < 3 && m && !m.isFloor(tx, ty); j++) { tx = x + (tx - x) * 0.55; ty = y + (ty - y) * 0.55; } // by a wall: pulled in, so the floor side fills up
+      if (m && !m.isFloor(tx, ty)) continue;
+      const d = Math.hypot(tx - x, ty - y) / r, sc = rim ? rand(0.65, 1.1) : rand(0.6, 1.6) * (1.1 - 0.3 * d);
+      this.b.push({ x0: tx, y0: ty, ux: d > 0.01 ? (tx - x) / (d * r) : 0, uy: d > 0.01 ? (ty - y) / (d * r) : 0, s: base * sc, z0: dome * Math.max(0, 1 - d * d) * rand(0.6, 1) + rand(0, 3),
+        rim, vz: rand(2, 5.5), out: rim ? rand(0.02, 0.05) : rand(0.04, 0.1), del: bang ? d * 0.1 + rand(0, 0.05) : rand(0, 0.12), life: rand(2.2, 3.1), v: randi(0, 4), rot: rand(TAU), vr: rand(-0.3, 0.3), seed: rand(9), sx: 0, sy: 0, ss: 0, al: 0 });
+      i++;
+    }
+    this.dur = Math.max(0.5, ...this.b.map((o) => o.del + o.life));
+    const curly = (seed) => (pp, dt) => { const [cx, cy] = curl(pp.x * 0.8 + seed, pp.y * 0.8 + pp.life * 0.15, 0.4); pp.vx += cx * 0.5 * dt; pp.vy += cy * 0.5 * dt; return true; };
+    for (let i = 0; i < fxN(bang ? 8 : 3); i++) { // wisps curling off the rim, late
+      const q = rand(TAU), d = r * rand(0.6, 0.85), tx = x + Math.cos(q) * d, ty = y + Math.sin(q) * d;
+      if (!m || m.isFloor(tx, ty)) this.o.push([rand(0.4, 1.4), () => spawn({ type: 'puff', x: tx, y: ty, z: rand(4, 14), vx: Math.cos(q) * 0.15, vy: Math.sin(q) * 0.15, vz: rand(6, 12), life: rand(1.4, 2), size: base * 0.3, size1: base * rand(0.8, 1.1), v: randi(0, 4), rot: rand(TAU), vr: rand(-0.8, 0.8), ramp: SMK.body.slice(1), alpha: 0.3, upd: curly(rand(9)) })]);
+    }
+  }
+  update(dt) {
+    this.t += dt;
+    for (const o of this.b) o.rot += o.vr * dt;
+    for (let i = this.o.length - 1; i >= 0; i--) if ((this.o[i][0] -= dt) <= 0) { this.o[i][1](); this.o.splice(i, 1); }
+    return this.t < this.dur;
+  }
+  draw(ctx) {
+    const t = this.t, B = this.b, wh = this.who, hx = wh && !wh.dead ? isoX(wh.x, wh.y) : null, hy = hx != null ? isoY(wh.x, wh.y) - 30 : 0;
+    let fa = 0;
+    for (const o of B) { // where each lump is: rolled out from the centre, then drifting up and out, breathing
+      const tt = t - o.del;
+      if (tt <= 0) { o.al = 0; continue; }
+      const k = easeOut3(K(tt, 0, 0.4)), sp = o.out * tt, wx = this.x + (o.x0 - this.x) * k + o.ux * sp, wy = this.y + (o.y0 - this.y) * k + o.uy * sp;
+      o.sx = isoX(wx, wy); o.sy = isoY(wx, wy) - (o.z0 * (0.35 + 0.65 * k) + o.vz * tt);
+      o.ss = o.s * (0.55 + 0.45 * k) * (1 + 0.24 * tt) * (1 + 0.09 * noise1(tt * 1.4 + o.seed, 3));
+      o.al = K(tt, 0, 0.08) * (1 - Math.pow(K(tt, o.life * 0.45, o.life), 1.3)) * (o.rim ? 0.75 + 0.25 * noise1(tt * 1.1 + o.seed, 5) : 1); // the edge frays
+      if (hx != null) { const d = Math.hypot(o.sx - hx, (o.sy - hy) * 0.8); if (d < o.ss + 16) o.al *= 0.5 + 0.5 * K(d, 0, o.ss + 16); } // thinner over the caster: he stays visible
+      fa = Math.max(fa, o.al);
+    }
+    B.sort((a, b) => a.sy - b.sy);
+    const [cx, cy] = P(this.x, this.y), Rp = this.r * R2PX;
+    ctx.globalCompositeOperation = 'source-over';
+    if (fa > 0.01) onFloor(ctx, this.x, this.y, this.r + 0.2, () => { ctx.globalAlpha = 0.42 * fa; ctx.drawImage(glowSprite(SMK.floor), cx - Rp * 1.1, cy - Rp * ISO * 1.1, Rp * 2.2, Rp * ISO * 2.2); }); // its shade on the floor
+    const lump = (o, col, dx, dy, f, a) => {
+      if (a <= 0.01) return;
+      const S = o.ss * f, c = Math.cos(o.rot), s = Math.sin(o.rot), X = o.sx + dx * o.ss, Y = o.sy + dy * o.ss;
+      ctx.globalAlpha = Math.min(1, a);
+      ctx.transform(c, s, -s, c, X, Y); ctx.drawImage(puffSprite(col, o.v), -S, -S, S * 2, S * 2); ctx.transform(c, -s, s, c, 0, 0); ctx.translate(-X, -Y);
+    };
+    for (const o of B) lump(o, SMK.under, 0.06, 0.42, 1.08, 0.72 * o.al); // the undersides: one dark base
+    for (const o of B) { const tt = t - o.del, col = SMK.body[Math.min(3, Math.floor(clamp(tt / o.life, 0, 0.99) * 4))]; lump(o, col, -0.02, -0.14, 0.9, 0.5 * o.al); }
+    for (let i = 0; i < B.length * 0.45; i++) { const o = B[i]; lump(o, SMK.cap, -0.24, -0.4, 0.48, 0.18 * o.al); } // light on the highest lumps' tops
+    ctx.globalAlpha = 1;
+  }
+}
+function smokeBomb(x, y, r, n = 40, bang = true, who = null) {
   if (bang) {
     addFx(new FlashPop(x, y, r));
     for (let i = 0; i < fxN(10); i++) { const q = rand(TAU), sp = rand(2, 4.5); spawn({ type: 'spark', x, y, z: 6, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(30, 110), g: 320, drag: 1.2, life: rand(0.2, 0.4), size: rand(0.8, 1.2), ramp: ['#ffe0a0', '#ff8a30', '#a03008'], hot: '#fff4d0', add: true }); }
   }
-  // the cloud is lumpy: puffs gather round a few clumps, sizes vary three to one, the big ones thinner, all curling
-  n = fxN(Math.round(n * 1.15));
-  const cl = Array.from({ length: randi(4, 6) }, () => { const q = rand(TAU), d = r * Math.sqrt(rand(0.05, 1)) * 0.72; return [x + Math.cos(q) * d, y + Math.sin(q) * d]; });
-  const curly = (seed) => (pp, dt) => { const [cx, cy] = curl(pp.x * 0.8 + seed, pp.y * 0.8 + pp.life * 0.15, 0.4); pp.vx += cx * 0.5 * dt; pp.vy += cy * 0.5 * dt; return true; };
-  const puff = (tx, ty, z, D, life, s, al, vz) => {
-    const k = Math.random() < 0.3 ? rand(1.8, 3) : rand(0.7, 1.25);
-    spawn({ type: 'puff', x, y, z, vx: (tx - x) * D, vy: (ty - y) * D, drag: D, vz, life: life * (0.85 + 0.15 * k), size: s * k * rand(0.8, 1.1), size1: s * k * rand(2.4, 3.2), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.9, 0.9), ramp: SMOKE, alpha: al * (k > 1.6 ? rand(0.7, 0.82) : 1), upd: curly(rand(9)) });
-  };
-  for (let i = 0; i < n; i++) { // a rolling front, coasting to rest across the cloud (drag D: it travels v / D)
-    let tx, ty;
-    if (Math.random() < 0.7) { const c = cl[i % cl.length], q = rand(TAU), d = r * rand(0, 0.32); tx = c[0] + Math.cos(q) * d; ty = c[1] + Math.sin(q) * d; }
-    else { const q = rand(TAU), d = r * Math.sqrt(rand(0.02, 1)) * 0.85; tx = x + Math.cos(q) * d; ty = y + Math.sin(q) * d; }
-    puff(tx, ty, rand(2, 10), 2.8, rand(1.6, 2.6), rand(5, 8), rand(0.5, 0.66), rand(2, 9));
-  }
-  const ne = bang ? Math.round(n / 3) : 0;
-  for (let i = 0; i < ne; i++) { const q = rand(TAU), d = r * rand(0.78, 0.95); puff(x + Math.cos(q) * d, y + Math.sin(q) * d, rand(1, 5), 3.2, rand(1.4, 2.2), rand(4.5, 7), rand(0.46, 0.58), rand(1, 5)); } // the rolling edge: the cloud's rim is the zone's
-  for (let i = 0; i < fxN(Math.round(n / 5)); i++) { const q = rand(TAU), d = rand(0, r * 0.45); puff(x + Math.cos(q) * d, y + Math.sin(q) * d, rand(8, 22), 3, rand(1.6, 2.4), rand(7, 10), 0.5, rand(8, 18)); } // the billow
+  addFx(new SmokeCloud(x, y, r, fxN(n), bang, who), 'top');
 }
 
 // ================================================================ heals
@@ -1079,7 +1162,7 @@ function buffCast(p, sk, E, el, fx, buff) {
     case 'shield': case 'bone': if (p.classId !== 'lancer' && (!PLATE[shieldMat(el)] || fx === 'bone')) addFx(new AuraPulse(p.x, p.y, el, C, 1.3, 0.5), 'ground'); return true; // (the aura raises the shell / the plates itself)
     case 'wind': case 'feather': layered(new Swirl(p, fx), p); return true;
     case 'shout': layered(new SoundWave(p, p.x, p.y, 2.4, el, el === 'phys' ? PAL.phys : C, null), null); addFx(new AuraPulse(p.x, p.y, el, C, 1.6, 0.6), 'ground'); return true;
-    case 'smoke': smokeBomb(p.x, p.y, 0.8, 12, false); return true;
+    case 'smoke': smokeBomb(p.x, p.y, 0.8, 10, false, p); return true;
     default: addFx(new AuraPulse(p.x, p.y, C === PAL.astral ? 'astral' : el, C, m.party ? 2.6 : 2, 0.7), 'ground'); return true;
   }
 }
@@ -1090,7 +1173,7 @@ function healHook(p, sk, E, el) {
   return true;
 }
 function curseHook(x, y, r, E, p, fx, el) {
-  if (fx === 'smoke') { smokeBomb(x, y, r, 40, true); return true; }
+  if (fx === 'smoke') { smokeBomb(x, y, r, 30, true, p); return true; }
   if (fx === 'shout') {
     const w = p && p.world, foes = w ? w.hostiles(p.team, x, y, r) : [];
     layered(new SoundWave(p, x, y, r, el, el === 'fire' ? PAL.fire : el === 'blood' ? PAL.blood : FEAR, foes), null);
@@ -1145,6 +1228,21 @@ export const DEFS = {
         castNamed(p, 'Raise Skeleton', foes);
         [['earth', 'phys', EARTH, 3], ['goo', 'acid', PAL.acid, 4], ['tech', 'light', PAL.light, 5]].forEach(([k, el, C, i]) => { const f = foes[i]; if (f) layered(new Arrival(k, f.x - 0.9, f.y + 0.5, k === 'tech' ? 0.7 : 0.9, el, C, 1, p), null); });
       },
+    },
+    aura_wind: {
+      name: 'Wind Buffs', cat: 'aura', cls: 'ranger', biome: 'catacombs', at: [16, 52, 80], focus: [1.6, -0.4],
+      desc: 'Three pale green-white streamlines climb a helix round the body from the feet to over the head, each tapered and fading at both ends with a fainter ribbon beside it, leaves and dust riding them up; then two lines keep climbing round him for the whole buff, and when he runs, tapered speed lines hang in the air behind him (a burst as he sets off).',
+      uses: 'Every wind buff: Windrunner, Tailwind Aura, Feather Fall, Flowing Water... (a cloak of feathers takes the same lines in ink and teal).',
+      demo(w, p, foes) { // the cast, then a run toward the pack
+        castNamed(p, 'Windrunner', foes);
+        let t = 0; addFx({ add: false, update: (dt) => { t += dt; if (t > 0.6 && t < 1.25) p.x += 3.2 * dt; return t < 1.4; }, draw() {} });
+      },
+    },
+    aura_smoke: {
+      name: 'Smoke Bombs', cat: 'aura', cls: 'rogue', biome: 'cathedral', at: [6, 30, 100], focus: [1.4, -0.2],
+      desc: 'A flash and a crack, then one cloud rolling out to the edge of the zone: lumps of 0.6-1.6x size gather round a few clumps in a dome, drift up and spread so they run together; the undersides of all the lumps go down first in a dark violet-grey, then the lit bodies over them, so the dark shows only under the cloud as a whole; the rim frays and wisps curl off it; thinner over the caster.',
+      uses: 'Smoke Bomb, Smoke Grenade, Smoke Screen and every smoke curse; a smoke buff puffs a small one round the hero.',
+      demo(w, p, foes) { castNamed(p, 'Smoke Bomb', foes); },
     },
   },
   hooks: { buffCast, aura: auraHook, heal: healHook, curse: curseHook, summonCast: summonHook },
