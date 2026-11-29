@@ -22,7 +22,7 @@ import { ASTRONOMER, astroCast, mirrorShots, cometStrike } from './astronomer.js
 import { skillMorphFor, applySkillMorph } from '../data/talents.js';
 import { rogueCast } from './rogue.js';
 import { ninjaCast } from './ninja.js';
-import { fxCast, fxFor, spellOf } from '../gfx/spellfx.js';
+import { fxCast, fxFor, spellOf, fxGen } from '../gfx/spellfx.js';
 import { castOrigin } from '../gfx/heldart.js';
 import { castFlare } from '../gfx/fxkit.js';
 
@@ -108,7 +108,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
           const fxX = p.x + Math.cos(a) * range * 0.6, fxY = p.y + Math.sin(a) * range * 0.6;
           // For multi-strike attacks (e.g. Grandmaster Flurry n=10), only trigger the explosion FX on the finishing blow
           if (m.exp && (strikes === 1 || i === strikes - 1)) explode(w, p, targets[0] ? targets[0].x : fxX, targets[0] ? targets[0].y : fxY, 1.2 * (m.r ?? 1) * area, dmg.map((v) => v * 0.6), el, o, el === 'fire' ? 'explosion' : 'eruption');
-          meleeFx(p, a, range, arc, fx, E, i);
+          if (!fxGen('melee', baseSk, p, a, range, arc, fx, E, i, sk, el)) meleeFx(p, a, range, arc, fx, E, i); // the swing's look (gfx/spellfx_*.js families)
           // Barbarian Bash fires five SHORT lightning arcs in a forward fan, never orbiting hammers.
           if (sk.id === 'barbarian.0.0') {
             for (let b = -2; b <= 2; b++) {
@@ -324,7 +324,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       break;
     case 'blink': {
       const [x, y] = clampTarget(w, p, tx, ty, 6.5 * (m.range ?? 1));
-      if (!(H && H.blink && H.blink(p, p.x, p.y, x, y))) {
+      if (!fxGen('blink', baseSk, p, p.x, p.y, x, y, E, fx)) {
         smoke(p.x, p.y, 10, fx === 'smoke' || fx === 'shadow' ? '#201820' : E.dark, 6, 8);
         sparkle(p.x, p.y, 20, E.glow, 10, 0.4);
         if (fx === 'lightning') addEffect(new Bolt(p.x, p.y, 20, x, y, 20, E.glow, 0.25, 3));
@@ -347,9 +347,12 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       if (m.party) for (const c of w.creatures) if (c.summon && c.owner === p && !c.dead) c.partyBuff = { stats, t: dur };
       w.addHazard(new AuraFx({ world: w, src: p, el, buff, transform: m.transform }));
       const isShieldBuff = sk.classId === 'lancer' || fx === 'shield';
-      burst(p.x, p.y, 20, el, isShieldBuff ? 6 : 24, isShieldBuff ? 1.5 : 3, { up: isShieldBuff ? 0.8 : 1.5 });
-      if (!isShieldBuff) addEffect(new Ring(p.x, p.y, 0.2, 1.6, 0.5, E.glow, 4));
-      if (m.transform) { addEffect(new Column(p.x, p.y, E.glow, 0.6, 30, 200)); sfx('roar'); }
+      if (!fxGen('buffCast', baseSk, p, sk, E, el, fx, buff)) { // the cast's look (gfx/spellfx_*.js families), else the plain one
+        burst(p.x, p.y, 20, el, isShieldBuff ? 6 : 24, isShieldBuff ? 1.5 : 3, { up: isShieldBuff ? 0.8 : 1.5 });
+        if (!isShieldBuff) addEffect(new Ring(p.x, p.y, 0.2, 1.6, 0.5, E.glow, 4));
+        if (m.transform) addEffect(new Column(p.x, p.y, E.glow, 0.6, 30, 200));
+      }
+      if (m.transform) sfx('roar');
       if (p.classId !== 'bard') sfx(fx === 'shout' ? 'roar' : fx === 'note' || bard >= 0 ? 'note' : 'buff');
       break;
     }
@@ -360,10 +363,11 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       const amt = curseAmount(sk, L), dur = skillDuration(sk, L) * (1 + (morph ? morph.durPct : 0) / 100);
       const targets = w.hostiles(p.team, x, y, r);
       for (const t of targets) for (const c of m.curse || ['amp']) applyCurse(p, t, c, amt, m.dur && ['stun', 'freeze'].includes(c) ? m.dur : dur, dmg, area);
-      if (!(H && H.curse && H.curse(x, y, r, E, p))) { addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true })); sigil(x, y, r, E); }
-      if (fx === 'shout') { addEffect(new Ring(x, y, 0.1, r * 1.2, 0.4, '#ffffff', 3)); sfx('roar'); }
+      const drawn = fxGen('curse', baseSk, x, y, r, E, p, fx, el); // its own look, or its family's (gfx/spellfx_*.js)
+      if (!drawn) { addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true })); sigil(x, y, r, E); }
+      if (fx === 'shout') { if (!drawn) addEffect(new Ring(x, y, 0.1, r * 1.2, 0.4, '#ffffff', 3)); sfx('roar'); }
       else if (fx === 'flash') { G.flash = G.settings?.reduceFlashing ? 0 : 0.15; sfx('explode', 0.5); }
-      else if (fx === 'smoke') smoke(x, y, 6, '#3a3640', 14, 16);
+      else if (fx === 'smoke') { if (!drawn) smoke(x, y, 6, '#3a3640', 14, 16); }
       else if (p.classId !== 'bard') sfx(fx === 'note' || bard >= 0 ? 'note' : 'shadow');
       if (!targets.length && !self) floatText(x, y, 30, 'Cursed ground', E.glow, 11);
       break;
@@ -372,8 +376,10 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       const pct = (m.amt || 20) * (1 + 0.04 * (L - 1)) / 100;
       p.heal(p.maxHp * pct);
       if (m.party) for (const c of w.creatures) if (c.summon && c.owner === p && !c.dead) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * pct);
-      addEffect(new Column(p.x, p.y, E.glow === '#e0d8c8' ? '#80ff80' : E.glow, 0.6, 26, 220));
-      sparkle(p.x, p.y, 20, '#a0ffa0', 16, 0.5);
+      if (!fxGen('heal', baseSk, p, sk, E, el)) {
+        addEffect(new Column(p.x, p.y, E.glow === '#e0d8c8' ? '#80ff80' : E.glow, 0.6, 26, 220));
+        sparkle(p.x, p.y, 20, '#a0ffa0', 16, 0.5);
+      }
       sfx('heal');
       break;
     }
@@ -405,7 +411,7 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
           const t = pool.length ? pool[i % pool.length] : null;
           if (t && !t.dead) { x = t.x; y = t.y; } else { const a = rand(TAU), d = rand(0, 3); x = cx + Math.cos(a) * d; y = cy + Math.sin(a) * d; }
           if (!w.map.isFloor(x, y)) return;
-          if (!(H && H.strike && H.strike(x, y, E, p, i))) strikeFx(x, y, fx, E);
+          if (!fxGen('strike', baseSk, x, y, E, p, i, fx)) strikeFx(x, y, fx, E);
           aoe(w, p, x, y, 0.95 * area, roll(dmg), el, o);
         });
       }
@@ -633,8 +639,10 @@ function summonCast(p, sk, L, tx, ty, dmg) {
       createSummon(p, sk, L, sx, sy, dmg);
     }
   }
-  addEffect(new Ring(x, y, 0.1, 1.5, 0.5, elem(sk.el).glow, 4));
-  sparkle(x, y, 10, elem(sk.el).glow, 14, 0.6);
+  if (!fxGen('summonCast', sk, p, sk, x, y, elem(sk.el), n)) {
+    addEffect(new Ring(x, y, 0.1, 1.5, 0.5, elem(sk.el).glow, 4));
+    sparkle(x, y, 10, elem(sk.el).glow, 14, 0.6);
+  }
   sfx('summon');
   return true;
 }

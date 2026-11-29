@@ -28,6 +28,7 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
   const MOBILE = process.argv.includes('mobile');
   const { browser, page, errors } = await openGame(MOBILE ? { width: 844, height: 390, mobile: true } : { width: 1280, height: 720 });
   const vp = page.viewportSize();
+  if (process.env.SPELLFX === '0') await page.evaluate(() => { window.__spellfxOff = true; });
   // a quiet arena: the hero, a pack that stands still and never dies, the game advanced only when stepped
   const setup = (cls, biome = 'catacombs') => page.evaluate(async ([cls, biome]) => {
     const { G, game } = window.VELSCOUR;
@@ -72,6 +73,7 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
     camera.follow(p.x + 2, p.y - 0.4, 0, true);
     for (const id of ['#log', '#center-msg', '#hud']) { const e = document.querySelector(id); if (e) e.style.display = 'none'; }
     G.settings.lifeBars = false; G.settings.outlines = false;
+    if (window.__spellfxOff) G.settings.spellFx = false; // SPELLFX=0: the plain looks, for before/after sheets
     return null;
   }, [cls, biome]);
   const pack = () => page.evaluate(async () => {
@@ -118,6 +120,7 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
         w.rebuildGrid();
         const t = w.creatures.find((c) => c.team === 'enemy' && !c.dead);
         p.castLock = 0; p.cooldowns = {}; p.mana = 99999;
+        if (sk.kind === 'melee' || sk.kind === 'whirl') { const a = Math.atan2(t.y - p.y, t.x - p.x); p.x = t.x - Math.cos(a) * 1.1; p.y = t.y - Math.sin(a) * 1.1; } // in reach
         if (sk.kind === 'corpse') w.corpses.push({ x: t.x + 0.5, y: t.y, sprite: 'zombie', pal: {}, px: 2.3, scale: 1, t: 0, maxHp: 50, arch: 'zombie', level: 8 });
         const ok = p.tryUseSkill(sk, t.x, t.y, t);
         window.__aim = [t.x, t.y]; p.aim = [t.x, t.y];

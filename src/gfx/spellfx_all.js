@@ -5,5 +5,11 @@ import { DEFS as FIRE } from './spellfx_fire.js';
 import { DEFS as BEAM } from './spellfx_beam.js';
 import { DEFS as ARCANE } from './spellfx_arcane.js';
 import { DEFS as FOE } from './spellfx_foe.js';
+// phase 2: the looks every class shares, by family (melee swings and motion; buffs, auras, heals, curses and summons;
+// missiles; novas, zones, fissures, rains and strikes)
+import { DEFS as MELEE } from './spellfx_melee.js';
+import { DEFS as AURA } from './spellfx_aura.js';
+import { DEFS as MISSILE } from './spellfx_missile.js';
+import { DEFS as GROUND } from './spellfx_ground.js';
 
-for (const d of [STORM, FIRE, BEAM, ARCANE, FOE]) register(d);
+for (const d of [STORM, FIRE, BEAM, ARCANE, FOE, MELEE, AURA, MISSILE, GROUND]) register(d);
