@@ -306,7 +306,7 @@ class Nova {
           ctx.lineWidth = 5; ctx.globalAlpha = 0.14 * f; ringPath(ctx, cx, cy, Math.max(0.05, R - 0.07), rc); ctx.stroke();
           ctx.lineWidth = 2; ctx.globalAlpha = 0.45 * f; ringPath(ctx, cx, cy + 1.3, R, rc); ctx.stroke();
           curtain(ctx, cx, cy, R, rc, 7 + Math.min(this.r, 4) * 1.5, M.body, 0.55 * f, 3); // the dust thrown up as a low wall
-          ctx.strokeStyle = this.foe ? HOSTILE : M.lit; ctx.globalAlpha = 0.85 * f; edge(ctx, cx, cy, R, rc, 1 + 2 * f);
+          ctx.strokeStyle = this.foe ? HOSTILE : M.lit; ctx.globalAlpha = 0.7 * f; edge(ctx, cx, cy, R, rc, 1 + 2 * f);
           break;
         }
         case 'sonic': { // distorted concentric pressure arcs, the air bending the floor behind them
@@ -569,6 +569,7 @@ class Burst { // a ground eruption in a material: liquid fountains with a splash
     }
     this.C = shardOf(el === 'light' ? 'holy' : el);
     if (this.liquid) this.sp.sort((a, b) => Math.sin(a.f) - Math.sin(b.f));
+    if (el === 'light') { this.sp.length = 0; nova(x, y, r, 'electric', 'light', { dur: 0.26, tail: 0.2 }); }
   }
   jet(ctx, cx, cy) { // the geyser itself: a column of goo shooting up and slumping back
     const t = this.t, e = t < 0.07 ? easeOut(t / 0.07) : 1 - easeIn(clamp((t - 0.07) / 0.3, 0, 1));
@@ -1219,7 +1220,7 @@ function areaHook(ar, dt) {
 // One effect per fissure gathers its steps: a crack opening along the line with slabs heaving up beside it, pressure
 // arcs marching, a holy wave rolling, saw blades erupting, ice crystals, goo geysers.
 const FIS = { earth: 'earth', shadow: 'earth', sonic: 'sonic', wave: 'wave', holy: 'wave', blade: 'blade', ice: 'ice', slime: 'slime' };
-const FIS_LIFE = { earth: 2.2, sonic: 0.45, wave: 0.7, blade: 0.5, ice: 1, slime: 1.5 };
+const FIS_LIFE = { earth: 2.2, sonic: 0.5, wave: 0.7, blade: 0.5, ice: 1, slime: 1.5 };
 class Crack {
   constructor(fs, style) {
     Object.assign(this, { fs, style, t: 0, end: 9, add: false, st: [], last: 0, el: fs.el, M: style === 'sonic' && fs.el === 'phys' ? SONIC : mat(fs.fx === 'shadow' ? 'shadow' : fs.el), life: FIS_LIFE[style], w: fs.w || 0.85 });
@@ -1297,12 +1298,15 @@ class Crack {
         for (const s of this.st) {
           const a = t - s.t;
           if (a < 0 || a > this.life) continue;
-          const u = a / this.life, half = (0.45 + u * 0.55) * this.w, bow = 0.32 * this.w, al = (1 - u) * 0.85, pts = [];
-          for (let i = 0; i <= 8; i++) { const v = -1 + i / 4, px = s.x + this.nx * v * half + this.ux * bow * (1 - v * v) + this.ux * u * 0.3, py = s.y + this.ny * v * half + this.uy * bow * (1 - v * v) + this.uy * u * 0.3; pts.push(isoX(px, py), isoY(px, py) - 2); }
-          for (const pass of [0, 1]) {
-            ctx.globalCompositeOperation = pass ? (add ? 'lighter' : 'source-over') : 'source-over';
-            ctx.strokeStyle = pass ? (add ? deep(M.lit, 0.2) : M.lit) : M.ink;
-            for (let i = 0; i < 8; i++) { const mid = 1 - Math.abs(i - 3.5) / 4; ctx.globalAlpha = (pass ? 1 : 0.3) * al * (0.4 + 0.6 * mid); ctx.lineWidth = Math.max(1, Math.round((pass ? 1 : 1.6) * (1 + 1.6 * mid))); ctx.beginPath(); ctx.moveTo(pts[i * 2], pts[i * 2 + 1] + (pass ? 0 : 1.3)); ctx.lineTo(pts[i * 2 + 2], pts[i * 2 + 3] + (pass ? 0 : 1.3)); ctx.stroke(); }
+          for (const echo of [0, 1]) {
+            const u = a / this.life, half = (0.5 + u * 0.6 - echo * 0.15) * this.w, bow = 0.34 * this.w, al = (1 - u) * (echo ? 0.5 : 1), back = echo * 0.28, pts = [];
+            for (let i = 0; i <= 8; i++) { const v = -1 + i / 4, o = bow * (1 - v * v) + u * 0.3 - back, px = s.x + this.nx * v * half + this.ux * o, py = s.y + this.ny * v * half + this.uy * o; pts.push(isoX(px, py), isoY(px, py) - 3); }
+            for (const pass of [0, 1, 2]) { // a dark shell of pushed air, the pale front, its bright crest
+              ctx.globalCompositeOperation = pass === 0 || !add ? 'source-over' : 'lighter';
+              ctx.strokeStyle = pass === 0 ? M.ink : pass === 1 ? (add ? deep(M.lit, 0.2) : M.lit) : M.hot;
+              if (pass === 2 && (echo || u > 0.5)) continue;
+              for (let i = 0; i < 8; i++) { const mid = 1 - Math.abs(i - 3.5) / 4; ctx.globalAlpha = [0.4, 1, 0.6][pass] * al * (0.35 + 0.65 * mid); ctx.lineWidth = Math.max(1, Math.round([2.6, 1.6, 0.6][pass] * (1 + 1.4 * mid))); ctx.beginPath(); ctx.moveTo(pts[i * 2], pts[i * 2 + 1] + (pass ? 0 : 1.6)); ctx.lineTo(pts[i * 2 + 2], pts[i * 2 + 3] + (pass ? 0 : 1.6)); ctx.stroke(); }
+            }
           }
         }
         break;
@@ -1402,7 +1406,7 @@ const RAINS = {
   javelin: { keep: true, len: 30, stick: 'javelin' },
   axe: { keep: true, len: 16, stick: 'axe' },
   spear: { len: 54, stick: 'light' },
-  star: { len: 46 },
+  star: { len: 70 },
   acid: { len: 16, glob: 2.6 },
   blob: { len: 20, glob: 4.4 },
   rock: { len: 0, rock: true },
@@ -1444,7 +1448,7 @@ class RainFx {
       if (el === 'poison' && Math.random() < 0.3) spawn({ type: 'puff', x, y, z: 2, vz: 8, drag: 1, life: rand(0.8, 1.2), size: 3, size1: 9, ramp: ['#86a030', '#56701c', '#2c3c10'], alpha: 0.3, v: randi(0, 3), rot: rand(TAU) });
     } else if (K.rock) { groundSlam(x, y, 0.65, { boom: false }); camera.shake(1.5); if (Math.random() < 0.4) sfx('thud', 0.45); }
     else if (K.bomb) { fireBlast(x, y, 0.7, { flash: false }); camera.shake(2); if (Math.random() < 0.5) sfx('explode', 0.45); }
-    else if (this.rn.fx === 'star') { this.spots.push({ x, y, t: 0, life: 0.3, kind: 'flare' }); for (let i = 0; i < fxN(5); i++) mote(x, y, rand(2, 8), [M.hot, M.lit, M.body], 40, 0.7); }
+    else if (this.rn.fx === 'star') { this.spots.push({ x, y, t: 0, life: 0.4, kind: 'flare' }); nova(x, y, 0.75, 'holy', 'holy', { dur: 0.16, tail: 0.16 }); for (let i = 0; i < fxN(5); i++) mote(x, y, rand(2, 8), [M.hot, M.lit, M.body], 40, 0.7); }
   }
   floor(ctx) { // shadows of what is falling, splat pools, landing flares, pieces stuck in the floor
     ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#000000';
@@ -1496,7 +1500,7 @@ function rainDraw(ctx, rn, f, x, y) {
   }
   if (K.keep) { done(ctx); return false; } // the projectile's own shape draws the piece
   ctx.lineCap = 'round';
-  if (rn.fx === 'star') { ctx.globalCompositeOperation = 'lighter'; star(ctx, sx, sy, 9, M.lit, 0.9, f.z * 0.04); hot(ctx, sx, sy, 2.5, M.hot, 0.85); }
+  if (rn.fx === 'star') { ctx.globalCompositeOperation = 'lighter'; glow(ctx, sx, sy, 14, deep(M.body, 0.3), 0.6); star(ctx, sx, sy, 15, M.lit, 0.9, f.z * 0.04); star(ctx, sx, sy, 9, M.lit, 0.6, f.z * 0.04 + Math.PI / 4); hot(ctx, sx, sy, 2.5, M.hot, 0.85); }
   else if (rn.fx === 'spear') { // a spear of light, point first
     ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(M.lit, 0.25); ctx.globalAlpha = 0.6; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(sx - 1, sy - 30); ctx.lineTo(sx, sy); ctx.stroke();
     ctx.strokeStyle = M.lit; ctx.globalAlpha = 0.95; ctx.lineWidth = 1.4; ctx.stroke();
@@ -1581,17 +1585,19 @@ class Drop { // a spectral blade falling point-first (spirit), or a saw blade fr
       ctx.beginPath(); ctx.moveTo(px, yy - L); ctx.lineTo(px, yy - L - 8); ctx.lineWidth = 1.5; ctx.stroke(); // the grip
       ctx.restore();
     } else { // a saw blade dropping out of the sky, spinning
-      const x = px + (1 - k) * 40, y = py - z * 0.9 - 8, r = 9, sp = this.rot + t * 40;
+      const x = px + (1 - k) * 40, y = py - z * 0.9 - 8, r = 13, sp = this.rot + t * 40;
       if (!this.hit) {
         ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#e8eef4'; ctx.globalAlpha = 0.3; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + 8, y - 16); ctx.lineTo(x + 40, y - 120); ctx.stroke();
         ctx.beginPath(); for (let i = 0; i < 20; i++) { const q = sp + (i / 20) * TAU, d = i % 2 ? r * 1.25 : r; ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(q) * d, y + Math.sin(q) * d * 0.5); } ctx.closePath();
         ctx.globalAlpha = 1; ctx.fillStyle = '#8a929c'; ctx.fill(); ctx.strokeStyle = '#101418'; ctx.stroke();
         ctx.fillStyle = '#c8d0d8'; ctx.beginPath(); ctx.ellipse(x, y, r * 0.75, r * 0.37, 0, 0, TAU); ctx.fill(); ctx.fillStyle = '#2a3038'; ctx.beginPath(); ctx.ellipse(x, y, r * 0.25, r * 0.13, 0, 0, TAU); ctx.fill();
       } else { // the cut: an X of steel light where it went through
-        const u = (t - this.fall) / (this.end - this.fall), L = 16 + 8 * u;
+        const u = (t - this.fall) / (this.end - this.fall), L = 22 + 10 * u;
+        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#0a0e14'; ctx.lineCap = 'round';
+        for (const r0 of [-0.7, 0.7]) { ctx.globalAlpha = 0.5 * (1 - u); ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(px - Math.cos(r0) * L, py - 16 - Math.sin(r0) * L + 1.5); ctx.lineTo(px + Math.cos(r0) * L, py - 16 + Math.sin(r0) * L + 1.5); ctx.stroke(); }
         ctx.globalCompositeOperation = 'lighter';
-        for (const r0 of [-0.7, 0.7]) streak(ctx, px, py - 16, L * 2, 2.2, '#c8d8f0', 0.8 * (1 - u), r0);
-        star(ctx, px, py - 16, 9, '#f0f6ff', 0.7 * (1 - u));
+        for (const r0 of [-0.7, 0.7]) { streak(ctx, px, py - 16, L * 2, 3, '#8aa8d0', 0.7 * (1 - u), r0); streak(ctx, px, py - 16, L * 1.6, 1.4, '#eef4ff', 0.9 * (1 - u), r0); }
+        star(ctx, px, py - 16, 12, '#f0f6ff', 0.75 * (1 - u));
       }
     }
     done(ctx);

@@ -337,3 +337,46 @@ Their open notes, for later:
 - the class cast rings under the hero sit near the hostile orange.
 
 Contact sheets of all 60 effects (three frames each) are in [`docs/spellfx/`](spellfx/).
+
+## 10. Every ability: phase 2
+
+After the 60 effects, the user asked for every class's abilities to get a significantly better look. 122 of the 684
+skills have their own handler. The rest drew the game's plain defaults: a three-stroke slash, a dashed aura ellipse,
+a ring and a burst. Phase 2 upgrades those defaults by family, so every class improves at once.
+
+The family hooks go through `fxGen` in `src/gfx/spellfx.js`. A skill's own handler of the same name is asked first,
+then `HOOKS[name]`, then the old default. The hooks are:
+- `melee`, `buffCast`, `aura`, `heal`, `summonCast`, `curse`, `blink`;
+- `leapTick`, `dashTick`, `dashHit`;
+- `nova`, `erupt`, `rainDraw`, `strike`.
+
+The families live in four files:
+- **`spellfx_melee.js`:**
+  - swing smears on a tilted plane: a thick hot leading edge, a soft tail, the back half drawn behind the hero;
+  - overhead smashes with cracks and dust, and palm shock fronts;
+  - lance thrusts, spin ring smears, rakes and jaws;
+  - dash after-images of the hero's own art, with speed lines, a dust kick and a skid;
+  - leap take-off dust and an air ribbon.
+- **`spellfx_aura.js`:**
+  - element pulse rings for auras;
+  - a cinematic transform moment: sigil, column, shockwave and an element burst;
+  - shield shells by material: gold glass, ice, scales, stone, kite shields, bones, blades;
+  - wind wraps and visible shout waves;
+  - quiet element rings at the feet while a buff lasts;
+  - heal columns with element tokens;
+  - smoke bombs and fear waves;
+  - summon arrivals by kind: the dead, totems, slimes, dragons, knights, machines, birds, clones.
+- **`spellfx_missile.js`:** every plain projectile, for heroes and monsters alike, with impact bits per family. A
+  monster's physical shots take the hostile palette. Crowded frames drop the finer layers. It covers:
+  - fletched arrows with ribbons and hot tracers;
+  - bone, ice and steel spears with wakes;
+  - lumpy fireballs with licks and smoke;
+  - swirling orbs, crackling bolts and goo blobs;
+  - rockets and fused bombs;
+  - faceted shards, ghost skulls and spirits;
+  - flapping crows, spinning steel and tumbling rocks.
+- **`spellfx_ground.js`:** novas by element, plus the zones, fissures, rains, strikes, cyclones, non-fire walls and
+  eruptions that have no bespoke look.
+
+`tools/tests/spellfx.js skills` steps the hero into reach for melee casts, and `SPELLFX=0` shoots the plain looks for
+before/after sheets.
