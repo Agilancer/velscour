@@ -14,6 +14,53 @@ Contents
 
 ---
 
+## November 29, 2026: the spell effects pass, 60 effects (branch `claude/admiring-shannon-khu5i1`)
+
+The user asked for:
+- research on particle effects in Diablo-style ARPGs;
+- 60 new effects for heroes and monsters (lightning, explosions, fire, lasers, arcane and more);
+- new abilities where an effect suits one;
+- spells leaving from the staff, wand or blade instead of the chest (asked mid-task);
+- two critics until they approve (a 30-year 3D/texture veteran, a young hit-game designer);
+- lots of screenshots, then PR and merge.
+
+Everything is in [`docs/SPELL_FX.md`](SPELL_FX.md).
+
+- **Code:**
+  - `src/gfx/fxkit.js` is the toolkit. It has the sprites, tapered forked bolts, ribbons and noise. It adds new
+    particle types (spark, puff, ember, flake, tongue, pop), emissive embers and sparks drawn after the darkness, and
+    an 'emissive' effects layer. It also has a screen-space distortion pass (refraction, lensing, heat shimmer), the
+    additive budget, floor clips, `HOSTILE` colours, `hitStop` and `castFlare`.
+  - `src/gfx/spellfx.js` is the registry: `FX`, `SKILL` by skill name, `SHAPES` and `HOOKS`. Its hooks are wired into
+    skillrun, hazards, shapes, combat, creature, monster and render.
+  - The effects live in five themed files: `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js` and
+    `_foe.js`.
+- **Spells leave from the weapon:** `castOrigin(p, ang)` in `src/gfx/heldart.js` uses the baked tip/head points of the
+  held design. Projectiles, beams and chains use it, as does the class cast glow.
+- **New skills.** Each replaces a duplicate in the same slot, and the talent morph names follow:
+  - Totem Master: Thunderroot, Storm Lattice, Thunderhead;
+  - Wizard: Prismatic Refractor;
+  - Dragon Knight: Wyrmflame Serpent.
+  They draw their own icons (`OWN_ICON` in `src/ui/icons.js`).
+- **Settings > Graphics:** "Spell effects" (`spellFx`) and "Distortion" (`distort`).
+- **Test:** `tools/tests/spellfx.js` has five modes:
+  - `fx` shoots each effect's demo at three moments;
+  - `skills` shoots real casts;
+  - `soak` fires every effect per class;
+  - `stress` is a busy fight, with a `mobile` variant;
+  - `clip` gives frames for animated clips.
+- **Critics:** round 1 rejected (veteran 5/10, designer 6/10) and round 2 rejected (6/10, 7/10). Round 3: see
+  docs/SPELL_FX.md. Each round's notes and fixes are listed there.
+- **Tests run:**
+  - `skills.js` passes for 19 classes with no ERR or noop; the only console errors are the 404s that were already
+    there (the Totem Master's missing icon sheets);
+  - `spellfx.js soak` passes;
+  - `mayhem.js` passes;
+  - `flow.js` stops only at its known failure, the same as on main;
+  - `autoplay.js` totem_master 8 and dragon_knight 8 had no deaths.
+- **Not done:** `fps.js` on a real GPU (SwiftShader only here). Watch the distortion pass and the additive budget on
+  phones.
+
 ## November 28, 2026: smaller Carrion Witch brood and doll (branch `claude/keen-goodall-o4pwyt`)
 
 - The user asked for the grubs at about half size, at most 7, and a much smaller voodoo doll. Grubs: `grubK` 52/43 -> 26/21.5

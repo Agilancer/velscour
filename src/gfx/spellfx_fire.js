@@ -402,7 +402,6 @@ class Mushroom {
       puff(px, py, rt * 0.95 * c.s, c.v, up > 0.35 ? 0 : up < -0.3 ? 2 : 1, under * 1.2 + (up < 0.2 ? rim * 0.5 : 0), fade * Math.min(1, t * 3));
     };
     for (const c of ord) if (Math.sin(c.th) < -0.2) cap(c); // the cap's far side, behind the stem
-    const nBack = D.length;
     for (const s of this.stem) { // the stem: narrow at the waist, flared at the foot and under the cap, fire inside it low down
       const z = H * s.f * 0.92, w = this.Ws * (1.9 - Math.sin(Math.min(1, s.f) * Math.PI) * 0.9 + (s.f < 0.12 ? (0.12 - s.f) * 8 : 0)) * s.s;
       puff(X + s.j * 3 + Math.sin(t * 2 + s.w) * 2.5 * s.f, Y - z, w, s.v, s.f > 0.78 ? 2 : 1, s.f < 0.35 ? 1.2 - s.f * 2.4 : 0, fade * Math.min(1, t * 4));
