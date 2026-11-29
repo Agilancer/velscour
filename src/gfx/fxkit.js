@@ -451,11 +451,17 @@ export function floorPath(x, y, r) {
   let p = clipCache.get(key);
   if (p) return p;
   p = new Path2D();
-  const m = w.map, R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
-  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
+  // the floor joined to the centre (flood fill), so a ring never shows on another room's floor behind a wall
+  const m = w.map, cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2), seen = new Set(), q = [[cx, cy]];
+  if (!m.isFloor(cx + 0.5, cy + 0.5)) q.length = 0;
+  while (q.length) {
+    const [tx, ty] = q.pop(), k = ty * 100003 + tx;
+    if (seen.has(k)) continue;
+    seen.add(k);
     if (!m.isFloor(tx + 0.5, ty + 0.5) || (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
     const px = isoX(tx, ty), py = isoY(tx, ty);
     p.moveTo(px, py - 0.6); p.lineTo(px + HW + 0.6, py + HH); p.lineTo(px, py + 2 * HH + 0.6); p.lineTo(px - HW - 0.6, py + HH); p.closePath();
+    q.push([tx + 1, ty], [tx - 1, ty], [tx, ty + 1], [tx, ty - 1]);
   }
   if (clipCache.size > 96) clipCache.clear();
   clipCache.set(key, p);
