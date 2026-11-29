@@ -134,7 +134,7 @@ export function classCastFx(p, sk, L, tx, ty) {
   const on = spellOn(), own = on && (sk.kind === 'buff' || sk.kind === 'heal' || sk.kind === 'summon' || sk.kind === 'curse' || sk.kind === 'melee');
   const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? 0.2 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
   const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
-  lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
+  if (!(own && sk.kind === 'melee')) { lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0; } // (a melee swing's smear is its whole cast)
   const g = p._classGlow;
   if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); g.motes = !own; } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12, !own)); // (no rising motes where a spell family draws the cast)
   // (shots, beams and chains flare at the weapon instead: no rings on the floor under him)
