@@ -28,7 +28,10 @@ import { SKILLS } from '../data/skills.js';
 export const FX = {};
 export const SKILL = {};
 export const SHAPES = {}; // projectile looks by fx name: { draw(ctx, x, y, a, s, E, t, extra), trail(x, y, z, E, dt, s) }
-export const HOOKS = { blast: [], death: [], status: [], foe: [], elite: [], area: [], delayed: [], chain: [], hit: [] };
+export const HOOKS = { blast: [], death: [], status: [], foe: [], elite: [], area: [], delayed: [], chain: [], hit: [],
+  // the families every class shares (phase 2: docs/SPELL_FX.md "Every ability"): a skill's own handler of the same name
+  // is asked first (fxGen), then these, then the game's default look
+  melee: [], buffCast: [], aura: [], heal: [], summonCast: [], leapTick: [], dashTick: [], dashHit: [], nova: [], erupt: [], rainDraw: [], strike: [], curse: [], blink: [] };
 
 /** the handlers of a skill (object or id), or null */
 export function spellOf(sk) {
@@ -101,6 +104,16 @@ export function fxTrail(fx, x, y, z, E, dt, s) {
   if (!S || !on()) return false;
   if (S.trail) S.trail(x, y, z, E, dt, s);
   return true;
+}
+
+/** a family hook: the skill's own handler `name` (sk: object or id, or null), then HOOKS[name]; true = drawn here */
+export function fxGen(name, sk, ...args) {
+  if (!on()) return false;
+  const H = sk ? spellOf(sk) : null;
+  if (H && H[name] && H[name](...args)) return true;
+  const L = HOOKS[name];
+  if (L) for (const f of L) if (f(...args)) return true;
+  return false;
 }
 
 /** registration, from the themed files */
