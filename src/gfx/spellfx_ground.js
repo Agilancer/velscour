@@ -1025,11 +1025,11 @@ function bladesDraw(ctx, ar, cx, cy, R, H, k, back) { // spears and blades whirl
 function swarmDraw(ctx, ar, cx, cy, R, H, k) { // a locust swarm (motes buzzing round a column) or crows wheeling
   const g = ar._gc, V = g.V, t = ar.t;
   ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i++) glow(ctx, cx + Math.sin(t * 2 + i * 2) * 4, cy - 14 - i * H * 0.28, R * (0.55 + 0.25 * i), V.crows ? '#1a1024' : '#20240c', 0.3 * k); // the swarm's own murk
+  for (let i = 0; i < 3; i++) glow(ctx, cx + Math.sin(t * 2 + i * 2) * 4, cy - 12 - i * H * 0.24, R * (0.45 + 0.2 * i), V.crows ? '#1a1024' : '#161a06', 0.5 * k); // the swarm's own murk
   for (const b of g.b) {
-    const q = b.q + t * b.sp, u = b.h, rr = R * (0.35 + 0.65 * u) * b.r * (1 + 0.15 * Math.sin(t * 3 + b.ph)), x = cx + Math.cos(q) * rr + Math.sin(t * 17 + b.ph) * 1.5, y = cy - 10 - u * H * 0.85 + Math.sin(q) * rr * 0.34 + Math.cos(t * 13 + b.ph) * 1.5;
+    const q = b.q + t * b.sp, u = b.h, rr = R * (V.crows ? 0.45 + 0.55 * u : 0.18 + 0.5 * u) * b.r * (1 + 0.15 * Math.sin(t * 3 + b.ph)), x = cx + Math.cos(q) * rr + Math.sin(t * 17 + b.ph) * 1.5, y = cy - 8 - u * H * (V.crows ? 0.85 : 0.7) + Math.sin(q) * rr * 0.34 + Math.cos(t * 13 + b.ph) * 1.5;
     if (V.crows) { // a crow: two wings beating, a body
-      const fl = Math.sin(t * 16 + b.ph), w = 6, dir = Math.sign(b.sp) * (Math.cos(q) > 0 ? 1 : -1);
+      const fl = Math.sin(t * 16 + b.ph), w = 8, dir = Math.sign(b.sp) * (Math.cos(q) > 0 ? 1 : -1);
       const wing = () => { ctx.beginPath(); ctx.moveTo(x - w, y - fl * 3.5); ctx.quadraticCurveTo(x - w * 0.4, y - 2.5 - fl, x, y); ctx.quadraticCurveTo(x + w * 0.4, y - 2.5 - fl, x + w, y - fl * 3.5); };
       ctx.globalAlpha = k; ctx.strokeStyle = '#a090c0'; ctx.lineWidth = 4; wing(); ctx.globalAlpha = 0.35 * k; ctx.stroke(); // a pale rim (they read on a dark floor)
       ctx.globalAlpha = k; ctx.strokeStyle = '#0c0810'; ctx.lineWidth = 2.4; wing(); ctx.stroke();
