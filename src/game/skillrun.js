@@ -363,10 +363,11 @@ export function castSkill(p, sk, L, tx, ty, opts = {}) {
       const amt = curseAmount(sk, L), dur = skillDuration(sk, L) * (1 + (morph ? morph.durPct : 0) / 100);
       const targets = w.hostiles(p.team, x, y, r);
       for (const t of targets) for (const c of m.curse || ['amp']) applyCurse(p, t, c, amt, m.dur && ['stun', 'freeze'].includes(c) ? m.dur : dur, dmg, area);
-      if (!fxGen('curse', baseSk, x, y, r, E, p, fx, el)) { addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true })); sigil(x, y, r, E); }
-      if (fx === 'shout') { addEffect(new Ring(x, y, 0.1, r * 1.2, 0.4, '#ffffff', 3)); sfx('roar'); }
+      const drawn = fxGen('curse', baseSk, x, y, r, E, p, fx, el); // its own look, or its family's (gfx/spellfx_*.js)
+      if (!drawn) { addEffect(new Ring(x, y, 0.2, r, 0.6, E.glow, 3, { fill: true })); sigil(x, y, r, E); }
+      if (fx === 'shout') { if (!drawn) addEffect(new Ring(x, y, 0.1, r * 1.2, 0.4, '#ffffff', 3)); sfx('roar'); }
       else if (fx === 'flash') { G.flash = G.settings?.reduceFlashing ? 0 : 0.15; sfx('explode', 0.5); }
-      else if (fx === 'smoke') smoke(x, y, 6, '#3a3640', 14, 16);
+      else if (fx === 'smoke') { if (!drawn) smoke(x, y, 6, '#3a3640', 14, 16); }
       else if (p.classId !== 'bard') sfx(fx === 'note' || bard >= 0 ? 'note' : 'shadow');
       if (!targets.length && !self) floatText(x, y, 30, 'Cursed ground', E.glow, 11);
       break;
