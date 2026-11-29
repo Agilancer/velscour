@@ -236,7 +236,11 @@ export const UI = {
 
   // ------------------------------------------------------------- messages
   log(html, color, kind) {
-    if (tickerOn() && tickLine(html, color, kind) !== false) return;
+    if (tickerOn()) { const r = tickLine(html, color, kind); if (r !== false && r !== 'log') return; }
+    this.logLine(html, color);
+  },
+  /** A line in the small fading log (also where the ticker sends what is over its budget). */
+  logLine(html, color) {
     if (!this.logEl) return;
     const d = el('div', '', html);
     if (color) d.style.color = color;
@@ -248,7 +252,7 @@ export const UI = {
   },
   /** A centred banner; o.top puts it in the band under the boss bar, smaller (a fight's running banners). */
   centerMsg(title, sub = '', dur = 2.6, o = {}) {
-    if (tickerOn() && tickHeadline(title, sub, o.kind) !== false) return;
+    if (tickerOn()) { const r = tickHeadline(title, sub, o.kind); if (r === 'log') return this.logLine(`<b>${escapeHtml(title)}</b>${sub ? ` ${escapeHtml(sub)}` : ''}`); if (r !== false) return; }
     this.msgEl.innerHTML = `${escapeHtml(title)}${sub ? `<small>${escapeHtml(sub)}</small>` : ''}`;
     const lu = this.hud && this.hud.lu;
     this.msgEl.classList.toggle('top', !!o.top);

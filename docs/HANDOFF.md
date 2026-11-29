@@ -90,6 +90,20 @@ Everything is in [`docs/PROPS_3D.md`](PROPS_3D.md).
   only its known failure on main ("expected town at depth 1"). The asset manager lists the props as textured 3D.
 - **Open**: see the end of docs/PROPS_3D.md (Phobos quest marks, Breach wards, castle bars/cages, sea harpoon lines,
   town event props and the Siege gates are still drawn in code). No two-critic review was run.
+## November 29, 2026: the ticker no longer runs non-stop (branch `claude/funny-cannon-6qs484`)
+
+The user asked for the top-of-screen notice bar (`src/ui/ticker.js`) to stop spamming the screen. Every `UI.log` line and
+`UI.centerMsg` headline used to crawl along it, so arriving in town (events, Sagas, the keep, Kindled, auto-play's errands)
+kept it running for a minute or more. Now:
+- Warnings and quest calls always ride the bar. Everyday notices (`info`) get a budget: 3 per 30 s and only 1 queued;
+  the rest go to the small fading log lines (`UI.logLine`, also used for headlines over the budget).
+- Auto-play and loot messages are off the bar by default (the 4th field of `TICKER_KINDS`; Settings > HUD turns them on).
+- A call is cut to its gist (`gist`: first sentence, under 96 characters). An exact repeat is swallowed for 20 s (8 s for
+  quest/warn); a near copy (60% of the words of a call shown lately, 4+ words; the headline + log line of one event) goes
+  to the log instead; a newer count ("wave 3/5") replaces the queued one. Warnings are never fuzzy-deduped.
+- The bar speeds up harder (RUSH 3) when calls wait, and at most 5 wait.
+- Test: `tools/tests/ticker.js [mobile]`. `flow.js`'s "expected town at depth 1" FAIL is pre-existing on `main`.
+
 ## November 28, 2026: wings and banners stay behind the hero; the Heavenly executor's light box (branch `claude/sleepy-ritchie-qkmq95`)
 
 - **The bug**: the user saw the hero sprite flash, with the 3D models behind it (Lancer gear, Dragon Knight wings)

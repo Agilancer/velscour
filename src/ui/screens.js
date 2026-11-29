@@ -468,9 +468,9 @@ export function settingsDialog() {
   </div>
   <div class="settings-tab-pane" data-pane="hud">
     <div class="settings-grid">
-      <label title="Messages, quest updates and WARNINGs for enemy attacks crawl along a bar across the top of the screen. Off: the old centre messages and log lines">Top-of-screen ticker</label><input type="checkbox" data-k="ticker" ${st.ticker !== false ? 'checked' : ''}>
+      <label title="WARNINGs for enemy attacks, quest updates and a few notices at a time crawl along a bar across the top of the screen; everything else goes to the small log lines. Off: the old centre messages and log lines">Top-of-screen ticker</label><input type="checkbox" data-k="ticker" ${st.ticker !== false ? 'checked' : ''}>
       <label>Ticker size</label><input type="range" min="0.6" max="1.8" step="0.05" value="${st.tickerSize ?? 1}" data-k="tickerSize">
-      ${TICKER_KINDS.map(([, k, n]) => `<label>&nbsp;&nbsp;Ticker shows ${n}</label><input type="checkbox" data-k="${k}" ${st[k] !== false ? 'checked' : ''}>`).join('')}
+      ${TICKER_KINDS.map(([, k, n, d]) => `<label>&nbsp;&nbsp;Ticker shows ${n}</label><input type="checkbox" data-k="${k}" ${(st[k] ?? d) !== false ? 'checked' : ''}>`).join('')}
       <label>Damage numbers</label><input type="checkbox" data-k="dmgNumbers" ${st.dmgNumbers ? 'checked' : ''}>
       <label title="Off: a bar shows only for a moment over a monster you hit, and never over bosses">Life bars over every enemy (bosses too)</label><input type="checkbox" data-k="lifeBars" ${st.lifeBars !== false ? 'checked' : ''}>
       <label>Hero stats plaque (Battle Ledger)</label><input type="checkbox" data-k="showHeroStats" ${st.showHeroStats !== false ? 'checked' : ''}>
