@@ -7,7 +7,7 @@ import { sfx } from '../core/audio.js';
 import { drawShape } from './shapes.js';
 import { Delayed } from '../game/hazards.js';
 import * as FIRE from './spellfx_fire.js';
-import { drawGlyph, Rift, riftPair, ARC } from './spellfx_arcane.js';
+import { drawGlyph, Rift, riftPair, ARC, inRoom } from './spellfx_arcane.js';
 import {
   glow, hot, ring, streak, star, floorGlow, glowSprite, hotSprite, tongueSprite, floorEllipse, runePath, forkBolt, drawBolt, addFx, light, flash, fxN, deep,
   easeOut, easeOut3, pulse, clamp, rand, randi, TAU, isoX, isoY, ISO, R2PX, mixHex, noise1, HOSTILE, HOSTILE_DARK, HOSTILE_HOT,
@@ -28,22 +28,24 @@ function hairline(ctx, px, py, R, a) {
 function telegraph(ctx, d) {
   if (d.team !== 'enemy') return false;
   const k = clamp(d.t / d.delay, 0, 1), [px, py] = P(d.x, d.y), R = d.r * R2PX, t = d.t;
-  if (d.glyph) { // a cultist's rune circle, inscribed in the hostile palette, flaring as it strikes
-    drawGlyph(ctx, px, py, R, { on: Math.min(1, k * 1.8), a: Math.min(1, t / 0.08), rot: t * 0.8, col: HOSTILE, dk: HOSTILE_DEEP, ink: HOSTILE_DARK, core: HOSTILE_HOT, n: 5, seed: (d.x * 7) | 0, hot: K(k, 0.82, 1), runeCol: HOSTILE_HOT });
-    edgeRing(ctx, px, py, R, k, t);
-    ctx.globalAlpha = 1;
-    return true;
-  }
-  ctx.globalCompositeOperation = 'source-over'; // a dark hostile wash over the footprint
-  ctx.globalAlpha = 0.24 + 0.12 * k; ctx.fillStyle = HOSTILE_DARK;
-  ctx.beginPath(); floorEllipse(ctx, px, py, R); ctx.fill();
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.globalAlpha = 0.2 + 0.24 * k; ctx.fillStyle = HOSTILE; // the fill sweeping out to the edge right as it lands
-  ctx.beginPath(); floorEllipse(ctx, px, py, R * easeOut(k)); ctx.fill();
-  ctx.strokeStyle = HOSTILE_HOT; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.5 + 0.5 * k; // its leading edge
-  ctx.beginPath(); floorEllipse(ctx, px, py, Math.max(1, R * easeOut(k))); ctx.stroke();
-  edgeRing(ctx, px, py, R, k, t);
-  if (d.fx === 'meteor') {
+  if (!d.drawEdge) d.drawEdge = (c) => teleEdge(c, d); // its outline and leading edge again over every hero effect (render.js)
+  inRoom(ctx, d.x, d.y, d.r + 0.3, (c) => { // on the room's floor only
+    if (d.glyph) { // a cultist's rune circle, inscribed in the hostile palette, flaring as it strikes
+      drawGlyph(c, px, py, R, { on: Math.min(1, k * 1.8), a: Math.min(1, t / 0.08), rot: t * 0.8, col: HOSTILE, dk: HOSTILE_DEEP, ink: HOSTILE_DARK, core: HOSTILE_HOT, n: 5, seed: (d.x * 7) | 0, hot: K(k, 0.82, 1), runeCol: HOSTILE_HOT });
+      edgeRing(c, px, py, R, k, t);
+      return;
+    }
+    c.globalCompositeOperation = 'source-over'; // a dark hostile wash over the footprint
+    c.globalAlpha = 0.24 + 0.12 * k; c.fillStyle = HOSTILE_DARK;
+    c.beginPath(); floorEllipse(c, px, py, R); c.fill();
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = 0.2 + 0.24 * k; c.fillStyle = HOSTILE; // the fill sweeping out to the edge right as it lands
+    c.beginPath(); floorEllipse(c, px, py, R * easeOut(k)); c.fill();
+    c.strokeStyle = HOSTILE_HOT; c.lineWidth = 1.6; c.globalAlpha = 0.5 + 0.5 * k; // its leading edge
+    c.beginPath(); floorEllipse(c, px, py, Math.max(1, R * easeOut(k))); c.stroke();
+    edgeRing(c, px, py, R, k, t);
+  });
+  if (d.fx === 'meteor' && !d.glyph) {
     if (!(FIRE.drawMeteorFall && FIRE.drawMeteorFall(ctx, d) !== false)) { // the fire worker's falling rock, else the plain one
       const mx = isoX(d.x - (1 - k) * 2.5, d.y - (1 - k) * 2.5), my = isoY(d.x - (1 - k) * 2.5, d.y - (1 - k) * 2.5) - (1 - k) * 320;
       ctx.globalCompositeOperation = 'source-over';
@@ -52,6 +54,20 @@ function telegraph(ctx, d) {
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   return true;
+}
+/** the telegraph's edge alone, drawn after every effect: the hostile outline and the fill's leading edge, each over a
+ *  2 px dark hairline, so a blow's footprint and timing stay readable under the hero's own spells */
+function teleEdge(ctx, d) {
+  if (!(d.t < d.delay)) return;
+  const k = clamp(d.t / d.delay, 0, 1), [px, py] = P(d.x, d.y), R = d.r * R2PX, Rf = Math.max(1, R * easeOut(k));
+  inRoom(ctx, d.x, d.y, d.r + 0.3, (c) => {
+    c.globalCompositeOperation = 'source-over'; c.strokeStyle = HOSTILE_DARK; c.lineWidth = 4; c.globalAlpha = 0.7;
+    c.beginPath(); floorEllipse(c, px, py, R); c.stroke();
+    if (Rf < R - 3) { c.beginPath(); floorEllipse(c, px, py, Rf); c.stroke(); }
+    c.strokeStyle = HOSTILE; c.lineWidth = 2; c.globalAlpha = 0.6 + 0.4 * k;
+    c.beginPath(); floorEllipse(c, px, py, R); c.stroke();
+    if (Rf < R - 3) { c.strokeStyle = HOSTILE_HOT; c.lineWidth = 1.5; c.globalAlpha = 0.55 + 0.45 * k; c.beginPath(); floorEllipse(c, px, py, Rf); c.stroke(); }
+  });
 }
 /** the bright hostile outline: a dark hairline round it, sparks crawling round it, a snap flash in the last frames */
 function edgeRing(ctx, px, py, R, k, t) {
@@ -227,8 +243,10 @@ class SummonGate {
   }
   draw(ctx) {
     const t = this.t, [px, py] = P(this.x, this.y), R = 0.95 * R2PX, a = Math.min(1, t / 0.1) * (1 - K(t, 0.8, this.dur));
-    drawGlyph(ctx, px, py, R, { on: Math.min(1, t / 0.3), a, rot: -t * 1.2, col: HOSTILE, dk: HOSTILE_DEEP, ink: HOSTILE_DARK, core: HOSTILE_HOT, n: 5, seed: this.n, hot: pulse(K(t, 0.15, 0.6), 0.3) * 0.8, runeCol: HOSTILE_HOT });
-    hairline(ctx, px, py, R, 0.6 * a);
+    inRoom(ctx, this.x, this.y, 1.25, (c) => {
+      drawGlyph(c, px, py, R, { on: Math.min(1, t / 0.3), a, rot: -t * 1.2, col: HOSTILE, dk: HOSTILE_DEEP, ink: HOSTILE_DARK, core: HOSTILE_HOT, n: 5, seed: this.n, hot: pulse(K(t, 0.15, 0.6), 0.3) * 0.8, runeCol: HOSTILE_HOT });
+      hairline(c, px, py, R, 0.6 * a);
+    });
     ctx.globalCompositeOperation = 'lighter'; // a column of light the thing rises through
     const h = 150 * easeOut(Math.min(1, t / 0.25)), cw = 18 * (1 - K(t, 0.5, this.dur));
     if (cw > 0.5) { // soft-edged: a wide glow and a hot core, both fading up into the dark
@@ -283,25 +301,42 @@ class Windup {
     const m = this.m, [px, gy] = P(this.x, this.y), h = bodyH(m), R = this.R * R2PX;
     if (this.rel !== undefined) { // the release: the reach lights up and a ring snaps out to its edge (never past it)
       const k = this.rel / 0.3;
-      hairline(ctx, px, gy, R, 0.6 * (1 - k));
+      inRoom(ctx, this.x, this.y, this.R + 0.3, (c) => {
+        hairline(c, px, gy, R, 0.6 * (1 - k));
+        c.globalCompositeOperation = 'lighter';
+        ring(c, px, gy, (R * (0.75 + 0.25 * easeOut3(k))) / 0.87, this.col, 1 - k);
+        floorGlow(c, px, gy, R * 1.05, this.col, 0.4 * (1 - k));
+      });
       ctx.globalCompositeOperation = 'lighter';
-      ring(ctx, px, gy, (R * (0.75 + 0.25 * easeOut3(k))) / 0.87, this.col, 1 - k);
-      floorGlow(ctx, px, gy, R * 1.05, this.col, 0.4 * (1 - k));
       star(ctx, px, gy - h * 0.55, 22 * (1 - k) + 6, HOSTILE_HOT, (1 - k) * 0.8);
       ctx.globalAlpha = 1;
       return;
     }
     const k = clamp(this.t / this.dur, 0, 1), beat = 0.5 + 0.5 * Math.sin(this.t * (10 + 14 * k));
-    hairline(ctx, px, gy, R, 0.35 + 0.4 * k); // the footprint of the blow: a hostile edge at its real reach
+    inRoom(ctx, this.x, this.y, this.R + 0.3, (c) => {
+      hairline(c, px, gy, R, 0.35 + 0.4 * k); // the footprint of the blow: a hostile edge at its real reach
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = HOSTILE; c.lineWidth = 1.5; c.globalAlpha = (0.3 + 0.45 * k) * (0.8 + 0.2 * beat);
+      c.beginPath(); floorEllipse(c, px, gy, R); c.stroke();
+      floorGlow(c, px, gy, R * 0.9, this.col, (0.12 + 0.28 * k) * (0.7 + 0.3 * beat));
+      const rr = R * (1.5 - 0.5 * easeOut(k)); // a ring closing in from outside, meeting the edge as the blow lands
+      c.globalAlpha = 0.25 + 0.55 * k; c.strokeStyle = this.col; c.lineWidth = 2.5 - k;
+      c.beginPath(); floorEllipse(c, px, gy, Math.min(rr, R * 1.5)); c.stroke();
+    });
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = HOSTILE; ctx.lineWidth = 1.5; ctx.globalAlpha = (0.3 + 0.45 * k) * (0.8 + 0.2 * beat);
-    ctx.beginPath(); floorEllipse(ctx, px, gy, R); ctx.stroke();
-    floorGlow(ctx, px, gy, R * 0.9, this.col, (0.12 + 0.28 * k) * (0.7 + 0.3 * beat));
-    const rr = R * (1.5 - 0.5 * easeOut(k)); // a ring closing in from outside, meeting the edge as the blow lands
-    ctx.globalAlpha = 0.25 + 0.55 * k; ctx.strokeStyle = this.col; ctx.lineWidth = 2.5 - k;
-    ctx.beginPath(); floorEllipse(ctx, px, gy, Math.min(rr, R * 1.5)); ctx.stroke();
     glow(ctx, px, gy - h * 0.55, h * (0.45 + 0.35 * k), deep(this.col, 0.4), 0.3 * k * beat);
     ctx.globalAlpha = 1;
+  }
+  /** its reach and the closing ring again over every effect (a hazard's drawEdge pass in render.js): the blow's edge stays readable */
+  drawEdge(ctx) {
+    if (this.rel !== undefined || this.m.dead) return;
+    const [px, gy] = P(this.x, this.y), R = this.R * R2PX, k = clamp(this.t / this.dur, 0, 1), rr = R * (1.5 - 0.5 * easeOut(k));
+    inRoom(ctx, this.x, this.y, this.R + 0.3, (c) => {
+      c.globalCompositeOperation = 'source-over'; c.strokeStyle = HOSTILE_DARK; c.lineWidth = 4; c.globalAlpha = 0.65;
+      c.beginPath(); floorEllipse(c, px, gy, R); c.stroke();
+      c.strokeStyle = HOSTILE; c.lineWidth = 2; c.globalAlpha = 0.5 + 0.5 * k; c.beginPath(); floorEllipse(c, px, gy, R); c.stroke();
+      if (rr > R + 3) { c.strokeStyle = HOSTILE_HOT; c.lineWidth = 1.2; c.globalAlpha = 0.3 + 0.5 * k; c.beginPath(); floorEllipse(c, px, gy, rr); c.stroke(); }
+    });
   }
 }
 
@@ -316,7 +351,8 @@ function onFoe(kind, m, a) {
   }
   if (kind === 'windup') {
     if (!(m.rank === 'boss' || m.ai === 'boss' || m.ai === 'raid' || m.raid) || !(a.windup >= 0.4)) return false;
-    addFx(new Windup(m, a), 'ground');
+    const wu = addFx(new Windup(m, a), 'ground');
+    if (m.world) m.world.addHazard({ x: m.x, y: m.y, ground: true, wu, t: 0, update(dt) { this.t += dt; this.x = wu.x; this.y = wu.y; return wu.rel === undefined && !m.dead && m.action === a && m.state === 'windup' && this.t < wu.dur + 0.1; }, draw() {}, drawEdge: (c) => wu.drawEdge(c) }); // (no team: nothing reads it as a danger)
     return false;
   }
   return false;

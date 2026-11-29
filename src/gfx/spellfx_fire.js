@@ -9,8 +9,8 @@ import { CLASS_SKILLS } from '../data/skills.js';
 import { castOrigin } from './heldart.js';
 import { Area } from '../game/hazards.js';
 import {
-  glow, hot, ring, star, floorGlow, puffSprite, tongueSprite, curl, noise2, refractRing, shimmer, lens, jagPts,
-  addFx, light, flash, fxN, easeOut, easeOut3, lerp, mixHex, rand, randi, TAU, clamp, isoX, isoY, ISO, R2PX,
+  glow, hot, ring, star, floorGlow, puffSprite, tongueSprite, curl, noise2, refractRing, shimmer, lens, jagPts, onFloor, hitStop,
+  addFx, light, flash, fxN, easeOut, easeOut3, lerp, mixHex, rand, randi, TAU, clamp, isoX, isoY, ISO, R2PX, floorEllipse,
   HOSTILE, HOSTILE_DARK, HOSTILE_HOT,
 } from './fxkit.js';
 
@@ -118,61 +118,72 @@ function droplets(x, y, z, n, speed, ramp = EMBER, spotK = 1) {
 // seams of a cooling crust: black (cold) .. yellow (molten); the same filled seam darkens into a crack as it cools
 const SEAM = ['#120806', '#3a0c04', '#741606', '#b02a08', '#e0540e', '#ff8a1e', '#ffc650'];
 const SEAM_ICE = ['#060c14', '#0a1c3a', '#10346a', '#1c58b0', '#3c90f0', '#88d0ff', '#d8f4ff'];
-/** a plate of dark basalt round a molten heart: tapered seams (2-4 px) glow orange, cool through red to black over ~2 s */
+/** a crust of dark basalt plates over a molten heart: the plates are cells of a jittered polar net, each shrunk off its
+ *  neighbours by 1-2 px a side, so the molten floor shows between them as tapered 2-4 px seams that glow orange and cool
+ *  through red to black over ~2 s; each plate has a lit top-left bevel (relief) */
 class Crust {
   constructor(x, y, r, life = 3.2, pal = EMBER) {
-    Object.assign(this, { x, y, r, life, t: 0, add: false, seam: pal === ICEFIRE ? SEAM_ICE : SEAM, cool: Math.min(2.4, life * 0.7) });
-    const [cx, cy] = P(x, y), R = r * R2PX, n = 15;
-    this.base = new Path2D(); this.lit = new Path2D();
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * TAU, d = R * rand(0.78, 1);
-      this.base[i ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * d, cy + Math.sin(a) * d * ISO);
-      this.lit[i ? 'lineTo' : 'moveTo'](cx - 1.5 + Math.cos(a) * d * 0.8, cy - 1.5 + Math.sin(a) * d * 0.8 * ISO);
+    Object.assign(this, { x, y, r, life, t: 0, add: false, seam: pal === ICEFIRE ? SEAM_ICE : SEAM, cool: Math.min(2.2, life * 0.6) });
+    const [cx, cy] = P(x, y), R = r * R2PX, o = rand(TAU);
+    const K = r >= 0.9 ? 7 : r >= 0.5 ? 6 : 5, rings = r >= 0.9 ? [0.3, 0.62, 0.98] : r >= 0.5 ? [0.38, 0.98] : [0.98];
+    const V = rings.map((d, ri) => Array.from({ length: K }, (_, k) => { const a = o + ((k + rand(-0.28, 0.28) + ri * 0.5) / K) * TAU, dd = d * (ri === rings.length - 1 ? rand(0.86, 1.06) : rand(0.85, 1.12)); return [Math.cos(a) * dd * R, Math.sin(a) * dd * R * ISO]; }));
+    const C = [rand(-2, 2), rand(-1, 1)];
+    const cells = [];
+    for (let k = 0; k < K; k++) cells.push([C, V[0][k], V[0][(k + 1) % K]]); // the heart's wedges
+    for (let ri = 0; ri < V.length - 1; ri++) for (let k = 0; k < K; k++) cells.push([V[ri][k], V[ri + 1][k], V[ri + 1][(k + 1) % K], V[ri][(k + 1) % K]]);
+    this.base = new Path2D(); this.plates = new Path2D(); this.lit = new Path2D(); this.dark = new Path2D();
+    const outer = V[V.length - 1];
+    outer.forEach(([px, py], i) => this.base[i ? 'lineTo' : 'moveTo'](cx + px * 1.04, cy + py * 1.04));
+    this.base.closePath();
+    const add = (path, pts) => { pts.forEach(([px, py], i) => path[i ? 'lineTo' : 'moveTo'](cx + px, cy + py)); path.closePath(); };
+    for (const cell of cells) {
+      // an edge point between each pair of corners, jittered: plates with chipped, not ruled, edges
+      const pts = [];
+      cell.forEach((p0, i) => { const p1 = cell[(i + 1) % cell.length]; pts.push(p0, [(p0[0] + p1[0]) / 2 + rand(-1.2, 1.2), (p0[1] + p1[1]) / 2 + rand(-0.6, 0.6)]); });
+      let mx = 0, my = 0; for (const [px, py] of pts) { mx += px; my += py; } mx /= pts.length; my /= pts.length;
+      const sh = (q, g) => q.map(([px, py]) => { const dx = px - mx, dy = (py - my) / ISO, d = Math.hypot(dx, dy) || 1, gg = Math.min(g * rand(0.6, 1.5), d * 0.45); return [px - (dx / d) * gg, py - (dy / d) * gg * ISO]; });
+      const q = sh(pts, 2);
+      add(this.plates, q);
+      add(this.lit, q.map(([px, py]) => [mx + (px - mx) * 0.72 - 1.2, my + (py - my) * 0.7 - 1])); // the plate's lit top face
+      add(this.dark, q.map(([px, py]) => [mx + (px - mx) * 0.9 + 0.8, my + (py - my) * 0.9 + 0.8])); // its shadowed lower lip
     }
-    this.base.closePath(); this.lit.closePath();
-    this.wide = new Path2D(); this.core = new Path2D();
-    const w = clamp(2.4 + r * 1.2, 2.6, 4), seam = (pts, w0, w1) => { taperPath(this.wide, pts, w0, w1); taperPath(this.core, pts, w0 * 0.4, w1 * 0.35); };
-    const at = (a, d) => [cx + Math.cos(a) * d * R, cy + Math.sin(a) * d * R * ISO], o = rand(TAU);
-    // the crust in plates: a jittered polar net of corners (rings x spokes), its edges the seams, some left out
-    const K = r >= 0.5 ? 6 : 4, rings = r >= 0.5 ? [0.3, 0.64, 0.94] : [0.42, 0.92];
-    const V = rings.map((d, ri) => Array.from({ length: K }, (_, k) => at(o + ((k + rand(-0.3, 0.3) + ri * 0.5) / K) * TAU, d * rand(0.82, 1.12))));
-    const edge = ([x0, y0], [x1, y1], w0, w1) => seam(jagPts(x0, y0, x1, y1, 0.12, 8), w0, w1);
-    for (let k = 0; k < K; k += 2) edge([cx + rand(-2, 2), cy + rand(-1, 1)], V[0][k], w, w * 0.8);
-    V.forEach((ring, ri) => {
-      const ww = w * (1 - ri * 0.28);
-      for (let k = 0; k < K; k++) {
-        if (ri < V.length - 1 && Math.random() < 0.8) edge(ring[k], ring[(k + 1) % K], ww * 0.8, ww * 0.8);
-        if (ri < V.length - 1 && Math.random() < 0.75) edge(ring[k], V[ri + 1][(k + (Math.random() < 0.5 ? 0 : 1)) % K], ww, ww * 0.55);
-      }
-    });
     this.cx = cx; this.cy = cy; this.R = R;
   }
   update(dt) { this.t += dt; return this.t < this.life; }
   draw(ctx) {
-    const k = this.t / this.life, fade = Math.min(1, (1 - k) * 3), h = clamp(1 - this.t / this.cool, 0, 1), S = this.seam;
+    const k = this.t / this.life, fade = Math.min(1, (1 - k) * 3), h = clamp(1 - (this.t - 0.5) / this.cool, 0, 1), S = this.seam;
+    const beat = 0.85 + 0.15 * Math.sin(this.t * 6 + this.x * 3), i = Math.round(h * (S.length - 1) * beat);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.88 * fade; ctx.fillStyle = '#1a100c'; ctx.fill(this.base);
-    ctx.globalAlpha = 0.3 * fade; ctx.fillStyle = '#3a2a22'; ctx.fill(this.lit); // a lit top-left on the plate: relief
-    const beat = 0.85 + 0.15 * Math.sin(this.t * 6 + this.x * 3), i = Math.round(h * (S.length - 2) * beat);
-    ctx.globalAlpha = fade; ctx.fillStyle = S[i]; ctx.fill(this.wide); // the seams: molten, then a dark crack
-    if (h > 0.02) {
+    floorGlow(ctx, this.cx, this.cy, this.R * 1.25, '#0a0503', 0.6 * fade); // a feathered burn round it
+    ctx.globalAlpha = fade; ctx.fillStyle = S[i]; ctx.fill(this.base); // the molten floor: shows only in the seams
+    if (h > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * h * beat; ctx.fillStyle = S[Math.min(S.length - 1, i + 1)]; ctx.fill(this.base); }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 0.97 * fade; ctx.fillStyle = '#16100d'; ctx.fill(this.plates); // the basalt plates
+    ctx.globalAlpha = 0.6 * fade; ctx.fillStyle = '#0a0605'; ctx.fill(this.dark);
+    ctx.globalAlpha = 0.55 * fade; ctx.fillStyle = '#3a302a'; ctx.fill(this.lit);
+    if (h > 0.02) { // the seams' light bleeding over the plates' edges, and onto the floor round it
       ctx.globalCompositeOperation = 'lighter';
-      floorGlow(ctx, this.cx, this.cy, this.R * 1.15, S[4], 0.4 * h * h * beat);
-      ctx.globalAlpha = h * beat; ctx.fillStyle = S[Math.min(S.length - 1, i + 1)]; ctx.fill(this.core);
+      floorGlow(ctx, this.cx, this.cy, this.R * 1.2, S[Math.max(0, i - 1)], 0.35 * h * h * beat);
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
-/** rock chunks thrown on parabolas, each with its own ground shadow; they bounce once and settle */
-const ROCK = [['#5e5246', '#a08e78'], ['#4c4239', '#8a7a68'], ['#6a5a4a', '#ae9880']], CHAR = [['#24160e', '#4a3020'], ['#1c120c', '#3a2618']];
+/** rock chunks thrown on parabolas, each with its own ground shadow; they bounce once and settle. Angular slabs in the
+ *  floor's own grey-brown (from the biome's dust colour): a lit top face over a dark side, a dark edge */
+const CHAR = [['#1c120c', '#3a2618'], ['#160e0a', '#2e1e14']];
+function rockCols() {
+  const d = (G.world && G.world.biome && G.world.biome.ambient && G.world.biome.ambient.color) || '#a09080';
+  return [0.5, 0.6, 0.42].map((m) => [mixHex(d, '#0c0907', 0.72 + m * 0.1), mixHex(d, '#2a241e', m)]);
+}
 class Debris {
   constructor(x, y, n, speed, o = {}) {
     Object.assign(this, { t: 0, life: o.life || 1.8, add: false, world: G.world });
-    const cols = o.cols || ROCK;
+    const cols = o.cols || rockCols();
     this.c = Array.from({ length: fxN(n) }, () => {
-      const a = rand(TAU), s = speed * rand(0.35, 1), m = randi(4, 6);
-      return { x, y, z: o.z ?? 4, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(80, 200) * (o.up || 1), rot: rand(TAU), vr: rand(-12, 12), s: rand(1.6, 3.2) * (o.size || 1), b: 0,
-        pts: Array.from({ length: m }, (_, i) => [Math.cos((i / m) * TAU) * rand(0.6, 1), Math.sin((i / m) * TAU) * rand(0.6, 1)]), col: cols[randi(0, cols.length - 1)] };
+      const a = rand(TAU), s = speed * rand(0.35, 1), m = randi(4, 5), a0 = rand(TAU);
+      let q = 0; const steps = Array.from({ length: m }, () => (q += rand(0.6, 1.4)));
+      return { x, y, z: o.z ?? 4, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(80, 200) * (o.up || 1), rot: rand(TAU), vr: rand(-12, 12), s: rand(1.6, 3) * (o.size || 1), b: 0,
+        pts: steps.map((v) => { const th = a0 + (v / q) * TAU, d = rand(0.72, 1); return [Math.cos(th) * d, Math.sin(th) * d]; }), col: cols[randi(0, cols.length - 1)] };
     });
   }
   update(dt) {
@@ -194,65 +205,70 @@ class Debris {
       const [gx, gy] = P(c.x, c.y), h = Math.min(0.65, c.z / 140), s = c.s * (1.2 + h);
       ctx.globalAlpha = 0.45 * fade * (1 - h); ctx.beginPath(); ctx.ellipse(gx, gy + 0.5, s * 1.2, s * 0.55, 0, 0, TAU); ctx.fill();
     }
-    ctx.lineWidth = 1; ctx.strokeStyle = '#120a06'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 1; ctx.strokeStyle = '#0c0806'; ctx.lineJoin = 'miter';
     for (const c of this.c) {
       const [x, y] = P(c.x, c.y, c.z + c.s * 0.6), co = Math.cos(c.rot), si = Math.sin(c.rot), s = c.s;
+      const path = (dx, dy, k, ky) => { ctx.beginPath(); c.pts.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo'](x + dx + (u * co - v * si) * s * 1.3 * k, y + dy + (u * si + v * co) * s * ky)); ctx.closePath(); };
       ctx.globalAlpha = fade;
-      ctx.beginPath();
-      c.pts.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo'](x + (u * co - v * si) * s * 1.25, y + (u * si + v * co) * s));
-      ctx.closePath(); ctx.fillStyle = c.col[0]; ctx.fill(); ctx.stroke();
-      ctx.fillStyle = c.col[1]; ctx.beginPath(); // the lit top face
-      c.pts.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo'](x - s * 0.35 + (u * co - v * si) * s * 0.7, y - s * 0.4 + (u * si + v * co) * s * 0.5));
-      ctx.fill();
+      path(0, 0, 1, 1); ctx.fillStyle = c.col[0]; ctx.fill(); ctx.stroke(); // the chunk: its dark side
+      path(-s * 0.15, -s * 0.45, 0.86, 0.72); ctx.fillStyle = c.col[1]; ctx.fill(); // the top face, lifted: the side shows below it
+      ctx.globalAlpha = 0.5 * fade; ctx.strokeStyle = mixHex(c.col[1], '#ffffff', 0.25); ctx.beginPath(); // a lit top-left edge
+      const [u0, v0] = c.pts[0], [u1, v1] = c.pts[c.pts.length - 1];
+      ctx.moveTo(x - s * 0.15 + (u1 * co - v1 * si) * s * 1.12, y - s * 0.45 + (u1 * si + v1 * co) * s * 0.72); ctx.lineTo(x - s * 0.15 + (u0 * co - v0 * si) * s * 1.12, y - s * 0.45 + (u0 * si + v0 * co) * s * 0.72); ctx.stroke();
+      ctx.strokeStyle = '#0c0806';
     }
     ctx.globalAlpha = 1;
   }
 }
 
 // ---------------------------------------------------------------- E2 shockwave (refraction + bright leading edge)
+// No disc: a crisp bright leading edge (thick on the near side, thin on the far side) over a dark hairline, a narrow dark
+// rarefied band just behind it, the floor and bodies in that band pushed outward 6-10 px (real refraction), and dust kicked
+// up only at the foot of the edge as it passes. Clipped to the room's floor: it ends at walls.
 class Shock {
   constructor(x, y, r, o = {}) {
-    Object.assign(this, { x, y, r, t: -(o.delay || 0), dur: o.dur || 0.5, add: false, col: o.color || '#ffd8a0', k: o.k ?? 0.07, dust: !!o.dust, edge: o.edge !== false });
+    Object.assign(this, { x, y, r, t: -(o.delay || 0), dur: o.dur || 0.5, add: false, col: o.color || '#ffd8a0', k: o.k ?? 0.07, dust: !!o.dust, edge: o.edge !== false, map: G.world && G.world.map });
   }
+  front() { return this.r * (0.1 + 0.9 * easeOut3(clamp(this.t / this.dur, 0, 1))); }
   update(dt) {
     this.t += dt;
-    if (this.t >= 0 && !this.dusted && this.dust) {
-      this.dusted = true;
-      const n = fxN(Math.min(16, 6 + this.r * 3));
+    if (this.t >= 0 && this.dust && this.t < this.dur * 0.8) { // dust where the edge passes, low and short-lived
+      const rr = this.front(), n = Math.random() < dt * (20 + this.r * 14) * (G.touch ? 0.5 : 1) ? 1 + (Math.random() < 0.4) : 0;
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * TAU + rand(0.3), s = this.r * rand(1.4, 2);
-        spawn({ type: 'puff', x: this.x + Math.cos(a) * 0.3, y: this.y + Math.sin(a) * 0.3, z: rand(0, 3), vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(3, 10), drag: 2.8, life: rand(0.6, 1),
-          size: rand(4, 6), size1: rand(9, 13), ramp: DUST, alpha: 0.3, v: randi(0, 3), rot: rand(TAU), sq: 0.65 });
+        const a = rand(TAU), px = this.x + Math.cos(a) * rr, py = this.y + Math.sin(a) * rr;
+        if (this.map && !this.map.isFloor(px, py)) continue;
+        spawn({ type: 'puff', x: px, y: py, z: rand(0, 2), vx: Math.cos(a) * rand(0.5, 1.4), vy: Math.sin(a) * rand(0.5, 1.4), vz: rand(4, 12), drag: 3, life: rand(0.35, 0.6),
+          size: rand(3, 4.5), size1: rand(7, 10), ramp: DUST, alpha: 0.38, v: randi(0, 3), rot: rand(TAU), sq: 0.6 });
       }
     }
     return this.t < this.dur;
   }
   draw(ctx) {
     if (this.t < 0) return;
-    const k = this.t / this.dur, e = easeOut3(k), [x, y] = P(this.x, this.y), R = this.r * R2PX * (0.1 + 0.9 * e), f = 1 - k;
-    // the refraction: the floor and bodies in a band behind the front pushed outward by 6-10 px
-    const bw = 8 + this.r * 1.5;
-    if (this.k > 0 && R > 14) refractRing(ctx, x, y, R - 6, bw, Math.min(0.3, clamp(this.k * 120, 7, 10) / R) * Math.sqrt(f));
+    const k = this.t / this.dur, [x, y] = P(this.x, this.y), R = this.front() * R2PX, f = 1 - k;
+    const bw = 7 + this.r * 1.5; // the refraction: the floor and bodies in a band behind the front pushed outward by 6-10 px
+    if (this.k > 0 && R > 14) refractRing(ctx, x, y, R - bw * 0.6, bw, Math.min(0.3, clamp(this.k * 120, 7, 10) / R) * Math.sqrt(f));
     if (!this.edge) return;
-    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = this.col; ctx.lineWidth = 1; ctx.globalAlpha = 0.3 * f; // the band's inner face catching the light
-    ctx.beginPath(); ctx.ellipse(x, y, Math.max(1, R - 6 - bw), Math.max(1, (R - 6 - bw) * ISO), 0, 0.3, Math.PI - 0.3); ctx.stroke();
-    ctx.globalCompositeOperation = 'source-over';
-    ring(ctx, x, y, R * 0.88, '#140a06', 0.3 * f); // the rarefied band behind the front, a touch darker
-    ctx.strokeStyle = '#140a06'; ctx.globalAlpha = 0.4 * f; ctx.lineWidth = 1.5; // a dark hairline ahead of the bright edge
-    ctx.beginPath(); ctx.ellipse(x, y + 1, R + 1.5, (R + 1.5) * ISO, 0, 0, TAU); ctx.stroke();
-    ctx.globalCompositeOperation = 'lighter';
-    ring(ctx, x, y, R, this.col, 0.45 * f * f); // a soft glow riding the front
-    ctx.strokeStyle = this.col; ctx.lineCap = 'round'; // the leading edge: thick on the near side, thin on the far side
-    ctx.globalAlpha = 0.95 * f; ctx.lineWidth = Math.round(1 + 2.4 * f);
-    ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, 0, Math.PI); ctx.stroke();
-    ctx.globalAlpha = 0.65 * f; ctx.lineWidth = 1 + Math.round(f);
-    ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, Math.PI, TAU); ctx.stroke();
-    if (k < 0.35) { ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.6 * (1 - k / 0.35); ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, 0.5, Math.PI - 0.5); ctx.stroke(); }
+    onFloor(ctx, this.x, this.y, this.r + 0.4, () => {
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#0c0604';
+      for (const [w, a] of [[bw, 0.1], [bw * 0.55, 0.12], [bw * 0.25, 0.14]]) { // the rarefied band just behind the front: narrow, soft, dark
+        const rb = Math.max(1, R - 2 - bw * 0.5); ctx.lineWidth = w; ctx.globalAlpha = a * f * 1.6;
+        ctx.beginPath(); floorEllipse(ctx, x, y, rb); ctx.stroke();
+      }
+      ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5 * f; ctx.beginPath(); floorEllipse(ctx, x, y + 1.2, R + 1.2); ctx.stroke(); // a dark hairline under the bright edge
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = this.col; ctx.lineCap = 'round'; // the leading edge: thick near, thin far
+      ctx.globalAlpha = 0.95 * f; ctx.lineWidth = Math.round(1 + 2 * f);
+      ctx.beginPath(); floorEllipse(ctx, x, y, R, 0.15, Math.PI - 0.15); ctx.stroke();
+      ctx.lineWidth = Math.round(1 + 1.4 * f); ctx.beginPath(); floorEllipse(ctx, x, y, R, -0.15, 0.15); floorEllipse(ctx, x, y, R, Math.PI - 0.15, Math.PI + 0.15); ctx.stroke();
+      ctx.globalAlpha = 0.6 * f; ctx.lineWidth = 1; ctx.beginPath(); floorEllipse(ctx, x, y, R, Math.PI + 0.15, TAU - 0.15); ctx.stroke();
+      ctx.strokeStyle = this.col; ctx.globalAlpha = 0.22 * f; ctx.lineWidth = 1; ctx.beginPath(); floorEllipse(ctx, x, y, Math.max(1, R - bw - 3), 0.3, Math.PI - 0.3); ctx.stroke(); // the band's inner face catching light
+      if (k < 0.3) { ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.65 * (1 - k / 0.3); ctx.lineWidth = 1; ctx.beginPath(); floorEllipse(ctx, x, y, R, 0.5, Math.PI - 0.5); ctx.stroke(); }
+    });
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 /** a refracting shockwave racing out to r tiles (big moments only) */
-export function shockwave(x, y, r, o) { return addFx(new Shock(x, y, r, o)); }
+export function shockwave(x, y, r, o) { return addFx(new Shock(x, y, r, o), 'ground'); }
 
 // ---------------------------------------------------------------- E1 the layered fire explosion
 // The fireball is the hero beat (0.35-0.5 s): an additive heart wrapped in soot that swallows it as it cools and climbs,
@@ -261,7 +277,7 @@ let flashT = -9;
 class FireBlast {
   constructor(x, y, r, o = {}) {
     const pal = o.pal || FIREBALL, big = r >= 1, tn = G.time || 0;
-    Object.assign(this, { x, y, r, t: 0, add: false, R: r * R2PX, noRing: o.noRing || r < 0.7, fb: clamp(0.3 + r * 0.1, 0.36, 0.5) });
+    Object.assign(this, { x, y, r, t: 0, add: false, R: r * R2PX, noRing: o.noRing || r < 0.7, fb: clamp(0.3 + r * 0.1, 0.36, 0.5), ha: o.heart ?? 1, smoke: o.smoke !== false });
     this.dur = this.fb + 0.3;
     this.heart = pal === FIREBALL ? HEART : [pal[1], pal[2], pal[3], pal[4], pal[5] || pal[4], pal[pal.length - 1]];
     this.soot = pal === FIREBALL ? SOOT : mixHex(pal[pal.length - 1], '#000000', 0.45);
@@ -291,7 +307,7 @@ class FireBlast {
   }
   update(dt) {
     this.t += dt;
-    if (!this.smoked && this.t > this.fb * 0.65) { // the soot becomes the smoke: grey puffs where the lumps are, lingering 1.5-2.5 s
+    if (!this.smoked && this.t > this.fb * 0.65 && this.smoke) { // the soot becomes the smoke: grey puffs where the lumps are, lingering 1.5-2.5 s
       this.smoked = true;
       const { cy, y, sz } = this.geo();
       for (const L of this.lumps) {
@@ -321,9 +337,9 @@ class FireBlast {
       ctx.globalCompositeOperation = 'lighter'; // the heart: yellow-white to deep orange, shrinking inside its soot
       for (const L of this.lumps) {
         const c = this.heart[Math.min(5, Math.floor(fbk * 4.6 + (L.dx || L.dy > -0.1 ? 0.7 : 0)))];
-        lumpAt(ctx, puffSprite(c, (L.v + 1) % 4), x + L.dx * sz - 1, cy + L.dy * sz - L.up * fbk * R * 0.1 - 1.5, sz * L.s * (1.05 - 0.5 * fbk) * L.hs, 0.9 * (1 - fbk * fbk * 0.5) * fa);
+        lumpAt(ctx, puffSprite(c, (L.v + 1) % 4), x + L.dx * sz - 1, cy + L.dy * sz - L.up * fbk * R * 0.1 - 1.5, sz * L.s * (1.05 - 0.5 * fbk) * L.hs, 0.9 * this.ha * (1 - fbk * fbk * 0.5) * fa);
       }
-      hot(ctx, x, cy, sz * 0.4 * (1 - fbk), '#ffe8b0', 0.85 * (1 - fbk));
+      hot(ctx, x, cy, sz * 0.4 * (1 - fbk), '#ffe8b0', 0.85 * this.ha * (1 - fbk));
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
@@ -337,19 +353,20 @@ class FireBlast {
 export function fireBlast(x, y, r, o = {}) { addFx(new FireBlast(x, y, r, o)); if (r >= 2) shockwave(x, y, r, { delay: 0.06, k: 0.07 }); }
 
 // ---------------------------------------------------------------- E3 mushroom cloud
-// Dark smoke lit from below: the cap's top is dark, its underside and the inside of the roll glow orange while hot,
-// and the whole cloud greys into smoke as it cools.
+// Dark smoke lit from below: a narrow stem flaring at its foot, a cap at least twice its width that overhangs it (its
+// shadow on the stem's top, the underside of the roll and its rim burning orange for ~1.5 s), the whole cloud greying into
+// smoke as it cools.
 const CAP = [steps('#241a16', '#5e544c', 6), steps('#36281f', '#6a5a50', 6), steps('#4a3024', '#746258', 6)]; // top, side, underside
-const UNDERLIT = ['#ff9a40', '#f07020', '#d04e10', '#a0320a', '#6a1e06'];
+const UNDERLIT = ['#ff9a40', '#ff8a30', '#f07020', '#d04e10', '#a0320a', '#6a1e06'];
 class Mushroom {
   constructor(x, y, r, pal = FIREBALL) {
     Object.assign(this, { x, y, r, t: 0, dur: 4.6, add: false, pal, hot: pal === FIREBALL ? '#ff8a30' : pal[3] });
-    this.lit = pal === FIREBALL ? UNDERLIT : [pal[1], pal[2], pal[3], pal[4], pal[5]];
-    this.Hm = 95 + r * 26; this.Rc = r * R2PX * 0.5;
-    this.stem = Array.from({ length: fxN(16) }, (_, i) => ({ f: i / 15 + rand(-0.02, 0.02), j: rand(-1, 1), v: randi(0, 3), s: rand(0.8, 1.2), w: rand(TAU) }));
-    const nc = fxN(40);
-    this.cap = Array.from({ length: nc }, (_, i) => ({ th: (i / nc) * TAU * 2 + rand(-0.15, 0.15), ph: rand(TAU), v: randi(0, 3), s: rand(0.75, 1.25) }));
-    flash(0.15);
+    this.lit = pal === FIREBALL ? UNDERLIT : [pal[1], pal[2], pal[3], pal[4], pal[5], pal[6] || pal[5]];
+    this.Hm = 100 + r * 26; this.Rc = r * R2PX * 0.42; this.Ws = 7 + r * 2.2; // stem half-width at its waist
+    this.stem = Array.from({ length: fxN(18) }, (_, i) => ({ f: i / 17 + rand(-0.02, 0.02), j: rand(-1, 1), v: randi(0, 3), s: rand(0.85, 1.15), w: rand(TAU) }));
+    const nc = fxN(44);
+    this.cap = Array.from({ length: nc }, (_, i) => ({ th: (i / nc) * TAU * 2 + rand(-0.15, 0.15), ph: rand(TAU), v: randi(0, 3), s: rand(0.8, 1.2) }));
+    flash(0.12); hitStop(0.05);
     for (let i = 0; i < fxN(24); i++) { // the ground skirt racing out
       const a = (i / 24) * TAU + rand(0.15), s = r * rand(2.6, 3.4);
       spawn({ type: 'puff', x, y, z: 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(2, 10), drag: 1.5, life: rand(1.4, 2.2), size: 8, size1: 22 + r * 3, ramp: DUST, alpha: 0.45, v: randi(0, 3), rot: rand(TAU), sq: 0.65 });
@@ -359,44 +376,61 @@ class Mushroom {
   }
   update(dt) {
     this.t += dt;
-    for (const c of this.cap) c.ph += dt * (2.4 - Math.min(1.6, this.t * 0.4)); // the cap rolls: up the outside, in over the top
-    light(this.x, this.y, (3 + this.r * 1.6) * Math.max(0.25, 1 - this.t / this.dur), 1.1 * Math.max(0.25, 1 - this.t / 1.5), 30, this.hot);
+    for (const c of this.cap) c.ph += dt * (2.2 - Math.min(1.4, this.t * 0.4)); // the cap rolls: up the outside, in over the top
+    light(this.x, this.y, (3 + this.r * 1.6) * Math.max(0.25, 1 - this.t / this.dur), 1.1 * Math.max(0.3, 1 - this.t / 2.5), 30);
+    if (this.t < 2.4) light(this.x, this.y, 1.5 + this.r * 0.6, 0.7 * (1 - this.t / 2.4), 10, this.hot);
+    light(this.x, this.y, 2 + this.r * 0.9, 1.2 * Math.max(0.35, 1 - this.t / 3.5), this.Hm * Math.min(1, this.t / 0.9)); // the cap, lit by its own fire
     return this.t < this.dur;
   }
   draw(ctx) {
-    const t = this.t, k = t / this.dur, [X, Y] = P(this.x, this.y), heat = Math.max(0, 1 - t / 2.2), fade = Math.min(1, (1 - k) * 2.2);
-    const H = this.Hm * (easeOut(Math.min(1, t / 1.3)) + 0.18 * k), Rr = this.Rc * (easeOut(Math.min(1, t / 1.5)) + 0.2 * k), rt = Rr * 0.56;
-    const age = Math.min(5, Math.round(clamp((t - 0.8) / 3, 0, 1) * 5)), li = Math.min(4, Math.floor((1 - heat) * 5));
-    if (t > 0.15 && t < 2.8) shimmer(ctx, X - this.Rc * 1.6, Y - H - rt * 2.5, this.Rc * 3.2, H + rt * 3, 2.2 * (1 - t / 2.8), t);
+    const t = this.t, k = t / this.dur, [X, Y] = P(this.x, this.y), fade = Math.min(1, (1 - k) * 2.2);
+    const heat = t < 1.5 ? 1 : Math.max(0, 1 - (t - 1.5) / 1.3); // the fire inside holds ~1.5 s, then cools
+    const H = this.Hm * (easeOut3(Math.min(1, t / 0.9)) + 0.15 * k), Rr = this.Rc * (easeOut3(Math.min(1, t / 0.9)) + 0.18 * k), rt = Rr * 0.6 + 6;
+    const age = Math.min(5, Math.round(clamp((t - 1.2) / 3, 0, 1) * 5)), li = Math.min(5, Math.floor((1 - heat) * 5.9)), capY = Y - H;
+    if (t > 0.15 && t < 2.8) shimmer(ctx, X - this.Rc * 2, capY - rt * 2, this.Rc * 4, H + rt * 2.5, 2.2 * (1 - t / 2.8), t);
     ctx.globalCompositeOperation = 'lighter';
-    floorGlow(ctx, X, Y, this.Rc * 2.4, this.hot, 0.5 * Math.max(0, 1 - t / 3));
-    if (t < 0.35) glow(ctx, X, Y - 20, this.Rc * 1.6 * easeOut(t / 0.35 + 0.2), this.pal[2], 0.6 * (1 - t / 0.35));
-    const puff = (px, py, sz, v, band, lit, a) => { // dark smoke, and its lower half lit from below while it's hot
-      ctx.globalCompositeOperation = 'source-over';
-      lumpAt(ctx, puffSprite(CAP[band][age], v), px, py, sz, a * 0.92);
-      if (lit > 0.02 && heat > 0.02) { ctx.globalCompositeOperation = 'lighter'; lumpAt(ctx, puffSprite(this.lit[li], v), px, py + sz * 0.35, sz * 0.65, a * heat * lit * 0.65); }
+    onFloor(ctx, this.x, this.y, this.r * 1.5, () => floorGlow(ctx, X, Y, this.Rc * 2.4, this.hot, 0.45 * heat));
+    if (t < 0.3) glow(ctx, X, Y - 24, this.Rc * 1.4 * easeOut(t / 0.3 + 0.2), this.lit[1], 0.4 * (1 - t / 0.3));
+    // two passes: every puff's dark smoke, back to front; then the fire light on the undersides only (one additive pass
+    // over all of it, so the tops stay dark and the light never stacks through a dozen puffs into a tan wash)
+    const D = [], Lt = [];
+    const puff = (px, py, sz, v, band, lit, a) => { D.push(px, py, sz, v, band, a); if (lit > 0.25 && heat > 0.02) Lt.push(px, py + sz * 0.35, sz * 0.62, v, a * heat * Math.min(1, lit)); };
+    const ord = this.cap.slice().sort((a, b) => Math.sin(a.th) - Math.sin(b.th)), cap = (c) => {
+      const up = Math.sin(c.ph), rr = Rr + rt * Math.cos(c.ph), px = X + rr * Math.cos(c.th), py = capY - rt * up * 0.8 + rr * Math.sin(c.th) * 0.3;
+      // the roll's underside and its outer rim burn (the inside of the vortex and the overhanging lip), its top is dark
+      const rim = Math.max(0, Math.cos(c.ph)), under = clamp(-0.1 - up, 0, 1);
+      puff(px, py, rt * 0.95 * c.s, c.v, up > 0.35 ? 0 : up < -0.3 ? 2 : 1, under * 1.2 + (up < 0.2 ? rim * 0.5 : 0), fade * Math.min(1, t * 3));
     };
-    for (const s of this.stem) { // the stem: narrow in the middle, flared at the foot and under the cap, fire inside it low down
-      const z = H * s.f * 0.94, w = (10 + this.r * 3.2) * (1.6 - Math.sin(Math.min(1, s.f) * Math.PI) * 0.8) * s.s;
-      puff(X + s.j * 4 + Math.sin(t * 2 + s.w) * 3 * s.f, Y - z, w, s.v, 1, Math.max(0, 0.7 - s.f * 1.4), fade * Math.min(1, t * 4));
+    for (const c of ord) if (Math.sin(c.th) < -0.2) cap(c); // the cap's far side, behind the stem
+    const nBack = D.length;
+    for (const s of this.stem) { // the stem: narrow at the waist, flared at the foot and under the cap, fire inside it low down
+      const z = H * s.f * 0.92, w = this.Ws * (1.9 - Math.sin(Math.min(1, s.f) * Math.PI) * 0.9 + (s.f < 0.12 ? (0.12 - s.f) * 8 : 0)) * s.s;
+      puff(X + s.j * 3 + Math.sin(t * 2 + s.w) * 2.5 * s.f, Y - z, w, s.v, s.f > 0.78 ? 2 : 1, s.f < 0.35 ? 1.2 - s.f * 2.4 : 0, fade * Math.min(1, t * 4));
     }
-    const ord = this.cap.slice().sort((a, b) => Math.sin(a.th) - Math.sin(b.th)); // the cap: a vortex ring of puffs, back half first
-    for (const c of ord) {
-      const up = Math.sin(c.ph), rr = Rr + rt * Math.cos(c.ph), px = X + rr * Math.cos(c.th), py = Y - H - rt * up * 0.9 + rr * Math.sin(c.th) * 0.32;
-      puff(px, py, rt * 1.1 * c.s, c.v, up > 0.35 ? 0 : up < -0.3 ? 2 : 1, clamp(-0.1 - up * 0.9, 0, 1), fade * Math.min(1, t * 3));
+    const nStem = D.length;
+    for (const c of ord) if (Math.sin(c.th) >= -0.2) cap(c);
+    ctx.globalCompositeOperation = 'source-over';
+    const dark = (i0, i1) => { for (let i = i0; i < i1; i += 6) lumpAt(ctx, puffSprite(CAP[D[i + 4]][age], D[i + 3]), D[i], D[i + 1], D[i + 2], D[i + 5] * 0.95); };
+    dark(0, nStem);
+    floorGlow(ctx, X, capY + rt * 0.85, Rr * 0.75, '#0c0604', 0.5 * fade * Math.min(1, t * 2)); // the overhang's shadow across the top of the stem
+    dark(nStem, D.length);
+    if (Lt.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      floorGlow(ctx, X, capY + rt * 0.45, (Rr + rt) * 1.05, this.lit[li], 0.28 * heat * fade); // fire under the cap
+      for (let i = 0; i < Lt.length; i += 5) lumpAt(ctx, puffSprite(this.lit[li], Lt[i + 3]), Lt[i], Lt[i + 1], Lt[i + 2], Lt[i + 4] * 0.42);
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
   drawCore(ctx) {
-    if (this.t > 0.15) return;
-    const [X, Y] = P(this.x, this.y, 20);
-    hot(ctx, X, Y, this.Rc * 0.7 * (1 - this.t / 0.15), '#fff4d0', 1 - this.t / 0.15);
+    if (this.t > 0.06) return;
+    const [X, Y] = P(this.x, this.y, 22);
+    hot(ctx, X, Y, 9, '#fff4d0', 1 - this.t / 0.06);
     ctx.globalAlpha = 1;
   }
 }
 export function mushroom(x, y, r, pal) {
   addFx(new Mushroom(x, y, r, pal));
-  addFx(new FireBlast(x, y, r * 0.8, { pal: pal || FIREBALL, noRing: true }));
+  addFx(new FireBlast(x, y, r * 0.7, { pal: pal || FIREBALL, noRing: true, heart: 0.6, smoke: false }));
   shockwave(x, y, r * 1.4, { delay: 0.1, k: 0.1, dur: 0.8, dust: true });
 }
 
@@ -407,12 +441,10 @@ export function drawMeteorFall(ctx, d, parts = 'all') {
   const k = Math.min(1, d.t / d.delay), r = d.r || 1.4, E = d.E || elem(d.el || 'fire');
   const pos = (kk) => P(d.x - (1 - kk) * 4.1, d.y + (1 - kk) * 0.6, (1 - kk) * 250 + 8);
   const [gx, gy] = P(d.x, d.y), op = ctx.globalCompositeOperation;
-  if (parts !== 'sky') {
+  if (parts !== 'sky') { // its shadow growing and darkening under it, and its light on the floor in the last moments
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.12 + 0.4 * k * k; ctx.fillStyle = '#0a0604';
-    ctx.beginPath(); ctx.ellipse(gx, gy, r * R2PX * (0.25 + 0.6 * k), r * R2PX * (0.25 + 0.6 * k) * ISO, 0, 0, TAU); ctx.fill();
-    ctx.globalCompositeOperation = 'lighter';
-    floorGlow(ctx, gx, gy, r * R2PX * 1.2, E.glow, 0.55 * k * k * k);
+    floorGlow(ctx, gx, gy, r * R2PX * (0.35 + 0.7 * k), '#0a0604', 0.2 + 0.5 * k * k);
+    if (k > 0.75) { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, gx, gy, r * R2PX * 0.7, E.glow, 0.35 * ((k - 0.75) / 0.25) ** 2); }
   }
   if (parts !== 'ground' && k < 1) {
     const [x, y] = pos(k), [x2, y2] = pos(Math.max(0, k - 0.08)), a = Math.atan2(y - y2, x - x2), s = 0.8 + r * 0.35;
@@ -455,7 +487,7 @@ function meteorImpact(x, y, r, el, o = {}) {
   addFx(new FireBlast(x, y, r * 1.05, { pal, flash: true }));
   droplets(x, y, 12, Math.min(26, 10 + r * 6), 2.2 + r * 1.2, pal === FIREBALL ? EMBER : ICEFIRE);
   addFx(new Crust(x, y, r * 0.75, 3.4, pal === FIREBALL ? EMBER : ICEFIRE), 'ground');
-  shockwave(x, y, r * 1.4, { delay: 0.08, k: 0.08, color: E.core });
+  shockwave(x, y, r * 1.4, { delay: 0.08, k: 0.08, color: E.core, dust: true });
   addFx(new Debris(x, y, Math.min(14, 6 + r * 3), 1.5 + r, { cols: CHAR }));
   boom(r, o);
 }
@@ -466,11 +498,19 @@ const meteorDelayed = {
     meteorTrail(x, y, (1 - k) * 250 + 8, d.E, dt, 0.8 + d.r * 0.3);
     return true;
   },
-  delayedDraw(ctx, d) { // the hero's own target: a soft element ring, filling as it falls, and the shadow
-    const k = Math.min(1, d.t / d.delay), [x, y] = P(d.x, d.y), R = d.r * R2PX;
-    ctx.globalCompositeOperation = 'lighter';
-    ring(ctx, x, y, R, d.E.glow, 0.35 + 0.35 * k);
-    floorGlow(ctx, x, y, R * k, d.E.glow, 0.25 * k);
+  delayedDraw(ctx, d) { // the hero's own target: a thin gold-white rim (no fill: a monster's telegraph is the filled red one), ticks closing in as it falls
+    const k = Math.min(1, d.t / d.delay), [x, y] = P(d.x, d.y), R = d.r * R2PX, a = Math.min(1, d.t * 6);
+    onFloor(ctx, d.x, d.y, d.r + 0.3, () => {
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#120a04'; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.5 * a;
+      ctx.beginPath(); floorEllipse(ctx, x, y + 1, R); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#ffe9a8'; ctx.lineWidth = 1.2; ctx.globalAlpha = (0.55 + 0.35 * k) * a;
+      ctx.beginPath(); floorEllipse(ctx, x, y, R); ctx.stroke();
+      ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.strokeStyle = '#fff8e8'; ctx.globalAlpha = (0.6 + 0.4 * k) * a;
+      for (let i = 0; i < 4; i++) { // four ticks on the rim sliding in towards the point of impact
+        const q = (i * Math.PI) / 2 + d.t * 0.8, c = Math.cos(q), sn = Math.sin(q), r0 = R * (1 - 0.06), r1 = R * (0.86 - 0.5 * k * k);
+        ctx.beginPath(); ctx.moveTo(x + c * r0, y + sn * r0 * ISO); ctx.lineTo(x + c * r1, y + sn * r1 * ISO); ctx.stroke();
+      }
+    });
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     drawMeteorFall(ctx, d, 'ground');
     return true;
@@ -629,20 +669,40 @@ export function fireworks(x, y, r, o = {}) {
 }
 
 // ---------------------------------------------------------------- E7 ground slam
-/** radial cracks (tapered dark seams with a lit lip) racing out to r tiles in a few frames, and a dark dent at the centre */
+/** a straight-legged crack from (x, y) px heading a: straight legs turning sharply at each joint (flat point list) */
+function crackLegs(x, y, a, len, legs) {
+  const out = [x, y];
+  let side = Math.random() < 0.5 ? -1 : 1;
+  for (let i = 0; i < legs; i++) {
+    if (i) { a += side * rand(0.3, 0.75); side = -side; } // zig, then zag back
+    const l = (len / legs) * rand(0.6, 1.4);
+    x += Math.cos(a) * l; y += Math.sin(a) * l * ISO; out.push(x, y);
+  }
+  return out;
+}
+/** a slam's mark: a dent of broken, tilted floor slabs at the centre and angular cracks racing out to r tiles in a few
+ *  frames (straight legs, branches forking off the joints, tapered dark seams with a lit near lip); clipped to the floor */
 class Cracks {
   constructor(x, y, r, life = 4) {
     Object.assign(this, { x, y, r, life, t: 0, add: false });
-    const [cx, cy] = P(x, y), R = r * R2PX, nc = 6 + Math.round(r * 2.5), w = clamp(2.4 + r * 0.6, 2.6, 4.2);
-    this.path = new Path2D(); this.lip = new Path2D();
-    for (let i = 0; i < nc; i++) {
-      const a = (i / nc) * TAU + rand(-0.25, 0.25), d = R * rand(0.62, 0.98);
-      const pts = jagPts(cx + Math.cos(a) * R * 0.06, cy + Math.sin(a) * R * 0.06 * ISO, cx + Math.cos(a) * d, cy + Math.sin(a) * d * ISO, 0.22, 7);
-      taperPath(this.path, pts, w, 0.6);
-      taperPath(this.lip, pts.map((v, j) => (j % 2 ? v - 1.4 : v)), w * 0.45, 0.3);
-      if (pts.length >= 8 && Math.random() < 0.65) {
-        const j = (pts.length / 4) | 0, b = a + (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 0.9), l = d * rand(0.25, 0.4);
-        taperPath(this.path, jagPts(pts[j * 2], pts[j * 2 + 1], pts[j * 2] + Math.cos(b) * l, pts[j * 2 + 1] + Math.sin(b) * l * ISO, 0.25, 6), w * 0.55, 0.4);
+    const [cx, cy] = P(x, y), R = r * R2PX, nc = 6 + Math.round(r * 2.4), w = clamp(2.6 + r * 0.6, 3, 4.6);
+    this.path = new Path2D(); this.lip = new Path2D(); this.lit = new Path2D(); this.shade = new Path2D();
+    const seam = (pts, w0, w1) => { taperPath(this.path, pts, w0, w1); taperPath(this.lip, pts.map((v, j) => (j % 2 ? v + 1.3 : v + 0.4)), w0 * 0.35, 0.2); };
+    const o = rand(TAU), K = 7, r0 = R * 0.07, r1 = R * rand(0.26, 0.32);
+    for (let i = 0; i < K; i++) { // the slabs round the dent, alternately tipped towards and away from the light
+      const a0 = o + (i / K) * TAU + 0.04, a1 = o + ((i + 1) / K) * TAU - 0.04, rr = r1 * rand(0.8, 1.15), pth = i % 2 ? this.lit : this.shade;
+      pth.moveTo(cx + Math.cos(a0) * r0, cy + Math.sin(a0) * r0 * ISO); pth.lineTo(cx + Math.cos(a0) * rr, cy + Math.sin(a0) * rr * ISO);
+      pth.lineTo(cx + Math.cos((a0 + a1) / 2) * rr * 1.08, cy + Math.sin((a0 + a1) / 2) * rr * 1.08 * ISO); pth.lineTo(cx + Math.cos(a1) * rr, cy + Math.sin(a1) * rr * ISO);
+      pth.lineTo(cx + Math.cos(a1) * r0, cy + Math.sin(a1) * r0 * ISO); pth.closePath();
+      seam([cx + Math.cos(a0 - 0.04) * r0, cy + Math.sin(a0 - 0.04) * r0 * ISO, cx + Math.cos(a0 - 0.04) * rr, cy + Math.sin(a0 - 0.04) * rr * ISO], w * 0.8, w * 0.6);
+    }
+    for (let i = 0; i < nc; i++) { // the cracks, long and short, from the slabs' rim
+      const a = (i / nc) * TAU + rand(-0.3, 0.3), d = R * (i % 3 === 2 ? rand(0.3, 0.5) : rand(0.6, 0.97)) - r1, legs = randi(3, 5);
+      const pts = crackLegs(cx + Math.cos(a) * r1 * 0.95, cy + Math.sin(a) * r1 * 0.95 * ISO, a, d, legs);
+      seam(pts, w, 0.6);
+      for (let j = 1; j < legs - 1; j++) if (Math.random() < 0.45) { // branches forking off the joints at 30-60 degrees
+        const bx = pts[j * 2], by = pts[j * 2 + 1], b = a + (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 1);
+        seam(crackLegs(bx, by, b, d * rand(0.18, 0.35), 2), w * 0.5, 0.4);
       }
     }
     this.cx = cx; this.cy = cy; this.R = R;
@@ -650,13 +710,15 @@ class Cracks {
   update(dt) { this.t += dt; return this.t < this.life; }
   draw(ctx) {
     const k = this.t / this.life, grow = easeOut3(Math.min(1, this.t / 0.14)), fade = Math.min(1, (1 - k) * 3);
-    ctx.globalCompositeOperation = 'source-over';
-    if (this.t < 0.8) floorGlow(ctx, this.cx, this.cy, this.R * 0.45, '#0a0604', 0.6 * (1 - this.t / 0.8)); // the dent
-    ctx.save();
-    ctx.beginPath(); ctx.ellipse(this.cx, this.cy, this.R * 1.08 * grow + 2, (this.R * 1.08 * grow + 2) * ISO, 0, 0, TAU); ctx.clip();
-    ctx.globalAlpha = 0.9 * fade; ctx.fillStyle = '#0c0705'; ctx.fill(this.path);
-    ctx.globalAlpha = 0.35 * fade; ctx.fillStyle = '#ffe8cc'; ctx.fill(this.lip);
-    ctx.restore();
+    onFloor(ctx, this.x, this.y, this.r + 0.3, () => {
+      ctx.globalCompositeOperation = 'source-over';
+      floorGlow(ctx, this.cx, this.cy, this.R * 0.36, '#0a0604', 0.55 * fade); // the dent
+      ctx.globalAlpha = 0.3 * fade; ctx.fillStyle = '#000000'; ctx.fill(this.shade);
+      ctx.globalAlpha = 0.16 * fade; ctx.fillStyle = '#fff0dc'; ctx.fill(this.lit);
+      ctx.beginPath(); ctx.ellipse(this.cx, this.cy, this.R * 1.08 * grow + 2, (this.R * 1.08 * grow + 2) * ISO, 0, 0, TAU); ctx.clip();
+      ctx.globalAlpha = 0.92 * fade; ctx.fillStyle = '#0a0604'; ctx.fill(this.path);
+      ctx.globalAlpha = 0.45 * fade; ctx.fillStyle = '#f0e0c8'; ctx.fill(this.lip);
+    });
     ctx.globalAlpha = 1;
   }
 }
@@ -670,7 +732,7 @@ export function groundSlam(x, y, r, o = {}) {
   }
   addFx(new Debris(x, y, Math.min(18, 8 + r * 4), 1 + r * 0.8, { size: 1.35 + r * 0.15 }));
   addFx(new Cracks(x, y, r * 0.95, 3.8), 'ground');
-  if (r >= 2) addFx(new Shock(x, y, r, { dur, k: 0.06, edge: false }));
+  if (r >= 2) addFx(new Shock(x, y, r, { dur, k: 0.06, edge: false }), 'ground');
   light(x, y, 2 + r, 0.6);
   if (o.boom !== false) boom(r, o, 'thud');
 }
@@ -726,89 +788,126 @@ const fireWall = {
 };
 
 // ---------------------------------------------------------------- F2 fire tornado
-// A funnel silhouette: a narrow white-hot foot, fire licking up the lower half, a dark smoke body widening ~3.5x to the
-// top and a smoke crown rolling over it; the whole column sways.
+// A funnel silhouette: a ~12 px white-yellow foot widening ~3.5x to the top; flame ribbons spiral round it (the far side
+// drawn behind the column, dim, the near side over it, bright, thick where they face us and thin where they wrap round),
+// flame tongues riding the near ribbons, a dark smoke crown rolling over the rim, a ring of dust and stones whirling at
+// its foot; the column sways and leans away from where it travels.
 const NADO_DARK = ['#2c201a', '#3a2e27', '#4c4038', '#5e5249'], NADO_SMOKE = ['#3a2e28', '#463a33', '#54483f', '#5e5249'];
 function nadoTick(ar, dt) {
   const r = ar.r, pal = palOf(ar.el);
-  if (Math.random() < dt * 22) { // fire licking round its foot
-    const a = rand(TAU), d = r * rand(0.08, 0.28);
-    tongueAt(ar.x + Math.cos(a) * d, ar.y + Math.sin(a) * d, rand(5, 8), pal);
+  if (Math.random() < dt * 10) { // embers flung off the funnel
+    const a = rand(TAU), h = rand(20, 90), rr = (0.15 + h / 130) * r;
+    spawn({ type: 'ember', x: ar.x + Math.cos(a) * rr, y: ar.y + Math.sin(a) * rr, z: h, vx: -Math.sin(a) * 3 + Math.cos(a), vy: Math.cos(a) * 3 + Math.sin(a), vz: rand(10, 40), drag: 1.2, life: rand(0.5, 1), size: rand(0.8, 1.3), ramp: pal.slice(1), add: true, seed: rand(TAU) });
   }
-  if (Math.random() < dt * 12) { // embers flung off the funnel
-    const a = rand(TAU), h = rand(20, 80), rr = (0.2 + h / 110) * r;
-    spawn({ type: 'ember', x: ar.x + Math.cos(a) * rr, y: ar.y + Math.sin(a) * rr, z: h, vx: -Math.sin(a) * 3 + Math.cos(a), vy: Math.cos(a) * 3 + Math.sin(a), vz: rand(10, 40), drag: 1.2, life: rand(0.5, 1), size: rand(0.8, 1.3), ramp: EMBER, add: true, seed: rand(TAU) });
-  }
-  if (Math.random() < dt * 3) spawn({ type: 'puff', x: ar.x + rand(-0.3, 0.3), y: ar.y + rand(-0.3, 0.3), z: 128 + ar.r * 10, vz: rand(10, 22), vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5), life: rand(1.2, 2), size: 10, size1: 22, ramp: NADO_SMOKE, alpha: 0.5, v: randi(0, 3), rot: rand(TAU), free: true });
-  light(ar.x, ar.y, r * 2.2, 0.9, 40, '#ff8020');
+  if (Math.random() < dt * 3) spawn({ type: 'puff', x: ar.x + rand(-0.3, 0.3), y: ar.y + rand(-0.3, 0.3), z: 112 + ar.r * 18, vz: rand(10, 22), vx: rand(-0.5, 0.5), vy: rand(-0.5, 0.5), life: rand(1.2, 2), size: 10, size1: 22, ramp: NADO_SMOKE, alpha: 0.45, v: randi(0, 3), rot: rand(TAU), free: true });
+  light(ar.x, ar.y, r * 2.4, 0.9, 40); light(ar.x, ar.y, r * 1.6, 0.8, 100); light(ar.x, ar.y, r * 1.2, 0.5, 8, pal[3]);
   return true;
 }
 function nadoDraw(ctx, ar) {
-  const t = ar.t, k = Math.min(1, t * 3) * Math.min(1, (ar.dur - t) * 1.6), [X, Y] = P(ar.x, ar.y), R = ar.r * R2PX, pal = palOf(ar.el);
-  const ph = ar._ph ?? (ar._ph = rand(TAU)), H = (118 + ar.r * 10) * (0.35 + 0.65 * k), rf = 8, rt = Math.min(46, R * 0.62);
-  const rad = (f) => rf + (rt - rf) * Math.pow(f, 0.95) + 1.5 * Math.sin(t * 7 + f * 8), sway = (f) => Math.sin(t * 2.1 + f * 2.6 + ph) * 9 * f * f;
-  shimmer(ctx, X - rt * 1.3, Y - H - 20, rt * 2.6, H + 24, 1.8, t, 0.45 * k);
-  ctx.globalCompositeOperation = 'source-over';
-  floorGlow(ctx, X, Y, R * 1.05, '#140a06', 0.55 * k); // char under its foot
-  ctx.globalCompositeOperation = 'lighter';
-  floorGlow(ctx, X, Y, R * 0.8, pal[3], 0.45 * k);
-  // the funnel's silhouette: an inverted cone of dark smoke, clear at the foot, thick at the top
-  const N = 12, edge = (f, side) => X + sway(f) + side * rad(f) * (1 + 0.1 * noise2(t * 3 + f * 6, side + ph));
-  const g = ctx.createLinearGradient(0, Y, 0, Y - H);
-  g.addColorStop(0, 'rgba(36,24,18,0)'); g.addColorStop(0.25, 'rgba(36,24,18,0.7)'); g.addColorStop(0.6, 'rgba(40,30,25,0.92)'); g.addColorStop(1, 'rgba(52,42,36,0.95)');
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.fillStyle = g;
-  ctx.beginPath();
-  for (let i = 0; i <= N; i++) ctx.lineTo(edge(i / N, -1), Y - 4 - (H * i) / N);
-  for (let i = N; i >= 0; i--) ctx.lineTo(edge(i / N, 1), Y - 4 - (H * i) / N);
-  ctx.closePath(); ctx.fill();
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; // its flanks lit by the fire inside, fading up the funnel
-  for (const side of [-1, 1]) for (let i = 0; i < 7; i++) {
-    const f0 = i / N, f1 = (i + 1) / N;
-    ctx.strokeStyle = pal[i < 2 ? 2 : 3]; ctx.globalAlpha = 0.75 * k * (1 - i / 7); ctx.lineWidth = Math.max(1, 3 - i * 0.35);
-    ctx.beginPath(); ctx.moveTo(edge(f0, side), Y - 4 - H * f0); ctx.lineTo(edge(f1, side), Y - 4 - H * f1); ctx.stroke();
-  }
-  const S = 10, M = 4;
-  for (let pass = 0; pass < 2; pass++) { // puffs spinning round it for texture: the back half, then the front
-    for (let i = 0; i < S; i++) {
-      const f = i / (S - 1), cx = X + sway(f), cy = Y - 4 - H * f, rr = rad(f), spin = t * (8 - 4 * f) + ph, sz = rr * 0.5 + 3;
-      for (let j = 0; j < M; j++) {
-        const th = spin + (j / M) * TAU + f * 2.4, sn = Math.sin(th), front = sn > 0;
-        if (front !== (pass === 1)) continue;
-        const px = cx + Math.cos(th) * rr * 0.85, py = cy + sn * rr * ISO * 0.8, v = (i + j) % 4;
-        if (f > 0.3) { ctx.globalCompositeOperation = 'source-over'; lumpAt(ctx, puffSprite(NADO_DARK[Math.min(3, Math.floor((f - 0.3) * 4.5))], v), px, py, sz, k * Math.min(0.8, (f - 0.3) * 2.6) * (front ? 1 : 0.8)); }
-        if (f < 0.55) { ctx.globalCompositeOperation = 'lighter'; lumpAt(ctx, puffSprite(pal[f < 0.14 ? 1 : f < 0.34 ? 2 : 3], (v + 1) % 4), px, py - 2, sz * 0.75, k * (front ? 0.7 : 0.35) * (1 - f / 0.55)); }
-      }
-    }
-    if (!pass) { ctx.globalCompositeOperation = 'lighter'; hot(ctx, X, Y - 8, rf * 2.2, pal[1], 0.8 * k); glow(ctx, X + sway(0.25), Y - H * 0.25, rt * 0.55, pal[3], 0.3 * k); }
-  }
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; // two flame licks wrapping the lower funnel, tapering as they climb
-  for (let b = 0; b < 2; b++) {
-    for (let i = 0; i < 10; i++) {
-      const f0 = (i / 10) * 0.75, f1 = ((i + 1) / 10) * 0.75, th = (f) => t * 9 + b * Math.PI + f * 10, at = (f) => [X + sway(f) + Math.cos(th(f)) * rad(f), Y - 4 - H * f + Math.sin(th(f)) * rad(f) * ISO * 0.9];
-      if (Math.sin(th((f0 + f1) / 2)) < 0) continue;
-      const [x0, y0] = at(f0), [x1, y1] = at(f1);
-      ctx.strokeStyle = pal[f0 < 0.25 ? 1 : 2]; ctx.globalAlpha = 0.95 * k * (1 - f0 * 0.8); ctx.lineWidth = Math.max(1, Math.round(5 * (1 - f0 / 0.75)));
+  const t = ar.t, grow = easeOut3(Math.min(1, t / 0.35)), k = Math.min(1, t * 5) * Math.min(1, (ar.dur - t) * 1.6), [X, Y] = P(ar.x, ar.y), R = ar.r * R2PX, pal = palOf(ar.el);
+  if (k <= 0) return true;
+  const ph = ar._ph ?? (ar._ph = rand(TAU)), H = (100 + ar.r * 22) * (0.2 + 0.8 * grow), rf = 6, rt = clamp(R * 0.72, 24, 44), Yf = Y - 3;
+  const svx = (ar.vx - ar.vy) * 32, svl = Math.hypot(svx, (ar.vx + ar.vy) * 16) || 1, lean = (-svx / svl) * 12;
+  const rad = (f) => (rf + (rt - rf) * Math.pow(f, 1.5)) * (0.55 + 0.45 * grow) * (1 + 0.06 * Math.sin(t * 9 + f * 7));
+  const cxAt = (f) => X + (Math.sin(t * 2.3 + f * 2.8 + ph) * 7 + lean) * f * f, cyAt = (f) => Yf - H * f;
+  const spin = t * 7.5 + ph, ribs = 3;
+  const rib = (b, f) => spin * (1.25 - f * 0.5) + f * 9 + (b * TAU) / ribs; // a ribbon's angle at height f (the foot spins fastest)
+  const at = (b, f) => { const th = rib(b, f), rr = rad(f); return [cxAt(f) + Math.cos(th) * rr, cyAt(f) + Math.sin(th) * rr * 0.34, Math.sin(th)]; };
+  const ribbons = (front) => { // flame ribbons wrapping the funnel: thick facing us, thin where they turn away, cooling up the column
+    ctx.lineCap = 'round';
+    for (let b = 0; b < ribs; b++) for (let i = 0; i < 16; i++) {
+      const f0 = (i / 16) * 0.92 + 0.03, f1 = f0 + 0.92 / 16, [x0, y0, s0] = at(b, f0), [x1, y1, s1] = at(b, f1), sm = (s0 + s1) / 2;
+      if (front !== sm > 0) continue;
+      const face = Math.sqrt(Math.abs(sm)), fm = (f0 + f1) / 2;
+      ctx.strokeStyle = pal[fm < 0.18 ? 1 : fm < 0.45 ? 2 : fm < 0.7 ? 3 : 4];
+      ctx.globalAlpha = k * (front ? 0.9 : 0.4) * (1 - fm * 0.55);
+      ctx.lineWidth = Math.max(1, Math.round((front ? 1.2 + 4 * face : 1 + 2 * face) * (0.5 + rad(fm) / rt * 0.7) * (0.7 + 0.45 * Math.abs(noise2(fm * 6 - t * 5, b * 3.1)))));
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
     }
+  };
+  const crown = (front) => { // the smoke crown rolling over the rim
+    ctx.globalCompositeOperation = 'source-over';
+    for (let j = 0; j < 8; j++) {
+      const th = t * 1.6 + (j / 8) * TAU + ph, sn = Math.sin(th);
+      if (front !== sn > 0) continue;
+      const px = cxAt(1) + Math.cos(th) * rt * 0.95, py = cyAt(1) + sn * rt * 0.34 - 4 - 3 * Math.cos(th * 2 + t);
+      lumpAt(ctx, puffSprite(NADO_DARK[1 + (j % 3)], j % 4), px, py, rt * (0.42 + 0.08 * (j % 3)), 0.9 * k * grow);
+    }
+  };
+  const debris = (front) => { // stones and dust whirling round the foot
+    for (let j = 0; j < 9; j++) {
+      const th = t * (6 + (j % 3)) + (j / 9) * TAU + ph, sn = Math.sin(th);
+      if (front !== sn > 0) continue;
+      const rr = R * (0.48 + 0.14 * ((j * 7) % 3)), px = X + Math.cos(th) * rr, py = Y + sn * rr * ISO - 2 - 7 * Math.abs(Math.sin(th * 1.5 + j)), q = 1.6 + (j % 3) * 0.7;
+      ctx.globalCompositeOperation = 'source-over';
+      if (j % 3 === 0) { lumpAt(ctx, puffSprite(DUST[j % 4], j % 4), px, py, 7, 0.4 * k); continue; }
+      ctx.globalAlpha = 0.95 * k; ctx.fillStyle = '#1e1510';
+      ctx.beginPath(); ctx.moveTo(px - q * 1.3, py); ctx.lineTo(px - q * 0.2, py - q); ctx.lineTo(px + q * 1.2, py - q * 0.3); ctx.lineTo(px + q * 0.4, py + q * 0.8); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#6a5a4a'; ctx.fillRect(Math.round(px - q * 0.5), Math.round(py - q * 0.7), Math.max(1, Math.round(q * 0.8)), 1);
+    }
+  };
+  onFloor(ctx, ar.x, ar.y, ar.r + 0.3, () => { // char under its foot and the floor lit
+    ctx.globalCompositeOperation = 'source-over'; floorGlow(ctx, X, Y, R * 0.95, '#140a06', 0.6 * k);
+    ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, X, Y, R * 0.75, pal[3], 0.4 * k);
+  });
+  if (ar.r >= 0.8) shimmer(ctx, X - rt * 1.4, Yf - H - 16, rt * 2.8, H + 18, 1.6, t, 0.35 * k);
+  debris(false);
+  crown(false);
+  ctx.globalCompositeOperation = 'lighter'; ribbons(false);
+  // the column: a dark funnel silhouette (it reads on snow and sand), the fire inside it glowing through the lower part
+  const N = 14, edge = (f, side) => cxAt(f) + side * rad(f);
+  const shape = (w) => { ctx.beginPath(); for (let i = 0; i <= N; i++) ctx.lineTo(cxAt(i / N) - (rad(i / N) * w), cyAt(i / N)); for (let i = N; i >= 0; i--) ctx.lineTo(cxAt(i / N) + rad(i / N) * w, cyAt(i / N)); ctx.closePath(); };
+  let g = ctx.createLinearGradient(0, Yf, 0, Yf - H);
+  g.addColorStop(0, 'rgba(70,20,6,0.25)'); g.addColorStop(0.35, 'rgba(60,18,8,0.6)'); g.addColorStop(0.7, 'rgba(40,26,20,0.82)'); g.addColorStop(1, 'rgba(46,36,30,0.9)');
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = k; ctx.fillStyle = g; shape(1); ctx.fill();
+  g = ctx.createLinearGradient(0, Yf, 0, Yf - H);
+  g.addColorStop(0, pal[1]); g.addColorStop(0.2, pal[2]); g.addColorStop(0.5, pal[4]); g.addColorStop(0.85, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.55 * k; ctx.fillStyle = g; shape(0.62); ctx.fill();
+  ctx.lineJoin = 'round'; // its flanks lit by the fire inside, fading up the funnel
+  for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
+    const f0 = i / N, f1 = (i + 1) / N;
+    ctx.strokeStyle = pal[i < 3 ? 2 : 3]; ctx.globalAlpha = 0.6 * k * (1 - i / 9); ctx.lineWidth = Math.max(1, Math.round(2.5 - i * 0.2));
+    ctx.beginPath(); ctx.moveTo(edge(f0, side), cyAt(f0)); ctx.lineTo(edge(f1, side), cyAt(f1)); ctx.stroke();
   }
-  ctx.globalCompositeOperation = 'source-over'; // the crown: smoke rolling over the top
-  for (let j = 0; j < 6; j++) {
-    const th = t * 1.3 + (j / 6) * TAU + ph, px = X + sway(1) + Math.cos(th) * rt * 0.9, py = Y - 4 - H + Math.sin(th) * rt * ISO * 0.7 - 3 * Math.cos(th * 2);
-    lumpAt(ctx, puffSprite(NADO_DARK[2 + (j % 2)], j % 4), px, py, rt * 0.42, 0.85 * k);
+  ribbons(true);
+  for (let b = 0; b < ribs; b++) for (let i = 1; i < 13; i++) { // flame tongues riding the near ribbons, leaning with the spin
+    const f = i / 15, [px, py, sn] = at(b, f);
+    if (sn < 0.2) continue;
+    const L = (8 + 7 * (1 - f)) * (0.65 + 0.35 * Math.sin(t * 17 + i * 1.7 + b * 2)) * (0.6 + 0.4 * grow), T = ctx.getTransform();
+    ctx.globalAlpha = 0.85 * k * (1 - f * 0.6);
+    ctx.translate(px, py); ctx.rotate(0.45 + 0.25 * sn);
+    ctx.drawImage(tongueSprite(pal[f < 0.25 ? 1 : f < 0.5 ? 2 : 3], (i + b) % 3), -L * 0.45, -L, L * 0.9, L);
+    ctx.setTransform(T);
   }
-  ctx.globalAlpha = 1;
+  hot(ctx, X, Yf - 4, 7, pal[0], 0.85 * k); glow(ctx, X, Yf - 6, 16, pal[2], 0.5 * k); // the white-yellow foot, ~12 px
+  crown(true);
+  debris(true);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   return true;
 }
 const firenado = { areaTick: nadoTick, areaDraw: nadoDraw };
 
 // ---------------------------------------------------------------- F3 the Wyrmflame Serpent
-// The projectile itself weaves on an S (22 px either side on screen, ~2 Hz); its body follows the head's own path: dark scale
-// plates with glowing notched seams and a flame mane, a horned skull silhouette with a hot rim and burning eyes, and a
-// wake of tongues every 0.4 tiles that burn ~1.5 s.
-const SERP_A = 22, SERP_L = 125, SERP_SEG = 4.4, SERP_N = 32; // the S on screen: 22 px either side (0.5-1 tile), 125 px long (~2 Hz)
-class Wake {
+// The projectile itself weaves on a wide S (34 px either side on screen, ~1.5-2 tiles from crest to crest); its body follows
+// the head's own path: a thick tapered tube of fire on a heat ramp (white-yellow at the neck, red, smoke at the tail), a
+// dark dorsal ridge whose every plate streams a flame tongue back, a horned dragon head in profile with open fanged jaws
+// and fire in its throat; a wake of scorch and low flame patches.
+const SERP_A = 34, SERP_L = 150, SERP_SEG = 4.6, SERP_N = 36, SERP_IN = 50;
+const serpLat = (dd, wph) => SERP_A * Math.sin((TAU * dd) / SERP_L + wph) * Math.min(1, dd / SERP_IN);
+const tileOf = (ox, oy) => [(ox / 32 + oy / 16) / 2, (oy / 16 - ox / 32) / 2]; // screen px offset -> tiles
+const RAMPS = new Map();
+function serpRamp(pal) { // the body's heat ramp, neck to tail: lit (dorsal) and shaded (belly) tones
+  let r = RAMPS.get(pal);
+  if (r) return r;
+  const keys = [pal[0], pal[1], pal[2], pal[3], pal[4], pal[5], '#3a2c26', '#2a221e'], N = 24;
+  const top = Array.from({ length: N }, (_, i) => { const u = (i / (N - 1)) * (keys.length - 1), j = Math.min(keys.length - 2, Math.floor(u)); return mixHex(keys[j], keys[j + 1], u - j); });
+  r = { top, belly: top.map((c, i) => mixHex(c, '#1a0502', 0.55 + 0.2 * (i / N))) };
+  RAMPS.set(pal, r);
+  return r;
+}
+class Wake { // scorch and low flame patches where the serpent passed
   constructor(pal) { Object.assign(this, { list: [], pal, add: false, idle: 0, open: true }); }
-  push(x, y) { this.list.push({ x, y, t: 0, life: rand(1.3, 1.7), ph: rand(TAU), h: rand(0.8, 1.2) }); }
+  push(x, y) { this.list.push({ x, y, t: 0, life: rand(1.3, 1.8), ph: rand(TAU), h: rand(0.8, 1.2), v: randi(0, 2) }); scorch(x, y, 0.34, 0.7, 5); }
   update(dt) {
     this.idle += dt;
     if (this.idle > 0.25) this.open = false;
@@ -818,120 +917,146 @@ class Wake {
   }
   draw(ctx) {
     const pal = this.pal;
-    ctx.globalCompositeOperation = 'source-over';
-    for (const w of this.list) { const [x, y] = P(w.x, w.y); floorGlow(ctx, x, y, 17, '#140806', 0.5 * (1 - w.t / w.life * 0.6)); }
     ctx.globalCompositeOperation = 'lighter';
-    for (const w of this.list) {
-      const k = w.t / w.life, env = Math.min(1, w.t * 8) * (1 - k) ** 0.7, [x, y] = P(w.x, w.y);
-      floorGlow(ctx, x, y, 18, pal[3], 0.5 * env);
-      const h = 20 * w.h * env * (0.75 + 0.25 * Math.sin(w.t * 13 + w.ph)), h2 = 13 * w.h * env * (0.75 + 0.25 * Math.sin(w.t * 17 + w.ph * 2));
-      if (h > 2) { ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[3], (w.ph * 3) | 0), x - h * 0.3 - 3, y - h + 2, h * 0.6, h); }
-      if (h2 > 2) { ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[2], (w.ph * 5) | 0), x - h2 * 0.25 + 4, y - h2 + 3, h2 * 0.5, h2); ctx.drawImage(tongueSprite(pal[1], 1), x - h2 * 0.12 + 4, y - h2 * 0.55 + 3, h2 * 0.25, h2 * 0.55); }
+    for (const w of this.list) { const [x, y] = P(w.x, w.y), k = w.t / w.life; floorGlow(ctx, x, y, 15, pal[3], 0.5 * Math.min(1, w.t * 8) * (1 - k)); }
+    for (const w of this.list) { // three short, wide licks side by side, guttering out
+      const k = w.t / w.life, env = Math.min(1, w.t * 8) * (1 - k) ** 0.8, [x, y] = P(w.x, w.y);
+      for (let j = 0; j < 3; j++) {
+        const h = (5 + 5 * w.h * (j === 1 ? 1.2 : 0.8)) * env * (0.7 + 0.3 * Math.sin(w.t * (11 + j * 3) + w.ph + j * 2)), ww = h * 0.9 + 3, ox = (j - 1) * 6, oy = (j % 2) * 2 - 1;
+        if (h < 1.5) continue;
+        ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[j === 1 ? 2 : 3], (w.v + j) % 3), x + ox - ww / 2, y + oy - h + 1, ww, h);
+        if (j === 1) { ctx.globalAlpha = 0.7; ctx.drawImage(tongueSprite(pal[1], w.v), x + ox - ww * 0.25, y + oy - h * 0.55 + 1, ww * 0.5, h * 0.55); }
+      }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 function serpentTick(pr, dt) {
   const pal = palOf(pr.el);
-  if (!pr.wake) { pr.wph = Math.random() < 0.5 ? 0 : Math.PI; pr.wakeD = 0.2; pr.dmgT = 0.1; pr.wake = addFx(new Wake(pal)); }
+  if (!pr.wake) { pr.wph = Math.random() < 0.5 ? 0 : Math.PI; pr.wakeD = 0.2; pr.dmgT = 0.1; pr.wake = addFx(new Wake(pal), 'ground'); }
   // on the S, laid out on the screen (an S in tiles would be flattened or turned to a zigzag by the iso view): held to its
   // point on the path whatever else steered it this frame, its velocity the path's tangent; the forward speed is the
   // skill's, so its range is too
   const c = Math.cos(pr.ang), s = Math.sin(pr.ang), sx = (c - s) * 32, sy = (c + s) * 16, sl = Math.hypot(sx, sy), ux = sx / sl, uy = sy / sl;
-  const V = pr.speed * sl, d = V * pr.t, w = (TAU * d) / SERP_L + pr.wph, ramp = Math.min(1, d / 30);
-  const lat = SERP_A * Math.sin(w) * ramp, dl = SERP_A * ((TAU / SERP_L) * Math.cos(w) * ramp + (d < 30 ? Math.sin(w) / 30 : 0)) * V;
-  const tile = (ox, oy) => [(ox / 32 + oy / 16) / 2, (oy / 16 - ox / 32) / 2];
-  const [ox, oy] = tile(ux * d - uy * lat, uy * d + ux * lat), [vx, vy] = tile(ux * V - uy * dl, uy * V + ux * dl);
+  const V = pr.speed * sl, d = V * pr.t, w = (TAU * d) / SERP_L + pr.wph, ramp = Math.min(1, d / SERP_IN);
+  const lat = SERP_A * Math.sin(w) * ramp, dl = SERP_A * ((TAU / SERP_L) * Math.cos(w) * ramp + (d < SERP_IN ? Math.sin(w) / SERP_IN : 0)) * V;
+  const [ox, oy] = tileOf(ux * d - uy * lat, uy * d + ux * lat), [vx, vy] = tileOf(ux * V - uy * dl, uy * V + ux * dl);
   const mv = Math.hypot(pr.vx, pr.vy) * dt, nx = pr.sx + ox, ny = pr.sy + oy;
   if (!pr.world || !pr.world.map.solid(nx, ny)) { pr.x = nx; pr.y = ny; }
   pr.vx = vx; pr.vy = vy;
   pr.path = { ux, uy, V, d }; // the body is drawn along this same path behind the head
-  if (Math.random() < dt * 30) spawn({ type: 'ember', x: pr.x + rand(-0.1, 0.1), y: pr.y + rand(-0.1, 0.1), z: pr.z + rand(-4, 6), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(10, 40), rise: 30, life: rand(0.4, 0.9), size: rand(0.8, 1.3), ramp: pal.slice(1), add: true, seed: rand(TAU), upd: emberUpd });
-  const onFloor = pr.world && pr.world.map.isFloor(pr.x, pr.y);
+  const along = (dd) => { const l = serpLat(dd, pr.wph), [tx, ty] = tileOf(ux * dd - uy * l, uy * dd + ux * l); return [pr.sx + tx, pr.sy + ty]; };
+  const body = SERP_N * SERP_SEG * (pr.size || 1);
+  if (Math.random() < dt * 34) { // embers shed along the body, smoke off the tail
+    const [ex, ey] = along(Math.max(0, d - rand(0, 0.7) * body));
+    spawn({ type: 'ember', x: ex + rand(-0.1, 0.1), y: ey + rand(-0.1, 0.1), z: pr.z + rand(-2, 8), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(14, 40), rise: 30, life: rand(0.4, 0.9), size: rand(0.8, 1.3), ramp: pal.slice(1), add: true, seed: rand(TAU), upd: emberUpd });
+  }
+  if (d > body * 0.6 && Math.random() < dt * 16) {
+    const [ex, ey] = along(Math.max(0, d - body * rand(0.75, 0.95)));
+    spawn({ type: 'puff', x: ex, y: ey, z: pr.z + 2, vx: rand(-0.2, 0.2), vy: rand(-0.2, 0.2), vz: rand(10, 22), drag: 0.8, life: rand(0.7, 1.1), size: 4, size1: 11, ramp: SMOKE, alpha: 0.42, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1) });
+  }
+  const onF = pr.world && pr.world.map.isFloor(pr.x, pr.y);
   pr.wake.idle = 0;
-  if ((pr.wakeD -= mv) <= 0 && onFloor) { pr.wakeD = 0.4; pr.wake.push(pr.x, pr.y); } // the wake's look: tongues every 0.4 tiles
-  if ((pr.dmgT -= dt) <= 0 && onFloor && pr.src) { // the wake's bite (unchanged: a small burning patch every 0.25 s)
+  if ((pr.wakeD -= mv) <= 0 && onF) { pr.wakeD = 0.45; pr.wake.push(pr.x, pr.y); } // the wake's look: a patch every 0.45 tiles
+  if ((pr.dmgT -= dt) <= 0 && onF && pr.src) { // the wake's bite (unchanged: a small burning patch every 0.25 s)
     pr.dmgT = 0.25;
     const w = new Area({ world: pr.world, src: pr.src, x: pr.x, y: pr.y, r: 0.6, dur: 1.6, tick: 0.5, dmg: pr.dmg.map((v) => v * 0.15), el: pr.el, fx: 'fire', o: { burn: pr.el === 'fire' } });
     w.serpentWake = true;
     pr.world.addHazard(w);
   }
-  light(pr.x, pr.y, 2.4, 0.85, pr.z, pal[3]);
+  light(pr.x, pr.y, 2.6, 0.95, pr.z, pal[3]);
 }
-const SB = { P: new Float32Array(80), L: new Float32Array(80), R: new Float32Array(80), C: new Float32Array(80) };
+const SB = { P: new Float32Array(96) };
+// the head in profile (u forward, v down; one unit = 24 px at size 1): the skull with its upper jaw, the lower jaw on its hinge
+const HEAD_UP = [[-0.52, 0.06], [-0.46, -0.24], [-0.26, -0.44], [0.06, -0.5], [0.24, -0.46], [0.36, -0.36], [0.62, -0.3], [0.88, -0.22], [1.06, -0.1], [1.04, 0.03], [0.62, 0.06], [0.12, 0.1], [-0.18, 0.26], [-0.44, 0.26]];
+const HEAD_LO = [[-0.06, 0.08], [0.9, 0.08], [0.94, 0.16], [0.6, 0.26], [0.2, 0.32], [-0.14, 0.26]];
+const FANGS = [[0.94, 0.03, 0.88, 0.2, 0.82, 0.04], [0.56, 0.06, 0.5, 0.18, 0.45, 0.06]], LFANGS = [[0.8, 0.09, 0.74, -0.04, 0.69, 0.09], [0.4, 0.09, 0.35, -0.02, 0.3, 0.09]];
+const HORNS = [[-0.2, -0.42, -0.62, -0.86, -1.12, -0.74, -0.42, -0.3], [-0.38, -0.2, -0.78, -0.36, -1.02, -0.22, -0.48, -0.08], [-0.28, 0.24, -0.66, 0.44, -0.86, 0.36, -0.46, 0.16]];
 function serpentDraw(ctx, x, y, a, s, E, t, extra) {
-  const pr = extra.pr, pal = palOf(pr ? pr.el : 'fire'), Q = pr && pr.path, p = SB.P;
+  const pr = extra.pr, pal = palOf(pr ? pr.el : 'fire'), Q = pr && pr.path, p = SB.P, RMP = serpRamp(pal);
   let n = 0;
   if (Q) { // the body: points back along the head's own path (exactly on it, however fast the frames come)
     const [x0, y0] = P(pr.sx, pr.sy, pr.z), sk = SERP_SEG * (pr.size || 1);
     for (let i = 0; i < SERP_N; i++) {
       const dd = Q.d - i * sk;
       if (dd < 0) break;
-      const lat = SERP_A * Math.sin((TAU * dd) / SERP_L + pr.wph) * Math.min(1, dd / 30);
+      const lat = serpLat(dd, pr.wph);
       p[i * 2] = i ? x0 + Q.ux * dd - Q.uy * lat : x; p[i * 2 + 1] = i ? y0 + Q.uy * dd + Q.ux * lat : y; n++;
     }
   }
+  const W = (f) => s * (2.2 + 7 * (1 - Math.pow(f, 1.3))), col = (arr, f) => arr[Math.min(arr.length - 1, Math.max(0, Math.round(Math.pow(f, 1.35) * (arr.length - 1))))];
+  const gz = pr ? pr.z : 20;
+  ctx.globalCompositeOperation = 'source-over'; // its shadow on the floor under the head and neck
+  floorGlow(ctx, x, y + gz, 22 * s, '#0a0402', 0.45);
   if (n >= 3) {
-    const { L, R, C } = SB;
-    for (let i = 0; i < n; i++) { // the outline: tapering to the tail, notched at every seam
-      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1);
-      let tx = p[i0 * 2] - p[i1 * 2], ty = p[i0 * 2 + 1] - p[i1 * 2 + 1];
-      const d = Math.hypot(tx, ty) || 1, f = i / (n - 1), w = s * (1.2 + 6.3 * (1 - Math.pow(f, 1.25))) * (i % 3 === 1 ? 0.72 : 1) * (i < 2 ? 0.8 : 1);
-      tx /= d; ty /= d;
-      L[i * 2] = p[i * 2] - ty * w; L[i * 2 + 1] = p[i * 2 + 1] + tx * w; R[i * 2] = p[i * 2] + ty * w; R[i * 2 + 1] = p[i * 2 + 1] - tx * w;
-      C[i * 2] = p[i * 2] - tx * 3 * s; C[i * 2 + 1] = p[i * 2 + 1] - ty * 3 * s;
-    }
+    const seg = (i, w, dy = 0) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(p[i * 2], p[i * 2 + 1] + dy); ctx.lineTo(p[i * 2 + 2], p[i * 2 + 3] + dy); ctx.stroke(); };
     ctx.globalCompositeOperation = 'lighter'; // the heat round it, kept low
-    for (let i = 1; i < n; i += 2) glow(ctx, p[i * 2], p[i * 2 + 1], (9 + 7 * (1 - i / n)) * s, pal[3], 0.28 * (1 - i / n));
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.95; ctx.fillStyle = '#2a0d05'; // the dark scaled body
-    ctx.beginPath(); ctx.moveTo(L[0], L[1]);
-    for (let i = 1; i < n; i++) ctx.lineTo(L[i * 2], L[i * 2 + 1]);
-    for (let i = n - 1; i >= 0; i--) ctx.lineTo(R[i * 2], R[i * 2 + 1]);
-    ctx.closePath(); ctx.fill();
-    ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-    ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.9; // hot rims down both flanks
-    for (const S of [L, R]) { ctx.beginPath(); ctx.moveTo(S[0], S[1]); for (let i = 1; i < n; i++) ctx.lineTo(S[i * 2], S[i * 2 + 1]); ctx.stroke(); }
-    for (let i = 1; i < n - 1; i += 3) { // scale bands: glowing chevron seams pointing down the tail
-      const f = i / n;
-      ctx.strokeStyle = pal[2]; ctx.globalAlpha = 0.95 * (1 - f * 0.6); ctx.lineWidth = Math.max(1, Math.round(2.4 * s * (1 - f * 0.6)));
-      ctx.beginPath(); ctx.moveTo(L[i * 2], L[i * 2 + 1]); ctx.lineTo(C[i * 2], C[i * 2 + 1]); ctx.lineTo(R[i * 2], R[i * 2 + 1]); ctx.stroke();
-      if (f < 0.5) { ctx.strokeStyle = pal[1]; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo((L[i * 2] + C[i * 2]) / 2, (L[i * 2 + 1] + C[i * 2 + 1]) / 2); ctx.lineTo(C[i * 2], C[i * 2 + 1]); ctx.lineTo((R[i * 2] + C[i * 2]) / 2, (R[i * 2 + 1] + C[i * 2 + 1]) / 2); ctx.stroke(); }
+    for (let i = 1; i < n; i += 3) glow(ctx, p[i * 2], p[i * 2 + 1], W(i / n) * 2.4 + 4, pal[3], 0.22 * (1 - i / n));
+    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+    for (let i = n - 2; i >= 0; i--) { // a soft dark edge, then the shaded belly, then the lit back: a tube of fire
+      const f = i / (n - 1);
+      ctx.strokeStyle = '#140502'; ctx.globalAlpha = 0.5 * Math.min(1, f * 5, (1 - f) * 3); seg(i, W(f) * 2 + 2.5, 0.8);
     }
-    for (let i = 2; i < n - 2; i += 3) { // a flame mane licking up off its spine
-      const f = i / n, h = (17 - 10 * f) * s * (0.7 + 0.3 * Math.sin(t * 19 + i * 1.7));
-      ctx.globalAlpha = 0.8 * (1 - f * 0.7); ctx.drawImage(tongueSprite(i % 2 ? pal[3] : pal[2], i % 3), p[i * 2] - h * 0.22, p[i * 2 + 1] - h - 2 * s, h * 0.44, h);
+    ctx.globalAlpha = 1;
+    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.belly, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.8); }
+    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.top, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.05, -W(f) * 0.34); }
+    ctx.globalCompositeOperation = 'lighter'; // the hot spine
+    for (let i = 0; i < n - 1; i++) { const f = i / (n - 1); if (f > 0.7) break; ctx.strokeStyle = col(RMP.top, Math.max(0, f - 0.12)); ctx.globalAlpha = 0.55 * (1 - f / 0.7); seg(i, Math.max(1, W(f) * 0.38), -W(f) * 0.45); }
+    // the dorsal ridge: a dark plate every other point; flame tongues stream back off every plate and between them (~0.25 s
+    // licks, each on its own clock), smaller ones off the belly: the silhouette is flame, not a tube
+    for (let i = 1; i < n - 2; i++) {
+      const f = i / (n - 1);
+      if (f > 0.86) break;
+      let tx = p[i * 2 + 2] - p[i * 2 - 2], ty = p[i * 2 + 3] - p[i * 2 - 1];
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl; // towards the tail
+      let nx = ty, ny = -tx; if (ny > 0 || (Math.abs(ny) < 0.2 && nx > 0)) { nx = -nx; ny = -ny; } // the side facing up the screen
+      const w = W(f), plate = i % 2 === 0, bx = p[i * 2] + nx * w * 0.6, by = p[i * 2 + 1] + ny * w * 0.6 - w * 0.2;
+      const hx = bx + nx * (2.5 + 2.5 * (1 - f)) * s + tx * 2.5 * s, hy = by + ny * (2.5 + 2.5 * (1 - f)) * s + ty * 2.5 * s;
+      const T = ctx.getTransform(), lick = (ox, oy, L, dx, dy, c, v, al) => { if (L < 2) return; ctx.globalAlpha = al; ctx.translate(ox, oy); ctx.rotate(Math.atan2(dx, -dy)); ctx.drawImage(tongueSprite(c, v), -L * 0.4, -L, L * 0.8, L); ctx.setTransform(T); };
+      const u = (t * 4 + i * 0.37) % 1, cyc = 0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, u * 1.25));
+      if (plate) {
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.95; ctx.fillStyle = '#2a0a04';
+        ctx.beginPath(); ctx.moveTo(bx - tx * w * 0.5, by - ty * w * 0.5); ctx.lineTo(hx, hy); ctx.lineTo(bx + tx * w * 0.55, by + ty * w * 0.55); ctx.closePath(); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      const L = s * (plate ? 14 + 10 * (1 - f) : 9 + 6 * (1 - f)) * cyc, c1 = col(RMP.top, f * 0.6 + (plate ? 0.02 : 0.1));
+      lick(plate ? hx : bx, plate ? hy : by, L, tx * 0.8 + nx * 0.6, ty * 0.8 + ny * 0.6, c1, i % 3, 0.9 * (1 - f * 0.45));
+      if (plate && f < 0.5) lick(hx, hy, L * 0.55, tx * 0.7 + nx * 0.7, ty * 0.7 + ny * 0.7, col(RMP.top, Math.max(0, f * 0.85 - 0.05)), (i + 1) % 3, 0.8);
+      if (i % 3 === 1) { const u2 = (t * 4.6 + i * 0.61) % 1; lick(p[i * 2] - nx * w * 0.7, p[i * 2 + 1] - ny * w * 0.7, s * (5 + 3 * (1 - f)) * (0.4 + 0.6 * Math.sin(Math.PI * u2)), tx * 0.9 - nx * 0.4, ty * 0.9 - ny * 0.4, col(RMP.top, f * 0.85 + 0.25), (i + 2) % 3, 0.6 * (1 - f)); }
     }
   }
-  // the head: a dark horned skull seen from above, jaws snapping, a hot rim, burning eyes, fire in its mouth
-  const c = Math.cos(a), sn = Math.sin(a), L = 28 * s, W = 10.5 * s, jaw = (0.5 + 0.5 * Math.sin(t * 13)) * 4.5 * s;
-  const pt = (f, g, dy = 0) => [x + c * f - sn * g, y + sn * f + c * g + dy];
-  const poly = (q, dy = 0) => { ctx.beginPath(); q.forEach(([f, g], i) => { const [qx, qy] = pt(f * L, g * W, dy); ctx[i ? 'lineTo' : 'moveTo'](qx, qy); }); ctx.closePath(); };
-  const SKULL = [[-0.36, 0], [-0.3, -0.62], [-0.04, -1], [0.3, -0.82], [0.62, -0.52], [0.95, -0.32], [1.02, 0], [0.95, 0.32], [0.62, 0.52], [0.3, 0.82], [-0.04, 1], [-0.3, 0.62]];
-  const JAW = [[0.05, -0.62], [0.88, -0.3], [0.95, 0], [0.88, 0.3], [0.05, 0.62]];
+  // the head, in profile (flipped to stay upright facing left), larger than the body: dark horns, open fanged jaws, fire in the throat
+  const c = Math.cos(a), sn = Math.sin(a), fl = c < 0 ? -1 : 1, S = 29 * s, jaw = 0.38 + 0.2 * Math.sin(t * 11);
+  const pt = (u, v) => [x + (c * u - sn * v * fl) * S, y + (sn * u + c * v * fl) * S];
+  const lo = (u, v) => { const du = u + 0.06, dv = v - 0.08, cj = Math.cos(jaw), sj = Math.sin(jaw); return pt(-0.06 + du * cj - dv * sj, 0.08 + du * sj + dv * cj); };
+  const poly = (q, f = pt) => { ctx.beginPath(); q.forEach(([u, v], i) => { const [qx, qy] = f(u, v); ctx[i ? 'lineTo' : 'moveTo'](qx, qy); }); ctx.closePath(); };
+  const tri = (q, f = pt) => { const [ax, ay] = f(q[0], q[1]), [bx, by] = f(q[2], q[3]), [dx, dy] = f(q[4], q[5]); ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx, dy); ctx.closePath(); };
   ctx.globalCompositeOperation = 'lighter';
-  glow(ctx, x + c * L * 0.3, y + sn * L * 0.3, 13 * s, pal[3], 0.4);
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#1c0803';
-  for (const side of [-1, 1]) { // horns swept back
-    const [h0x, h0y] = pt(-0.1 * L, side * 0.7 * W), [h1x, h1y] = pt(-0.95 * L, side * 1.55 * W), [h2x, h2y] = pt(0.12 * L, side * 0.95 * W);
-    ctx.beginPath(); ctx.moveTo(h0x, h0y); ctx.quadraticCurveTo((h0x + h1x) / 2 - sn * side * 3, (h0y + h1y) / 2 + c * side * 3, h1x, h1y); ctx.lineTo(h2x, h2y); ctx.closePath(); ctx.fill();
+  const [gx, gy] = pt(0.35, 0.05);
+  glow(ctx, gx, gy, 30 * s, pal[3], 0.36); // its glow: under 1.5x the head
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#160602';
+  for (const h of HORNS) { // horns and a jaw spike swept back, dark
+    const [ax, ay] = pt(h[0], h[1]), [bx, by] = pt(h[2], h[3]), [tx2, ty2] = pt(h[4], h[5]), [dx, dy] = pt(h[6], h[7]);
+    ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(bx, by, tx2, ty2); ctx.quadraticCurveTo((bx + dx) / 2, (by + dy) / 2, dx, dy); ctx.closePath(); ctx.fill();
   }
-  poly(JAW, jaw); ctx.fill(); // the lower jaw, dropped
-  ctx.globalCompositeOperation = 'lighter';
-  const [mx, my] = pt(L * 0.7, 0, jaw * 0.5);
-  hot(ctx, mx, my, 4.5 * s, pal[1], 0.85); glow(ctx, mx, my, 8 * s, pal[2], 0.5); // the fire in its throat
-  ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.8; poly(JAW, jaw); ctx.stroke();
-  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#2a0d05'; poly(SKULL); ctx.fill();
-  ctx.strokeStyle = '#0c0402'; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.6; ctx.stroke(); ctx.globalAlpha = 1; // a dark edge outside the hot rim
-  ctx.fillStyle = '#44160a'; ctx.beginPath(); { const [ax, ay] = pt(-0.2 * L, 0), [bx, by] = pt(0.55 * L, -0.35 * W), [dx, dy] = pt(0.85 * L, 0), [ex, ey] = pt(0.55 * L, 0.35 * W); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx, dy); ctx.lineTo(ex, ey); ctx.closePath(); } ctx.fill(); // the snout ridge
-  ctx.globalCompositeOperation = 'lighter';
-  ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.95; poly(SKULL); ctx.stroke(); // the hot rim
-  ctx.strokeStyle = pal[1]; ctx.lineWidth = 1; ctx.globalAlpha = 0.85; ctx.beginPath();
-  for (const side of [-1, 1]) { const [ax, ay] = pt(0.3 * L, side * 0.82 * W), [bx, by] = pt(0.62 * L, side * 0.52 * W), [dx, dy] = pt(0.95 * L, side * 0.32 * W); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(dx, dy); }
-  ctx.stroke();
-  for (const side of [-1, 1]) { // burning eyes under the brow
-    const [ex, ey] = pt(0.3 * L, side * 0.5 * W);
-    glow(ctx, ex, ey, 6 * s, pal[2], 0.85); hot(ctx, ex, ey, 2.6 * s, '#fff2b0', 1);
+  ctx.fillStyle = '#2a0c05'; poly(HEAD_LO, lo); ctx.fill(); // the lower jaw, dropped
+  ctx.globalCompositeOperation = 'lighter'; // the fire in its throat, between the jaws, and a lick of it out of the mouth
+  const [mx, my] = pt(0.5, 0.2);
+  glow(ctx, mx, my, 11 * s, pal[2], 0.7); hot(ctx, mx, my, 5 * s, pal[1], 0.75);
+  { const T = ctx.getTransform(), [fx, fy] = pt(0.8, 0.16), L = (13 + 4 * Math.sin(t * 23)) * s; ctx.translate(fx, fy); ctx.rotate(a + Math.PI / 2 + 0.25 * fl); ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[2], 1), -L * 0.3, -L, L * 0.6, L); ctx.globalAlpha = 0.8; ctx.drawImage(tongueSprite(pal[1], 2), -L * 0.14, -L * 0.6, L * 0.28, L * 0.6); ctx.setTransform(T); }
+  ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#f2dcb0'; ctx.globalAlpha = 0.95; // fangs, catching the fire's light
+  for (const q of LFANGS) { tri(q, lo); ctx.fill(); }
+  { // the skull: crusted dark, lit hot from the neck behind it
+    const [ax, ay] = pt(-0.52, 0), [bx, by] = pt(1.05, 0), g = ctx.createLinearGradient(ax, ay, bx, by);
+    g.addColorStop(0, pal[3]); g.addColorStop(0.14, pal[5]); g.addColorStop(0.45, '#3e1207'); g.addColorStop(1, '#2a0b05');
+    ctx.globalAlpha = 1; ctx.fillStyle = g; poly(HEAD_UP); ctx.fill();
   }
+  ctx.fillStyle = '#f2dcb0'; for (const q of FANGS) { tri(q); ctx.fill(); }
+  ctx.fillStyle = '#4e1a0a'; poly([[0.06, -0.42], [0.62, -0.26], [0.98, -0.12], [0.6, -0.16], [0.2, -0.24]]); ctx.fill(); // the snout ridge catching light
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; // the crown and snout rim-lit by the fire behind it, the burning eye slit
+  ctx.strokeStyle = pal[2]; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.75; ctx.beginPath(); for (let i = 1; i <= 8; i++) { const [qx, qy] = pt(HEAD_UP[i][0], HEAD_UP[i][1]); ctx[i > 1 ? 'lineTo' : 'moveTo'](qx, qy); } ctx.stroke();
+  ctx.strokeStyle = pal[3]; ctx.lineWidth = 1; ctx.globalAlpha = 0.6; ctx.beginPath(); for (let i = 2; i <= 5; i++) { const [qx, qy] = lo(HEAD_LO[i][0], HEAD_LO[i][1]); ctx[i > 2 ? 'lineTo' : 'moveTo'](qx, qy); } ctx.stroke();
+  { const [e0x, e0y] = pt(0.12, -0.3), [e1x, e1y] = pt(0.32, -0.25); ctx.strokeStyle = pal[1]; ctx.lineWidth = 2; ctx.globalAlpha = 1; ctx.beginPath(); ctx.moveTo(e0x, e0y); ctx.lineTo(e1x, e1y); ctx.stroke(); hot(ctx, (e0x + e1x) / 2, (e0y + e1y) / 2, 3.5 * s, '#fff2b0', 0.9); }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 const serpent = { projTick: serpentTick };
@@ -949,31 +1074,52 @@ function burningStatus(c, dt) {
 }
 
 // ---------------------------------------------------------------- F6 flame ring nova
+// A ring of flame tongues riding the nova's own front at its speed (no plate behind it): a tall front row, a low red row
+// trailing it, a thin band of embers and char where it has passed; tongues only on floor tiles (none on wall faces) and
+// the band clipped to the room.
 class FlameRing {
   constructor(nw, pal) {
-    Object.assign(this, { nw, x: nw.x, y: nw.y, r: nw.r, dur: nw.dur + 0.35, run: nw.dur, t: 0, add: true, pal, last: 0 });
-    for (let i = 0; i < fxN(10); i++) { const a = rand(TAU), s = rand(3, 6); spawn({ type: 'spark', x: nw.x, y: nw.y, z: 14, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(30, 120), g: 300, drag: 1, life: rand(0.3, 0.5), size: 1.4, ramp: SPARK, add: true }); }
+    Object.assign(this, { nw, x: nw.x, y: nw.y, r: nw.r, dur: nw.dur + 0.3, run: nw.dur, t: 0, add: true, pal, map: G.world && G.world.map });
+    const M = clamp(Math.round(this.r * 20), 18, 72);
+    this.tg = Array.from({ length: M }, (_, i) => ({ a: (i / M) * TAU + rand(-0.06, 0.06), ph: rand(TAU), v: i % 3, h: rand(0.8, 1.2), ok: 1 }));
+    for (let i = 0; i < fxN(8); i++) { const a = rand(TAU), s = rand(3, 6); spawn({ type: 'spark', x: nw.x, y: nw.y, z: 10, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(30, 100), g: 300, drag: 1, life: rand(0.25, 0.4), size: 1.2, ramp: SPARK, add: true }); }
   }
   update(dt) {
     this.t += dt;
     const k = Math.min(1, this.t / this.run), rr = this.r * easeOut(k);
-    if (this.t < this.run) { // the wall of tongues on the ring as it races out
-      const n = fxN(Math.round(5 + rr * 9) * dt * 60 * 0.5);
-      for (let i = 0; i < n; i++) {
-        const a = rand(TAU);
-        spawn({ type: 'tongue', x: this.x + Math.cos(a) * rr, y: this.y + Math.sin(a) * rr, z: 0, vz: rand(10, 30), vx: Math.cos(a) * 1.2, vy: Math.sin(a) * 1.2, drag: 3, life: rand(0.22, 0.4), size: rand(5, 8) * (1 - k * 0.35), size1: 2, ramp: this.pal, add: true, v: randi(0, 2), seed: rand(TAU) });
-      }
-    }
-    light(this.x, this.y, 2 + rr * 1.5, 1.3 * (1 - this.t / this.dur), 20, this.pal[3]);
+    if (this.map) for (const g of this.tg) if (g.ok && !this.map.isFloor(this.x + Math.cos(g.a) * rr, this.y + Math.sin(g.a) * rr)) g.ok = 0; // the front ends at walls
+    if (this.t < this.run && Math.random() < dt * 20) { const g = this.tg[randi(0, this.tg.length - 1)]; if (g.ok) emberDrift(this.x + Math.cos(g.a) * rr, this.y + Math.sin(g.a) * rr, 1, 0.1, 4, this.pal); }
+    light(this.x, this.y, 2 + rr * 1.5, 1.2 * (1 - this.t / this.dur), 20, this.pal[3]);
     return this.t < this.dur;
   }
   draw(ctx) {
-    const [x, y] = P(this.x, this.y), k = Math.min(1, this.t / this.run), f = 1 - this.t / this.dur, R = this.r * R2PX * easeOut(k);
-    if (this.t < 0.12) hot(ctx, x, y - 14, 50, this.pal[1], 1 - this.t / 0.12);
-    ring(ctx, x, y, R, this.pal[2], 0.85 * f);
-    ring(ctx, x, y, R * 0.96, this.pal[0], 0.45 * f * (1 - k));
-    floorGlow(ctx, x, y, R * 1.1, this.pal[3], 0.35 * f);
-    ctx.globalAlpha = 1;
+    const [x, y] = P(this.x, this.y), k = Math.min(1, this.t / this.run), f = 1 - this.t / this.dur, rr = this.r * easeOut(k), R = rr * R2PX, pal = this.pal;
+    const env = Math.min(1, this.t * 12) * (this.t < this.run ? 1 : Math.max(0, 1 - (this.t - this.run) / (this.dur - this.run)));
+    if (env <= 0) return;
+    onFloor(ctx, this.x, this.y, this.r + 0.3, () => { // where it has passed: a thin band of char and embers just behind the front
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#120806'; ctx.lineWidth = 7; ctx.globalAlpha = 0.35 * env;
+      ctx.beginPath(); floorEllipse(ctx, x, y, Math.max(1, R - 6)); ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = pal[4]; ctx.lineWidth = 3; ctx.globalAlpha = 0.5 * env;
+      ctx.beginPath(); floorEllipse(ctx, x, y, Math.max(1, R - 5)); ctx.stroke();
+      ctx.strokeStyle = pal[3]; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.7 * env;
+      ctx.beginPath(); floorEllipse(ctx, x, y, Math.max(1, R - 1)); ctx.stroke();
+    });
+    if (this.t < 0.1) { ctx.globalCompositeOperation = 'lighter'; glow(ctx, x, y - 10, 22, pal[3], 0.5 * (1 - this.t / 0.1)); }
+    ctx.globalCompositeOperation = 'lighter';
+    const draw = (back) => { // the far half first (it sits behind the near half), then the near half
+      for (const g of this.tg) {
+        const sn = Math.sin(g.a);
+        if (!g.ok || back !== sn < 0) continue;
+        const px = x + Math.cos(g.a) * R, py = y + sn * R * ISO, fl = 0.7 + 0.3 * Math.sin(this.t * 19 + g.ph);
+        const h = (14 + 8 * (1 - k * 0.4)) * g.h * fl * env, w = h * 1.25;
+        if (h < 2) continue;
+        ctx.globalAlpha = 0.65 * env; ctx.drawImage(tongueSprite(pal[4], (g.v + 1) % 3), px - w * 0.5 - Math.cos(g.a) * 5, py - h * 0.55 - sn * 2.5, w, h * 0.55); // the trailing low red row
+        ctx.globalAlpha = 0.85; ctx.drawImage(tongueSprite(pal[3 - (g.v % 2)], g.v), px - w / 2, py - h + 1, w, h); // the front row
+        ctx.globalAlpha = 0.75; ctx.drawImage(tongueSprite(pal[1], (g.v + 2) % 3), px - w * 0.22, py - h * 0.5 + 1, w * 0.44, h * 0.5); // its hot root
+      }
+    };
+    draw(true); draw(false);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 
@@ -1019,45 +1165,68 @@ function breathTick(bm, dt) {
 }
 
 // ---------------------------------------------------------------- F8 molten splash
-// The column: stacked blobs of lava 20-30 px wide, each in a dark crust shell, punching up then falling back.
+// The column: stacked lumpy blobs of lava, each in a dark crust shell, punching up and falling back; a ragged crown of
+// blobs splashing off its top and a round splash of lumps at its foot.
 const LAVA = ['#fff0a0', '#ffc850', '#ff9428', '#f0601a', '#c8380c', '#8a2008'];
 const LAVA_CRUST = ['#3a1206', '#2a0c04', '#1c0803'];
 class Geyser {
   constructor(x, y, r) {
-    Object.assign(this, { x, y, r, t: 0, dur: 1, add: false, H: 44 + r * 34, W: clamp(10 + r * 3.5, 10, 15), ph: rand(9) });
-    this.crown = Array.from({ length: 4 }, (_, i) => ({ a: (i / 4) * TAU + rand(0.5), v: i % 4, s: rand(0.55, 0.8) }));
+    Object.assign(this, { x, y, r, t: 0, dur: 1.1, add: false, H: 40 + r * 30, W: clamp(11 + r * 4, 11, 18), ph: rand(9) });
+    const nb = 10;
+    this.blobs = Array.from({ length: nb }, (_, i) => ({ f: i / (nb - 1), v: i % 4, j: rand(-1, 1), s: rand(0.85, 1.15) }));
+    this.floes = Array.from({ length: 5 }, (_, i) => ({ f: rand(0.15, 0.85), x: rand(-0.6, 0.6), v: i % 4, s: rand(0.22, 0.36) }));
+    this.crown = Array.from({ length: 6 }, (_, i) => ({ a: (i / 6) * TAU + rand(-0.3, 0.3), sp: rand(0.6, 1.2), up: rand(0.5, 1), v: i % 4, s: rand(0.4, 0.62) }));
+    this.foot = Array.from({ length: 9 }, (_, i) => ({ a: (i / 9) * TAU + rand(-0.25, 0.25), d: rand(0.85, 1.25), v: (i + 1) % 4, s: rand(0.35, 0.55), h: rand(0.6, 1.2) }));
   }
-  update(dt) { this.t += dt; light(this.x, this.y, 2 + this.r * 2, 1.3 * (1 - this.t / this.dur), 30, '#ff7a18'); return this.t < this.dur; }
+  update(dt) { this.t += dt; light(this.x, this.y, 2 + this.r * 2, 1.3 * (1 - this.t / this.dur), 30, '#ff7a18'); light(this.x, this.y, 1.2 + this.r, 0.9 * (1 - this.t / this.dur), this.H * 0.7); return this.t < this.dur; }
   draw(ctx) {
-    const t = this.t, [x, y] = P(this.x, this.y), up = easeOut3(Math.min(1, t / 0.16)), fall = clamp((t - 0.3) / 0.6, 0, 1);
-    const top = this.H * up * (1 - fall * fall), a = 1 - fall * fall * fall, heat = Math.max(0, 1 - t / 0.85), W = this.W, N = 9;
+    const t = this.t, [x, y] = P(this.x, this.y), up = easeOut3(Math.min(1, t / 0.16)), fall = clamp((t - 0.32) / 0.6, 0, 1);
+    const top = this.H * up * (1 - fall * fall), a = 1 - fall * fall * fall, heat = Math.max(0, 1 - t / 0.95), W = this.W, hi = Math.min(3, Math.floor((1 - heat) * 3.2));
+    // every lump of the splash: [x, y, size, variant, cool]; drawn as one mass: all the crust shells first, then all the
+    // molten bodies inside them (no rims between lumps: one lumpy column with a crusted edge)
+    const L = [], C = [], sk = easeOut3(Math.min(1, t / 0.3)), sa = Math.min(1, (this.dur - t) * 3);
+    const foot = (near) => { for (const q of this.foot) if ((Math.sin(q.a) >= 0) === near) { const d = W * (0.6 + 1.3 * sk) * q.d; L.push([x + Math.cos(q.a) * d, y + Math.sin(q.a) * d * ISO - Math.sin(Math.PI * sk) * 8 * q.h, W * q.s * (1 - fall * 0.4), q.v, 1, sa]); } };
+    foot(false);
+    if (top > 3) {
+      for (const b of this.blobs) { // the column's spine: wobbling on noise, narrowing up
+        const z = top * b.f, bx = x + Math.sin(t * 7 + b.f * 4 + this.ph) * 4 * b.f + b.j * 1.5, w = W * (1 - 0.35 * b.f) * (0.85 + 0.2 * noise2(t * 6 + b.f * 3, this.ph)) * b.s;
+        C.push([bx, y - 3 - z, w, b.v]);
+      }
+      const ct = Math.max(0, t - 0.08), cx = C[C.length - 1][0], cy = C[C.length - 1][1];
+      for (const c of this.crown) { // the ragged crown: lumps splashing off the top on short arcs, sinking as the column falls
+        const d = W * (0.4 + 1.5 * c.sp * easeOut(Math.min(1, ct / 0.45))), h = 12 * c.up * Math.sin(Math.min(Math.PI, ct * 5)) - 30 * ct * ct;
+        L.push([cx + Math.cos(c.a) * d, cy + Math.sin(c.a) * d * 0.4 - h, W * c.s * (1 - fall * 0.5), c.v, fall > 0.3 ? 2 : 1, a]);
+      }
+    }
+    foot(true);
     ctx.globalCompositeOperation = 'source-over';
     floorGlow(ctx, x, y, W * 2.6, '#140806', 0.55 * (1 - fall * 0.6));
-    if (top > 3) {
-      // both edges of the jet, wobbling on noise and narrowing up; the crust is the same shape 3 px wider
-      const L = [], R = [];
-      for (let i = 0; i <= N; i++) {
-        const f = i / N, z = top * f, cx = x + Math.sin(t * 7 + f * 4 + this.ph) * 4 * f, w = W * (1 - 0.3 * f) * (0.82 + 0.18 * noise2(t * 7 + f * 3, this.ph)), j = 2.5 * noise2(t * 9 + f * 5, this.ph + 3);
-        L.push(cx - w + j, y - 4 - z); R.push(cx + w + j, y - 4 - z);
+    ctx.globalCompositeOperation = 'lighter';
+    floorGlow(ctx, x, y, W * 2.8, LAVA[3], 0.4 * heat);
+    // one mass: the crust shells of every lump first (a lumpy dark silhouette), then the molten insides
+    ctx.globalCompositeOperation = 'source-over';
+    for (const [px, py, sz, v] of C) lumpAt(ctx, puffSprite(LAVA_CRUST[fall > 0.2 ? 1 : 0], v), px + 0.5, py + 0.5, sz * 1.3, a);
+    for (const [px, py, sz, v, c, al] of L) lumpAt(ctx, puffSprite(LAVA_CRUST[c], v), px + 0.5, py + 1, sz * 1.28, al);
+    if (C.length > 1) { // the molten column: a continuous tube, yellow-orange at the root cooling to red up the jet
+      ctx.lineCap = 'round'; ctx.globalAlpha = a;
+      for (let i = 0; i < C.length - 1; i++) {
+        ctx.strokeStyle = LAVA[Math.min(5, hi + 1 + Math.floor((i / C.length) * 2.6))]; ctx.lineWidth = (C[i][2] + C[i + 1][2]) * 0.82;
+        ctx.beginPath(); ctx.moveTo(C[i][0], C[i][1]); ctx.lineTo(C[i + 1][0], C[i + 1][1]); ctx.stroke();
       }
-      const shape = (grow, dy) => { ctx.beginPath(); for (let i = 0; i <= N; i++) ctx.lineTo(L[i * 2] - grow, L[i * 2 + 1] + dy); for (let i = N; i >= 0; i--) ctx.lineTo(R[i * 2] + grow, R[i * 2 + 1] + dy); ctx.closePath(); };
-      ctx.globalAlpha = 0.95 * a; ctx.fillStyle = LAVA_CRUST[Math.min(2, Math.floor(t * 3))]; shape(3, 1); ctx.fill();
-      ctx.globalCompositeOperation = 'lighter';
-      const g = ctx.createLinearGradient(0, y, 0, y - top), hi = Math.floor((1 - heat) * 2.4);
-      g.addColorStop(0, LAVA[hi]); g.addColorStop(0.45, LAVA[hi + 1]); g.addColorStop(1, LAVA[hi + 3]);
-      ctx.globalAlpha = 0.95 * a; ctx.fillStyle = g; shape(-0.5, 0); ctx.fill();
-      ctx.globalAlpha = 0.6 * heat * a; ctx.fillStyle = LAVA[0]; shape(-W * 0.55, 0); ctx.fill(); // the white-hot core of the jet
-      const [cx, cy] = [L[N * 2] + (R[N * 2] - L[N * 2]) / 2, L[N * 2 + 1]]; // the splash crown at its top: crusted lumps
-      for (const c of this.crown) { ctx.globalCompositeOperation = 'source-over'; lumpAt(ctx, puffSprite(LAVA_CRUST[1], c.v), cx + Math.cos(c.a) * W * 0.7, cy + Math.sin(c.a) * W * 0.35 - 2, W * c.s * 1.25, 0.9 * a); }
-      for (const c of this.crown) { ctx.globalCompositeOperation = 'lighter'; lumpAt(ctx, puffSprite(LAVA[2 + hi], (c.v + 1) % 4), cx + Math.cos(c.a) * W * 0.7 - 1, cy + Math.sin(c.a) * W * 0.35 - 3, W * c.s * 0.9, 0.95 * a); }
+    }
+    for (const [px, py, sz, v, c, al] of L) lumpAt(ctx, puffSprite(LAVA[Math.min(5, hi + 2 + c)], (v + 1) % 4), px - 0.5, py - 0.5, sz * 0.95, al);
+    if (C.length > 1) {
+      for (const q of this.floes) { const i = Math.min(C.length - 1, Math.round(q.f * (C.length - 1))); lumpAt(ctx, puffSprite(LAVA_CRUST[0], q.v), C[i][0] + q.x * C[i][2] * 0.7, C[i][1], C[i][2] * q.s * 1.4, 0.8 * a); } // crust floes riding the surface
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = LAVA[hi]; ctx.lineCap = 'round'; // the hot core up the jet, low-alpha
+      for (let i = 0; i < C.length - 2; i++) { ctx.globalAlpha = 0.5 * heat * a * (1 - i / C.length); ctx.lineWidth = Math.max(1, C[i][2] * 0.5); ctx.beginPath(); ctx.moveTo(C[i][0] - 1, C[i][1]); ctx.lineTo(C[i + 1][0] - 1, C[i + 1][1]); ctx.stroke(); }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 function magmaSplash(x, y, r, o = {}) {
   addFx(new Geyser(x, y, r));
-  addFx(new FireBlast(x, y, r * 0.55, { noRing: true, sparks: false })); // (molten droplets, not sparks)
-  droplets(x, y, 16, Math.min(22, 8 + r * 7), 1.8 + r * 1.2, EMBER, 1);
+  addFx(new FireBlast(x, y, r * 0.5, { noRing: true, sparks: false, heart: 0.55 })); // (molten droplets, not sparks)
+  droplets(x, y, 16, Math.min(14, 5 + r * 5), 1.8 + r * 1.2, EMBER, 1);
   addFx(new Crust(x, y, r * 0.65, 3, EMBER), 'ground');
   for (let i = 0; i < fxN(4); i++) spawn({ type: 'puff', x: x + rand(-0.3, 0.3), y: y + rand(-0.3, 0.3), z: 20, vz: rand(18, 36), life: rand(1.2, 2), size: 6, size1: 18, ramp: SMOKE, alpha: 0.5, v: randi(0, 3), rot: rand(TAU) });
   boom(r, o, 'explode');
@@ -1157,7 +1326,7 @@ const shockNova = {
     return true;
   },
 };
-const flameNova = (pal) => ({ nova(nw) { addFx(new FlameRing(nw, pal || palOf(nw.el))); sfx('fire'); return true; } });
+const flameNova = (pal) => ({ nova(nw) { addFx(new FlameRing(nw, pal || palOf(nw.el)), 'ground'); sfx('fire'); return true; } });
 
 // ---------------------------------------------------------------- demos (tools/tests/spellfx.js)
 function cast(p, name, tx, ty, t = null) {
@@ -1182,7 +1351,7 @@ export const DEFS = {
       name: 'Refraction Shockwave', cat: 'explosion', biome: 'crystal', at: [6, 14, 26], focus: [3, 0],
       desc: 'A crisp leading edge (thick on the near side, thin on the far side, a dark hairline ahead of it) with the floor and bodies behind it copied GPU to GPU and pushed out 6-10 px (real refraction), a faintly darker rarefied band behind.',
       uses: 'Big blasts only: meteors, the nuke, fire blasts of radius 2+, Supernova Barrage, Black Hole Arrow, Thunderhead.',
-      demo(w, p, foes) { const [x, y] = mid(foes); fireBlast(x, y, 0.7); shockwave(x, y, 3, { k: 0.1, dur: 0.6, delay: 0.03 }); },
+      demo(w, p, foes) { const [x, y] = mid(foes); fireBlast(x, y, 0.7); shockwave(x, y, 3, { k: 0.1, dur: 0.6, delay: 0.03, dust: true }); },
     },
     mushroom: {
       name: 'Mushroom Cloud', cat: 'explosion', cls: 'gunner', biome: 'ashen', at: [6, 50, 150], focus: [3.2, -2.4],

@@ -22,6 +22,7 @@ const beamOn = (bm) => !bm.src.dead && bm.src.channel === bm && bm.t <= bm.dur;
 const line = (ctx, ax, ay, bx, by) => { ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); };
 const done = (ctx) => { ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.setLineDash([]); };
 const gore = () => G.settings.gore !== 0;
+const seen = (p) => p.z > 40 || visFloor(p.x, p.y); // a low particle's upd: gone once it drifts behind a front wall
 
 // ================================================================ B1 the layered laser
 // A dark underlay, a wide soft glow, a deep body with energy dashes scrolling out along it, a width pulse, a white
@@ -196,6 +197,74 @@ const sunSkill = (wide = 1) => ({
 });
 
 // ================================================================ shared strokes and edges
+// The seen floor: the walls stand on the floor's edges and rise ~94 world px (the packs' slices), so a front wall (on
+// a floor tile's +x / +y edge) hides the floor up to ~3 tiles behind it on screen; a front, a ring or a beam's end drawn
+// there would show on the wall's face. Each tile's two screen halves are tested once per level (bit 1 left, 2 right).
+const WALL_H = 92;
+function hiddenAt(m, x, y, z = 0) { // is the floor point (x, y), z px up, behind a front wall on screen?
+  const sx = x - y, sy = (x + y) * HH, tx = Math.floor(x), ty = Math.floor(y);
+  for (let a = 0; a <= 6; a++) for (let b = 0; a + b <= 6; b++) {
+    if (Math.abs(a - b) > 2) continue;
+    const i = tx + a, j = ty + b;
+    if (!m.isFloor(i + 0.5, j + 0.5)) continue;
+    if (!m.isFloor(i + 0.5, j + 1.5)) { const u = sx + j + 1; if (u >= i && u <= i + 1) { const d = (u + j + 1) * HH - sy; if (d >= 0 && d <= WALL_H - z) return true; } } // its +y edge
+    if (!m.isFloor(i + 1.5, j + 0.5)) { const v = i + 1 - sx; if (v >= j && v <= j + 1) { const d = (i + 1 + v) * HH - sy; if (d >= 0 && d <= WALL_H - z) return true; } } // its +x edge
+  }
+  return false;
+}
+let visW = null, visMap = null, visM = null;
+const visCache = new Map();
+function tileMask(m, tx, ty) { // 3: not seen at all; bit 1 its left half hidden, bit 2 its right
+  if (G.world !== visW || m !== visMap) { visW = G.world; visMap = m; visM = new Uint8Array(m.w * m.h); visCache.clear(); }
+  if (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h) return 3;
+  const k = ty * m.w + tx;
+  if (!visM[k]) visM[k] = 1 + (!m.isFloor(tx + 0.5, ty + 0.5) ? 3 : (hiddenAt(m, tx + 1 / 3, ty + 2 / 3) ? 1 : 0) | (hiddenAt(m, tx + 2 / 3, ty + 1 / 3) ? 2 : 0));
+  return visM[k] - 1;
+}
+function visFloor(x, y) {
+  const m = G.world && G.world.map;
+  if (!m) return true;
+  const tx = Math.floor(x), ty = Math.floor(y);
+  return !(tileMask(m, tx, ty) & (x - tx < y - ty ? 1 : 2));
+}
+function visPath(x, y, r) {
+  const w = G.world;
+  if (!w || !w.map) return null;
+  const m = w.map;
+  tileMask(m, 0, 0);
+  const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
+  let p = visCache.get(key);
+  if (p) return p;
+  p = new Path2D();
+  const R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
+  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
+    if ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
+    const h = tileMask(m, tx, ty), px = isoX(tx, ty), py = isoY(tx, ty);
+    if (h === 3) continue;
+    p.moveTo(px, py - 0.6);
+    if (!(h & 2)) p.lineTo(px + HW + 0.6, py + HH);
+    p.lineTo(px, py + 2 * HH + 0.6);
+    if (!(h & 1)) p.lineTo(px - HW - 0.6, py + HH);
+    p.closePath();
+  }
+  if (visCache.size > 96) visCache.clear();
+  visCache.set(key, p);
+  return p;
+}
+/** draw fn(ctx) clipped to the seen floor within r tiles of (x, y) */
+function onVis(ctx, x, y, r, fn) {
+  const p = visPath(x, y, r);
+  if (!p) return fn(ctx);
+  ctx.save(); ctx.clip(p); fn(ctx); ctx.restore();
+}
+/** how far a beam from (x, y) along ang shows before its end goes behind a front wall (L: its reach to the wall) */
+function visLen(x, y, ang, L) {
+  const c = Math.cos(ang), s = Math.sin(ang), p = G.player;
+  if (p && Math.hypot(p.x - x - c * L, p.y - y - s * L) < 2.2) return L; // the walls before the hero are cut away
+  let d = L;
+  while (d > 1 && !visFloor(x + c * d, y + s * d)) d -= 0.1;
+  return d;
+}
 /** a polyline (flat px list) stroked in runs of whole-pixel widths: wf(u) is the width at u (0..1 along it) */
 function taper(ctx, p, wf, dy = 0, extra = 0) {
   const n = p.length / 2 - 1, W = (i) => Math.max(1, Math.round(wf((i + 0.5) / n))) + extra;
@@ -272,15 +341,20 @@ export function drawRail(ctx, ax, ay, bx, by, t, a = 1) {
     ctx.globalAlpha = 0.9 * a; ctx.strokeStyle = '#1878ff'; ctx.lineWidth = 5 - c; line(ctx, x0, y0, x1, y1);
     ctx.globalAlpha = a; ctx.strokeStyle = '#e8fcff'; ctx.lineWidth = c < 2 ? 2 : 1; line(ctx, x0, y0, x1, y1);
   }
-  const n = Math.max(12, (len / 5) | 0);
-  for (let s = 0; s < 2; s++) { // the two strands: the near half of each turn bright and thick, the far half thin; phase and reach wander
-    let px = ax, py = ay;
+  const n = Math.max(14, (len / 6) | 0), T = Math.floor(t * 30) / 30; // the ions crackle in steps, not a smooth slide
+  for (let s = 0; s < 3; s++) { // two strands and a stray: each turn its own reach and pitch, kinked, torn into pieces
+    let px = ax, py = ay, gap = false;
     for (let i = 1; i <= n; i++) {
-      const u = i / n, ph = u * len * 0.085 - t * 24 + s * Math.PI + noise2(u * 3.5 + t * 2, s * 4.3) * 1.2;
-      const amp = 7 * Math.min(1, u * 5) * (0.75 + 0.4 * noise2(u * 5 - t * 3, 7 + s)), c = Math.cos(ph);
-      const x = ax + nx * len * u + qx * Math.sin(ph) * amp, y = ay + ny * len * u + qy * Math.sin(ph) * amp;
-      ctx.globalAlpha = a * (0.35 + 0.55 * Math.max(0, c)) * (1 - 0.4 * u); ctx.strokeStyle = c > 0 ? '#d8faff' : '#2a90f0'; ctx.lineWidth = c > 0.3 && u < 0.7 ? 2 : 1;
-      line(ctx, px, py, x, y); px = x; py = y;
+      const u = i / n, ph = u * len * (0.07 + 0.03 * noise2(s * 3.1, T * 2)) - T * 24 + s * 2.3 + noise2(u * 4 + T * 3, s * 4.3) * 2.2;
+      const amp = (s < 2 ? 7 : 4) * Math.min(1, u * 5) * (0.3 + 1.1 * Math.abs(noise2(u * 6.5 - T * 5, 7 + s))), c = Math.cos(ph);
+      const kink = noise2(u * 31 + T * 47, 11 + s) * 2.6; // the crackle off the curve
+      const x = ax + nx * len * u + qx * (Math.sin(ph) * amp + kink), y = ay + ny * len * u + qy * (Math.sin(ph) * amp + kink);
+      const torn = noise2(u * 8.3 - T * 7, 21 + s * 5) > (s < 2 ? 0.28 : 0.05) || (s === 2 && u > 0.6);
+      if (!torn && !gap) {
+        ctx.globalAlpha = a * (0.3 + 0.6 * Math.max(0, c)) * (1 - 0.45 * u) * (s < 2 ? 1 : 0.6); ctx.strokeStyle = c > 0 ? '#d8faff' : '#2a90f0'; ctx.lineWidth = c > 0.3 && u < 0.6 && s < 2 ? 2 : 1;
+        line(ctx, px, py, x, y);
+      }
+      gap = torn; px = x; py = y;
     }
   }
   // the muzzle: a flash cone thrown forward, and rings standing across the barrel, running out along it
@@ -499,13 +573,13 @@ const siphonSkill = {
 // A cone of cold air (a pale body, a deep cyan heart, its far edge billowing on noise), wind lines racing out of the
 // weapon, mist rolling out in a cyan ramp and settling low on the floor, rime crystals forming in the air (six-spoked,
 // glinting now and then), frost spreading under it. White only at the mouth.
-function crystalPath(ctx, x, y, s, rot) { // a six-spoked ice crystal, barbed when big enough
-  for (let i = 0; i < 6; i++) {
-    const q = rot + (i * Math.PI) / 3, c = Math.cos(q), sn = Math.sin(q), mx = x + c * s * 0.55, my = y + sn * s * 0.55;
-    ctx.moveTo(x, y); ctx.lineTo(x + c * s, y + sn * s);
-    if (s > 2.8) for (const sd of [-1, 1]) { const b = q + sd; ctx.moveTo(mx, my); ctx.lineTo(mx + Math.cos(b) * s * 0.35, my + Math.sin(b) * s * 0.35); }
-  }
+/** an irregular splinter of ice (4 corners round its long axis, s px long), traced at (x, y) turned rot, squashed sq across */
+function shardPath(ctx, x, y, p, s, rot, sq) {
+  const c = Math.cos(rot), sn = Math.sin(rot);
+  for (let i = 0; i < 8; i += 2) { const u = p[i] * s, v = p[i + 1] * s * sq; ctx[i ? 'lineTo' : 'moveTo'](x + c * u - sn * v, y + sn * u + c * v); }
+  ctx.closePath();
 }
+const shardPts = () => [1, rand(-0.08, 0.08), rand(-0.1, 0.25), rand(0.26, 0.42), -rand(0.55, 0.85), rand(-0.08, 0.08), rand(-0.05, 0.3), -rand(0.22, 0.4)];
 class FrostCone {
   constructor(bm) { Object.assign(this, { bm, t: 0, fade: 0, add: true, rime: [] }); }
   update(dt) {
@@ -514,9 +588,9 @@ class FrostCone {
     if (!on) this.fade += dt;
     if (on && this.rime.length < (G.touch ? 12 : 26) && Math.random() < dt * 34) {
       const [ox, oy] = castOrigin(bm.src, bm.ang), q = bm.ang + rand(-0.36, 0.36), r = rand(0.25, 0.95) * bm.len * 0.7;
-      this.rime.push({ x: ox + Math.cos(q) * r, y: oy + Math.sin(q) * r, vx: Math.cos(q) * 0.5, vy: Math.sin(q) * 0.5, z: rand(4, 30), t: 0, life: rand(0.6, 1.1), s: rand(2, 4.6), rot: rand(TAU), vr: rand(-2, 2) });
+      this.rime.push({ x: ox + Math.cos(q) * r, y: oy + Math.sin(q) * r, vx: Math.cos(q) * 0.5, vy: Math.sin(q) * 0.5, z: rand(4, 30), t: 0, life: rand(0.6, 1.1), s: rand(3, 6.5), rot: rand(TAU), vr: rand(-4, 4), tilt: rand(TAU), vt: rand(-9, 9), p: shardPts() });
     }
-    for (let i = this.rime.length - 1; i >= 0; i--) { const c = this.rime[i]; c.t += dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z = Math.max(2, c.z - dt * 6); c.rot += c.vr * dt; if (c.t > c.life) this.rime.splice(i, 1); }
+    for (let i = this.rime.length - 1; i >= 0; i--) { const c = this.rime[i]; c.t += dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z = Math.max(2, c.z - dt * 6); c.rot += c.vr * dt; c.tilt += c.vt * dt; if (c.t > c.life) this.rime.splice(i, 1); }
     return this.fade < 0.3;
   }
   draw(ctx) {
@@ -545,13 +619,17 @@ class FrostCone {
     ctx.globalAlpha = 0.75 * a; ctx.strokeStyle = '#6ac8ff'; ctx.lineWidth = 3; line(ctx, ax, ay, lerp(ax, bx, 0.6), lerp(ay, by, 0.6));
     ctx.globalAlpha = 0.85 * a; ctx.strokeStyle = '#dff6ff'; ctx.lineWidth = 2; line(ctx, ax, ay, lerp(ax, bx, 0.1), lerp(ay, by, 0.1));
     glow(ctx, ax, ay, 12, '#3a9cff', 0.8 * a);
-    for (const c of this.rime) { // the rime crystals: a dark underline under a pale crystal, a glint now and then
-      const k = c.t / c.life, s = c.s * Math.min(1, c.t / 0.15), al = a * Math.min(1, (1 - k) * 3), x = isoX(c.x, c.y), y = isoY(c.x, c.y) - c.z;
-      ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = 1;
-      ctx.globalAlpha = 0.45 * al; ctx.strokeStyle = '#0c2a50'; ctx.beginPath(); crystalPath(ctx, x, y + 1, s, c.rot); ctx.stroke();
-      ctx.globalAlpha = 0.95 * al; ctx.strokeStyle = '#d8f4ff'; ctx.beginPath(); crystalPath(ctx, x, y, s, c.rot); ctx.stroke();
-      const gl = Math.sin(c.t * 9 + c.rot * 3);
-      if (gl > 0.85) { ctx.globalCompositeOperation = 'lighter'; star(ctx, x, y, 6, '#ffffff', (gl - 0.85) * 6 * al, c.rot); }
+    for (const c of this.rime) { // ice splinters forming in the air and tumbling: a dark outline, a pale body, a shadowed facet, a lit edge
+      const k = c.t / c.life, s = c.s * Math.min(1, c.t / 0.15), al = a * Math.min(1, (1 - k) * 3), x = isoX(c.x, c.y), y = isoY(c.x, c.y) - c.z, sq = 0.35 + 0.65 * Math.abs(Math.cos(c.tilt)), P = c.p;
+      ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = 1; ctx.lineJoin = 'miter';
+      ctx.beginPath(); shardPath(ctx, x, y, P, s, c.rot, sq);
+      ctx.globalAlpha = 0.9 * al; ctx.fillStyle = '#9ad6f6'; ctx.fill();
+      ctx.globalAlpha = 0.7 * al; ctx.strokeStyle = '#0c2a50'; ctx.stroke();
+      ctx.beginPath(); shardPath(ctx, x, y, [P[0], P[1], P[4], P[5], P[6], P[7], P[0], P[1]], s, c.rot, sq); ctx.globalAlpha = 0.65 * al; ctx.fillStyle = '#2c6cb8'; ctx.fill();
+      const cr = Math.cos(c.rot), sr = Math.sin(c.rot);
+      ctx.globalAlpha = al; ctx.strokeStyle = '#f2fbff'; line(ctx, x + cr * s - sr * P[1] * s * sq, y + sr * s + cr * P[1] * s * sq, x + cr * P[2] * s - sr * P[3] * s * sq, y + sr * P[2] * s + cr * P[3] * s * sq);
+      const gl = Math.cos(c.tilt);
+      if (gl > 0.93) { ctx.globalCompositeOperation = 'lighter'; star(ctx, x + cr * s * 0.6, y + sr * s * 0.6, 4, '#ffffff', (gl - 0.93) * 10 * al, c.rot); }
     }
     done(ctx);
   }
@@ -606,13 +684,17 @@ class EyeCharge {
 class SweepPath { // the floor under a sweep: the arc its foot will trace, marked through the wind-up, burnt as it passes
   constructor(m, act) {
     const w = G.world, N = 28, len = act.len || 7, span = (act.dir || 1) * act.left;
-    this.pts = [];
-    for (let i = 0; i <= N; i++) { const q = act.a + (span * i) / N, L = w ? w.map.rayLength(m.x, m.y, q, len) : len; this.pts.push(m.x + Math.cos(q) * L, m.y + Math.sin(q) * L); }
-    Object.assign(this, { m, act, x: m.x, y: m.y, N, total: act.left, t: 0, fade: 0, add: false, wind: act.windup || 0.6 });
+    this.pts = []; this.full = [];
+    for (let i = 0; i <= N; i++) { // the fan stops at the walls; its arc is only drawn where nothing cuts it short
+      const q = act.a + (span * i) / N, L = w ? w.map.rayLength(m.x, m.y, q, len) : len;
+      this.pts.push(m.x + Math.cos(q) * L, m.y + Math.sin(q) * L); this.full.push(L >= len - 0.25 && visFloor(m.x + Math.cos(q) * L, m.y + Math.sin(q) * L));
+    }
+    Object.assign(this, { m, act, x: m.x, y: m.y, N, len, total: act.left, t: 0, fade: 0, add: false, wind: act.windup || 0.6 });
   }
   update(dt) { this.t += dt; if (this.m.dead || this.m.action !== this.act || this.m.state === 'idle') this.fade += dt; return this.fade < 0.4; }
-  draw(ctx) {
-    const { pts, N } = this, cx = isoX(this.x, this.y), cy = isoY(this.x, this.y), wk = Math.min(1, this.t / this.wind), a = 1 - this.fade / 0.4;
+  draw(ctx) { onVis(ctx, this.x, this.y, this.len + 0.5, (c) => this.paint(c)); }
+  paint(ctx) {
+    const { pts, N, full } = this, cx = isoX(this.x, this.y), cy = isoY(this.x, this.y), wk = Math.min(1, this.t / this.wind), a = 1 - this.fade / 0.4;
     const prog = this.m.state === 'windup' && this.fade <= 0 ? 0 : this.fade > 0 ? 1 : clamp((this.total - this.act.left) / this.total, 0, 1), cut = Math.round(prog * N);
     const P = (i) => [isoX(pts[i * 2], pts[i * 2 + 1]), isoY(pts[i * 2], pts[i * 2 + 1])];
     const fan = (i0, i1) => { ctx.beginPath(); ctx.moveTo(cx, cy); for (let i = i0; i <= i1; i++) { const [x, y] = P(i); ctx.lineTo(x, y); } ctx.closePath(); };
@@ -623,10 +705,15 @@ class SweepPath { // the floor under a sweep: the arc its foot will trace, marke
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const [c, w, al] of [[HOSTILE_DARK, 5, 0.75], [HOSTILE, 2, 0.95]]) { // the arc, drawn out from the start through the wind-up
       ctx.strokeStyle = c; ctx.lineWidth = w; ctx.globalAlpha = al * a;
-      if (upto > cut) { ctx.beginPath(); for (let i = cut; i <= upto; i++) { const [x, y] = P(i); ctx[i === cut ? 'moveTo' : 'lineTo'](x, y); } ctx.stroke(); }
+      if (upto > cut) { // in runs: a wall in the way ends it, it never follows the wall's foot
+        ctx.beginPath();
+        for (let i = cut; i <= upto; i++) { const [x, y] = P(i); ctx[i === cut || !full[i] || !full[i - 1] ? 'moveTo' : 'lineTo'](x, y); }
+        ctx.stroke();
+      }
       ctx.lineWidth = w - 1; ctx.globalAlpha = al * a * 0.6;
       const [ex, ey] = P(cut); line(ctx, cx, cy, ex, ey); // the edge it opens from
       for (let i = cut + 3; i < upto; i += 5) { // chevrons along the arc, pointing the way it turns
+        if (!full[i] || !full[i + 1]) continue;
         const [x0, y0] = P(i), [x1, y1] = P(i + 1), d = Math.atan2(y1 - y0, x1 - x0), s = 5;
         ctx.lineWidth = w; ctx.globalAlpha = al * a;
         ctx.beginPath(); ctx.moveTo(x0 - Math.cos(d - 0.7) * s, y0 - Math.sin(d - 0.7) * s); ctx.lineTo(x0, y0); ctx.lineTo(x0 - Math.cos(d + 0.7) * s, y0 - Math.sin(d + 0.7) * s); ctx.stroke();
@@ -637,7 +724,7 @@ class SweepPath { // the floor under a sweep: the arc its foot will trace, marke
 }
 class BeamPath { // the strip a boss's beam will burn: outlined at once, filling from the boss out to the damage moment
   constructor(m, act) {
-    const w = G.world, L = w ? w.map.rayLength(m.x, m.y, act.ang, 11) : 11;
+    const w = G.world, L = w ? visLen(m.x, m.y, act.ang, w.map.rayLength(m.x, m.y, act.ang, 11)) : 11;
     Object.assign(this, { m, act, x: m.x, y: m.y, ang: act.ang, L, hw: 0.75, t: 0, dur: act.windup || 1, fade: 0, add: false });
   }
   update(dt) { this.t += dt; if (this.m.dead || this.m.action !== this.act || this.m.state !== 'windup') this.fade += dt; return this.fade < 0.15; }
@@ -688,7 +775,7 @@ export function drawFoeLaser(ctx, ax, ay, bx, by, t, a = 1, wm = 1, end = true) 
 }
 class EyeSweep {
   constructor(m, act) { Object.assign(this, { m, act, t: 0, seen: 0, fade: 0, add: true, ex: m.x, ey: m.y, lx: null, ly: null }); }
-  feed(a) { this.ex = a.ex; this.ey = a.ey; this.seen = 0; }
+  feed(a) { const m = this.m, q = Math.atan2(a.ey - m.y, a.ex - m.x), L = visLen(m.x, m.y, q, Math.hypot(a.ex - m.x, a.ey - m.y)); this.ex = m.x + Math.cos(q) * L; this.ey = m.y + Math.sin(q) * L; this.seen = 0; } // (it ends where the wall hides the floor)
   update(dt) {
     this.t += dt; this.seen += dt;
     if (this.seen > 0.08 || this.m.dead) { this.fade += dt; return this.fade < 0.15; }
@@ -711,7 +798,8 @@ class EyeSweep {
 }
 class BossBeam {
   constructor(m, a) {
-    const [x, y] = eyeXY(m), z = eyeZ(m), p = G.player;
+    const [x, y] = eyeXY(m), z = eyeZ(m), p = G.player, q = Math.atan2(a.ey - m.y, a.ex - m.x), VL = visLen(m.x, m.y, q, Math.hypot(a.ex - m.x, a.ey - m.y));
+    a = { ...a, ex: m.x + Math.cos(q) * VL, ey: m.y + Math.sin(q) * VL }; // (its end stays on floor the eye can see, never on a wall's face)
     Object.assign(this, { m, x, y, z, ex: a.ex, ey: a.ey, t: 0, dur: 0.45, add: true, endFlare: !(p && Math.hypot(p.x - a.ex, p.y - a.ey) < 1.4) });
     flash(0.12);
     const L = Math.hypot(a.ex - x, a.ey - y);
@@ -761,10 +849,10 @@ export class FrostFern {
     Object.assign(this, { x, y, r, t: 0, grow: Math.max(0.12, o.grow || 0.3), dur: o.dur || 1.05, add: false, a: o.alpha ?? 1, arms: [], cache: null });
     this.map = o.map || (G.world && G.world.map);
     const n = o.arms || 6, a0 = rand(TAU);
-    for (let i = 0; i < n; i++) this.arms.push(this.dendrite(a0 + (i * TAU) / n + rand(-0.12, 0.12), r * rand(0.8, 1)));
+    for (let i = 0; i < n; i++) this.arms.push(this.dendrite(a0 + (i * TAU) / n + rand(-0.12, 0.12), r * rand(0.62, 0.86)));
   }
   dendrite(a, len) { // a curving spine with feathered barbs either side, shorter toward the tip
-    const n = 5 + Math.min(7, Math.round(len * 2.2)), bend = (rand(0.5, 0.9) * (Math.random() < 0.5 ? -1 : 1)) / n, spine = [0, 0];
+    const n = 5 + Math.min(9, Math.round(len * 2.2)), bend = (rand(0.95, 1.45) * (Math.random() < 0.5 ? -1 : 1)) / n, spine = [0, 0]; // a sweeping curve, not a spoke
     let x = 0, y = 0, q = a;
     for (let s = 1; s <= n; s++) {
       q += bend + rand(-0.05, 0.05);
@@ -814,7 +902,7 @@ export class FrostFern {
   }
   draw(ctx) {
     const t = this.t, frac = Math.min(1, easeOut(Math.min(1, t / this.grow)) * 1.02);
-    const env = t < 0.15 ? 0.6 * Math.min(1, t / 0.04) : t < 0.3 ? lerp(0.6, 0.35, (t - 0.15) / 0.15) : 0.35 * Math.max(0, 1 - (t - 0.3) / (this.dur - 0.3));
+    const env = t < 0.3 ? 0.35 * Math.min(1, t / 0.05) : 0.35 * Math.max(0, 1 - (t - 0.3) / (this.dur - 0.3)); // floor frost: never above 0.35
     const A = env * this.a;
     if (A <= 0.005) return;
     const P = this.build(frac), W = this.r >= 1 ? [3, 2, 1] : [2, 1, 1], AL = [1, 0.72, 0.45], cx = isoX(this.x, this.y), cy = isoY(this.x, this.y);
@@ -823,49 +911,128 @@ export class FrostFern {
     ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
     for (let b = 0; b < 3; b++) { // the dark underline: the ice reads on a bright floor
       ctx.globalAlpha = A * AL[b] * 0.55; ctx.strokeStyle = '#0c2848';
-      ctx.lineWidth = W[b]; ctx.stroke(P[6 + b]); ctx.lineWidth = 1; ctx.stroke(P[9 + b]);
+      ctx.lineWidth = W[b] + 1; ctx.stroke(P[6 + b]); ctx.lineWidth = b ? 1 : 2; ctx.stroke(P[9 + b]);
     }
     for (let b = 0; b < 3; b++) {
       ctx.globalAlpha = A * AL[b];
       ctx.strokeStyle = b ? '#bfe6ff' : '#e6f7ff'; ctx.lineWidth = W[b]; ctx.stroke(P[b]);
-      ctx.strokeStyle = '#a6d8fa'; ctx.lineWidth = 1; ctx.stroke(P[3 + b]);
+      ctx.strokeStyle = '#a6d8fa'; ctx.lineWidth = b ? 1 : 2; ctx.stroke(P[3 + b]);
     }
     if (t < this.grow + 0.12) { // the growing tips glint
       ctx.globalCompositeOperation = 'lighter';
       this.arms.forEach((arm, i) => {
         const j = Math.min(arm.m, Math.max(1, Math.ceil(frac * arm.m))) * 2, x = this.x + arm.spine[j], y = this.y + arm.spine[j + 1];
-        star(ctx, isoX(x, y), isoY(x, y), 5 + 2 * Math.sin(t * 40 + i), '#ffffff', A * 1.2, i);
+        star(ctx, isoX(x, y), isoY(x, y), 4 + 1.5 * Math.sin(t * 40 + i), '#cfeeff', A * 1.6, i);
       });
     }
     done(ctx);
   }
 }
-class IceRing { // the nova's front: a crystalline band opening to its radius, broken where the floor ends
-  constructor(x, y, r, dur) { Object.assign(this, { x, y, r, dur, t: 0, add: false, reach: reachRound(x, y, r, 96), seed: rand(40) }); }
-  update(dt) { this.t += dt; return this.t < this.dur + 0.25; }
-  draw(ctx) {
-    const k = Math.min(1, this.t / this.dur), out = Math.max(0, (this.t - this.dur) / 0.25), R = Math.max(0.05, this.r * easeOut(k)), a = (1 - out) * (1 - 0.35 * k);
-    if (k < 1) { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, isoX(this.x, this.y), isoY(this.x, this.y), R * R2PX, '#1a6ad8', 0.18 * (1 - k)); }
-    floorRingPath(ctx, this.x, this.y, R, this.reach, 0, this.seed, 0.06 + 0.1 / Math.max(1, this.r)); // a front of ice spikes
-    ctx.lineJoin = 'miter'; ctx.lineCap = 'round';
-    for (const [w, col, al, mode] of [[5, '#0c2848', 0.35, 'source-over'], [5, '#2a80e8', 0.28, 'lighter'], [2, '#a8e4ff', 0.75, 'lighter'], [1, '#f0fbff', 0.55, 'lighter']]) {
-      ctx.globalCompositeOperation = mode; ctx.globalAlpha = al * a; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+// The frost front: a ring of discrete ice crystals (filled cyan blades, lit faces, white tips, a dark foot) erupting
+// along the wave as it runs out, a sparse field of smaller ones left behind it sinking again, and a pale rime band
+// trailing the front, torn on noise. A crystal never stands off the seen floor: the front ENDS at a wall.
+const GOLD = 0.6180339887;
+class IceFront {
+  constructor(x, y, r, dur, o = {}) {
+    Object.assign(this, { x, y, r, dur, t: 0, add: false, seed: rand(40), hold: o.hold ?? 0.55, cr: [], sl: [] });
+    const sz = clamp(0.75 + r * 0.12, 0.8, 1.2), dens = G.touch ? 1.5 : 1, inner = o.inner ?? 0.45;
+    const out = (q) => { const ux = Math.cos(q) - Math.sin(q), uy = (Math.cos(q) + Math.sin(q)) * 0.5, l = Math.hypot(ux, uy) || 1; return [ux / l, uy / l]; }; // outward, on screen
+    const n = Math.max(12, Math.round((TAU * r) / (0.22 * dens)));
+    for (let i = 0; i < n; i++) { // the front's slots: each its own crystal (and a smaller twin), as far as the seen floor runs that way
+      const q = ((i + rand(-0.35, 0.35)) / n) * TAU, c = Math.cos(q), sn = Math.sin(q), [ux, uy] = out(q), h = rand(6, 10) * sz;
+      let d = 0.15;
+      while (d < r + 0.1 && visFloor(x + c * d, y + sn * d)) d += 0.12;
+      this.sl.push({ c, s: sn, off: rand(0, 0.24), h, w: rand(1.7, 2.6) * sz, lx: ux * h * rand(0.15, 0.4), ly: uy * h * 0.2, ph: rand(1), vr: d - 0.12, twin: Math.random() < 0.6 ? rand(-1, 1) : 0, key: (i * GOLD) % 1 });
     }
-    done(ctx);
+    const step = 0.5 * dens * Math.max(1, r / 4.5);
+    for (let d = Math.min(0.5, r * 0.35); d < r - 0.45; d += step) { // the field left behind: sparse, small, short-lived
+      const m = Math.max(5, Math.round((TAU * d) / (0.55 * dens * Math.max(1, r / 4.5))));
+      for (let i = 0; i < m; i++) {
+        if (Math.random() > inner) continue;
+        const q = ((i + rand(-0.4, 0.4)) / m) * TAU, dd = d + rand(-0.15, 0.15), sx = x + Math.cos(q) * dd, sy = y + Math.sin(q) * dd;
+        if (!visFloor(sx, sy)) continue;
+        const [ux, uy] = out(q), h = rand(3, 5.5) * sz;
+        this.cr.push({ px: isoX(sx, sy), py: isoY(sx, sy), h, w: rand(1.3, 2) * sz, lx: ux * h * 0.25, ly: uy * h * 0.15, born: dur * (1 - Math.sqrt(Math.max(0, 1 - dd / r))) + 0.02, life: rand(0.2, 0.4) });
+      }
+    }
+    this.end = dur + this.hold + 0.3;
+  }
+  update(dt) { this.t += dt; return this.t < this.end; }
+  draw(ctx) {
+    const t = this.t, k = Math.min(1, t / this.dur), R = this.r * (1 - (1 - k) * (1 - k)), fin = clamp((t - this.dur - this.hold) / 0.3, 0, 1), cx = isoX(this.x, this.y), cy = isoY(this.x, this.y);
+    onVis(ctx, this.x, this.y, this.r + 0.4, () => { // a cold sheen ahead of it, the rime band trailing it
+      if (k < 1) { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, cx, cy, R * R2PX, '#1a5ad0', 0.14 * (1 - k)); }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(1, ISO);
+      const N = 64, rr = R * R2PX, fade = (1 - fin) * Math.min(1, t / 0.06);
+      for (const [d0, bw, col, al] of [[0.42, 0.5, '#7ab8e8', 0.14], [0.2, 0.22, '#d8f2ff', 0.3]]) {
+        const rad = rr - d0 * R2PX * 0.5 - 2;
+        if (rad <= bw * R2PX * 0.5) continue;
+        ctx.lineWidth = bw * R2PX; ctx.strokeStyle = col;
+        for (let i = 0; i < N; i++) {
+          const v = noise2(i * 0.42 + this.seed, 3.7 + d0 * 9);
+          if (v < -0.2) continue;
+          ctx.globalAlpha = al * fade * Math.min(1, (v + 0.2) * 2.2);
+          ctx.beginPath(); ctx.arc(0, 0, rad, (i / N) * TAU, ((i + 1) / N) * TAU + 0.012); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    });
+    const P = crystalPaths();
+    for (const c of this.cr) { // the field behind: shoots up, settles, sinks
+      const age = t - c.born;
+      if (age <= 0 || age > c.life + 0.15) continue;
+      const g = age < 0.05 ? easeOut(age / 0.05) * 1.1 : age < c.life ? 1 : 1 - (age - c.life) / 0.15;
+      addCrystal(P, c.px, c.py, c.h * g, c.w * Math.min(1, g * 1.4), c.lx * g, c.ly * g);
+    }
+    const shown = R / this.r, grow = Math.min(1, t / 0.05);
+    for (const c of this.sl) { // the front: crystals erupting in turn as it runs, standing once it stops, then sinking
+      if (c.key > shown + 0.04) continue;
+      const d = R - c.off;
+      if (d < 0.2 || d > c.vr) continue;
+      let e;
+      if (k < 1) { const sw = (R / 0.32 + c.ph) % 1; e = sw < 0.3 ? 0.55 + 0.55 * easeOut(sw / 0.3) : 1.1 - 0.5 * ((sw - 0.3) / 0.7); }
+      else e = 1 - fin;
+      e *= grow;
+      if (e <= 0.04) continue;
+      const x = isoX(this.x + c.c * d, this.y + c.s * d), y = isoY(this.x + c.c * d, this.y + c.s * d);
+      addCrystal(P, x, y, c.h * e, c.w * Math.min(1, e * 1.3), c.lx * e, c.ly * e);
+      if (c.twin) addCrystal(P, x + c.twin * 3, y + 0.8, c.h * e * 0.58, c.w * 0.8, c.lx * e + c.twin * c.h * 0.25, c.ly * e);
+    }
+    fillCrystals(ctx, P, 1);
   }
 }
-let lastFern = null; // (a skill's second nova on the same spot adds no second fern)
+/** ice crystals batched in four passes (their dark foot, the blue body outlined, the lit face, the white tip) */
+const crystalPaths = () => [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+function addCrystal(P, x, y, h, w, lx, ly) {
+  const tx = x + lx, ty = y - h + ly, f = Math.min(0.42, 2.6 / Math.max(1, h)); // f: the top few px of it
+  P[0].moveTo(x + w * 1.6 + 0.5, y + 0.6); P[0].ellipse(x, y + 0.6, w * 1.6 + 0.5, w * 0.6 + 0.4, 0, 0, TAU); // (its own subpath: no line joins the feet)
+  P[1].moveTo(x - w, y); P[1].lineTo(tx, ty); P[1].lineTo(x + w, y); P[1].closePath();
+  P[2].moveTo(x - w, y); P[2].lineTo(tx, ty); P[2].lineTo(x + w * 0.1, y); P[2].closePath();
+  P[3].moveTo(lerp(tx, x - w, f), lerp(ty, y, f)); P[3].lineTo(tx, ty); P[3].lineTo(lerp(tx, x + w, f), lerp(ty, y, f)); P[3].closePath();
+}
+function fillCrystals(ctx, P, a) {
+  ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = 1; ctx.lineJoin = 'miter';
+  ctx.globalAlpha = 0.5 * a; ctx.fillStyle = '#06142a'; ctx.fill(P[0]);
+  ctx.globalAlpha = 0.95 * a; ctx.fillStyle = '#3f8fd8'; ctx.fill(P[1]);
+  ctx.globalAlpha = 0.85 * a; ctx.strokeStyle = '#0a2446'; ctx.stroke(P[1]);
+  ctx.globalAlpha = 0.9 * a; ctx.fillStyle = '#a8e0ff'; ctx.fill(P[2]);
+  ctx.globalAlpha = a; ctx.fillStyle = '#f4fcff'; ctx.fill(P[3]);
+  done(ctx);
+}
+let lastFern = null; // (a skill's second nova on the same spot adds no second fern or front)
 function frostNova(x, y, r, dur) {
   const now = G.time || 0;
-  if (!lastFern || now - lastFern[2] > 0.6 || Math.hypot(x - lastFern[0], y - lastFern[1]) > 0.6) { lastFern = [x, y, now]; addFx(new FrostFern(x, y, r, { grow: dur, dur: Math.max(0.95, dur + 0.75) }), 'ground'); }
-  addFx(new IceRing(x, y, r, dur));
-  const n = fxN(Math.min(70, 18 + r * 12));
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + rand(-0.1, 0.1), sp = (r / dur) * rand(0.75, 1.02);
-    if (i % 2) spawn({ type: 'flake', x, y, z: rand(8, 20), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(10, 40), g: 90, drag: 0.6, life: dur * rand(1, 1.3), size: rand(0.7, 1.2), long: 1.6, ramp: ICE, rot: a, vr: rand(-6, 6), alpha: 0.8 });
-    else spawn({ type: 'spark', x, y, z: rand(6, 16), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(0, 20), g: 60, drag: 0.6, life: dur * rand(0.9, 1.2), size: 1, len: 7, ramp: ['#d8f4ff', '#5ab0f0'], hotV: 9999, add: true });
-    if (i % 2 === 0) spawn({ type: 'ember', x, y, z: rand(8, 20), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(0, 20), drag: 0.6, life: dur * rand(0.9, 1.2), size: rand(0.8, 1.3), ramp: ['#ffffff', '#7ac8ff'], add: true, seed: i });
-    if (i % 3 === 0) spawn({ type: 'puff', x: x + Math.cos(a) * r * 0.85, y: y + Math.sin(a) * r * 0.85, z: 4, vx: Math.cos(a) * 0.6, vy: Math.sin(a) * 0.6, vz: rand(6, 16), life: rand(0.7, 1.1), size: 4, size1: 11, ramp: MIST, alpha: 0.32, v: randi(0, 3), rot: rand(TAU) });
+  if (lastFern && now - lastFern[2] < 0.6 && Math.hypot(x - lastFern[0], y - lastFern[1]) < 0.6) { addFx(new IceFront(x, y, r, dur, { inner: 0.12, hold: 0.35 })); return; } // the second pulse: a front only
+  lastFern = [x, y, now];
+  addFx(new FrostFern(x, y, r, { grow: dur, dur: Math.max(0.95, dur + 0.75) }), 'ground');
+  addFx(new IceFront(x, y, r, dur));
+  addFx(new IceShards(x, y, 10, fxN(Math.min(14, 4 + Math.round(r * 2.5))), 1.4, 3.2 + r * 0.4, 0.7)); // chips flung off the burst
+  const n = fxN(Math.min(36, 10 + r * 6));
+  for (let i = 0; i < n; i++) { // cold air rolling out with the front: a few tumbling flakes and mist on the floor
+    const a = (i / n) * TAU + rand(-0.15, 0.15), sp = (r / dur) * rand(0.55, 0.95);
+    if (i % 2) spawn({ type: 'flake', x, y, z: rand(6, 18), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(10, 40), g: 90, drag: 1.4, life: dur * rand(1, 1.5), size: rand(0.8, 1.3), long: 1.4, ramp: ICE, rot: a, vr: rand(-6, 6), alpha: 0.75, upd: seen });
+    if (i % 3 === 0 && visFloor(x + Math.cos(a) * r * 0.8, y + Math.sin(a) * r * 0.8)) spawn({ type: 'puff', x: x + Math.cos(a) * r * 0.8, y: y + Math.sin(a) * r * 0.8, z: 3, vx: Math.cos(a) * 0.5, vy: Math.sin(a) * 0.5, vz: rand(4, 12), life: rand(0.8, 1.2), size: 4, size1: 12, ramp: MIST, alpha: 0.28, v: randi(0, 3), rot: rand(TAU) });
   }
   light(x, y, r * 1.7, 1.2, 20, '#8ad0ff');
 }
@@ -885,21 +1052,20 @@ const winterSkill = {
       const q = rand(TAU), d = rand(0.3, ar.r * 0.85);
       addFx(new FrostFern(ar.x + Math.cos(q) * d, ar.y + Math.sin(q) * d, rand(0.45, 0.7), { grow: 0.25, dur: 0.9, arms: 6, alpha: 1 }), 'ground');
     }
-    if ((ar.reachT = (ar.reachT || 0) - dt) <= 0) { ar.reachT = 0.2; ar.reach = reachRound(ar.x, ar.y, ar.r, 72); } // (he moves: the edge follows the walls)
     light(ar.x, ar.y, ar.r * 1.6, 0.6 * k, 20, '#9ad8ff');
     return true;
   },
   areaDraw: (ctx, ar) => {
     const k = Math.min(1, ar.t * 3) * Math.min(1, (ar.dur - ar.t) * 2), px = isoX(ar.x, ar.y), py = isoY(ar.x, ar.y), R = ar.r * R2PX;
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.16 * k; ctx.fillStyle = '#d8f2ff';
-    ctx.beginPath(); ctx.ellipse(px, py, R, R * ISO, 0, 0, TAU); ctx.fill();
-    if (ar.reach) { // the frost's edge: a ring of ice spikes, stopping at walls
-      floorRingPath(ctx, ar.x, ar.y, ar.r, ar.reach, 0, 2.2, 0.09); ctx.lineJoin = 'miter'; ctx.lineCap = 'round';
-      for (const [w, col, al, mode] of [[4, '#0c2848', 0.35, 'source-over'], [4, '#2a80e8', 0.25, 'lighter'], [1.5, '#bfeaff', 0.7, 'lighter']]) { ctx.globalCompositeOperation = mode; ctx.globalAlpha = al * k; ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); }
-    }
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = '#e8f8ff'; ctx.lineWidth = 1.4;
-    for (let i = 0; i < 3; i++) { const a0 = ar.t * 2.6 + i * 2.1; ctx.globalAlpha = 0.35 * k; ctx.beginPath(); ctx.ellipse(px, py, R * (0.6 + i * 0.15), R * (0.6 + i * 0.15) * ISO, 0, a0, a0 + 1.4); ctx.stroke(); }
+    onVis(ctx, ar.x, ar.y, ar.r + 0.3, () => { ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.16 * k; ctx.fillStyle = '#d8f2ff'; ctx.beginPath(); ctx.ellipse(px, py, R, R * ISO, 0, 0, TAU); ctx.fill(); });
+    const spk = ar.spk || (ar.spk = Array.from({ length: Math.round(ar.r * 14) }, (_, i) => [((i + rand(-0.3, 0.3)) / Math.round(ar.r * 14)) * TAU, rand(-0.15, 0.02), rand(3.5, 6.5), rand(1.3, 2), rand(-1.5, 1.5)]));
+    const P = crystalPaths(); // the frost's edge: a ring of ice crystals, none off the seen floor
+    for (const [q, dr, h, w, lx] of spk) { const x = ar.x + Math.cos(q) * (ar.r + dr), y = ar.y + Math.sin(q) * (ar.r + dr); if (visFloor(x, y)) addCrystal(P, isoX(x, y), isoY(x, y), h * k, w, lx, 0); }
+    fillCrystals(ctx, P, k);
+    onVis(ctx, ar.x, ar.y, ar.r, () => {
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#e8f8ff'; ctx.lineWidth = 1.4;
+      for (let i = 0; i < 3; i++) { const a0 = ar.t * 2.6 + i * 2.1; ctx.globalAlpha = 0.35 * k; ctx.beginPath(); ctx.ellipse(px, py, R * (0.6 + i * 0.15), R * (0.6 + i * 0.15) * ISO, 0, a0, a0 + 1.4); ctx.stroke(); }
+    });
     done(ctx);
     return true;
   },
@@ -932,9 +1098,10 @@ class IceShards {
   }
   draw(ctx) {
     const B = ctx.getTransform();
+    const m = G.world && G.world.map;
     for (const s of this.sh) {
       const a = clamp((s.life - this.t) / 0.3, 0, 1);
-      if (a <= 0) continue;
+      if (a <= 0 || (m && !visFloor(s.x, s.y) && (s.z < 8 || hiddenAt(m, s.x, s.y, s.z)))) continue; // (behind a front wall)
       const x = isoX(s.x, s.y), y = isoY(s.x, s.y), p = s.p, L = p[0];
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.3 * a * clamp(1 - s.z / 120, 0.2, 1); ctx.fillStyle = '#06101c'; // its shadow on the floor
@@ -963,9 +1130,9 @@ export function shatter(x, y, z = 24, s = 1, tint = '#8ccff5') {
   light(x, y, 2.5 * s, 1.2, z, '#a8e0ff');
 }
 class ShatterFlash {
-  constructor(x, y, z, s) { Object.assign(this, { x, y, z, s, t: 0, dur: 0.12, add: true }); }
+  constructor(x, y, z, s) { Object.assign(this, { x, y, z, s, t: 0, dur: 0.08, add: true }); }
   update(dt) { this.t += dt; return this.t < this.dur; }
-  draw(ctx) { const k = this.t / this.dur, x = isoX(this.x, this.y), y = isoY(this.x, this.y) - this.z; glow(ctx, x, y, 20 * this.s, '#3a90ee', 0.9 * (1 - k)); star(ctx, x, y, 20 * this.s * (0.6 + k), '#e8f8ff', 0.9 * (1 - k), 0.4); done(ctx); }
+  draw(ctx) { const k = this.t / this.dur, x = isoX(this.x, this.y), y = isoY(this.x, this.y) - this.z; glow(ctx, x, y, 16 * this.s, '#1a5ad0', 0.8 * (1 - k)); star(ctx, x, y, 16 * this.s * (0.6 + k), '#a8dcff', 0.8 * (1 - k), 0.4); hot(ctx, x, y, 3, '#ffffff', 1 - k); done(ctx); }
 }
 function shatterDeath(tgt, src, info) {
   const frozen = tgt.status && tgt.status.freeze && tgt.status.freeze.t > 0;
@@ -986,20 +1153,23 @@ const blizzardSkill = {
   areaTick: (ar, dt) => {
     ar.onTick = null; // (castSkill's falling-shard flavour: this draws its own)
     const k = Math.min(1, ar.t * 3) * Math.min(1, (ar.dur - ar.t) * 2), r = ar.r, few = G.touch ? 0.5 : 1;
-    const pick = () => { const a = rand(TAU), d = Math.sqrt(Math.random()) * r; return [ar.x + Math.cos(a) * d, ar.y + Math.sin(a) * d]; };
+    const pick = () => { // a spot on the zone's seen floor (the snow never lands on a wall or behind one)
+      for (let i = 0; i < 6; i++) { const a = rand(TAU), d = Math.sqrt(Math.random()) * r, x = ar.x + Math.cos(a) * d, y = ar.y + Math.sin(a) * d; if (visFloor(x, y)) return [x, y]; }
+      return [ar.x, ar.y];
+    };
     for (let n = dt * 40 * k * few; n > 0; n--) { // short streaks driven slanting by the wind
       if (n < 1 && Math.random() > n) break;
-      const [x, y] = pick(), z = rand(40, 140), vz = -rand(130, 200), T = z / -vz;
+      const [x, y] = pick(), z = rand(30, 90), vz = -rand(130, 200), T = z / -vz;
       spawn({ type: 'spark', x: x - WX * T, y: y - WY * T, z, vx: WX, vy: WY, vz, g: 0, life: T, size: rand(0.8, 1.6), stretch: 0.025, len: rand(4, 8), ramp: ['#ffffff', '#cdeeff'], hot: '#ffffff', hotV: 9999, add: true });
     }
     for (let n = dt * 62 * k * few; n > 0; n--) { // flakes of every size, wobbling and eddying as they come down
       if (n < 1 && Math.random() > n) break;
-      const [x, y] = pick(), z = rand(20, 100), vz = rand(30, 60), T = z / vz, seed = rand(TAU), wob = rand(0.6, 1.6);
+      const [x, y] = pick(), z = rand(16, 70), vz = rand(30, 60), T = z / vz, seed = rand(TAU), wob = rand(0.6, 1.6);
       spawn({ type: 'flake', x: x - WX * 0.4 * T, y: y - WY * 0.4 * T, z, vz: -vz, life: T + rand(0.15, 0.4), size: rand(0.8, 2.4), long: rand(1, 1.5), ramp: ['#ffffff', '#e4f6ff', '#b8e0ff'], rot: rand(TAU), vr: rand(-6, 6), alpha: 0.95,
-        upd: (p) => { if (p.z <= 1) { p.z = 1; p.vz = p.vx = p.vy = 0; return true; } const c = curl(p.x * 0.8 + ar.t * 0.4, p.y * 0.8), w = Math.sin(p.life * 6 * wob + seed); p.vx = WX * 0.4 + c[0] * 1.2 + w * 0.8; p.vy = WY * 0.4 + c[1] * 1.2 - w * 0.8; return true; } });
+        upd: (p) => { if (p.z <= 1) { p.z = 1; p.vz = p.vx = p.vy = 0; return true; } if (p.z < 30 && !visFloor(p.x, p.y)) return false; const c = curl(p.x * 0.8 + ar.t * 0.4, p.y * 0.8), w = Math.sin(p.life * 6 * wob + seed); p.vx = WX * 0.4 + c[0] * 1.2 + w * 0.8; p.vy = WY * 0.4 + c[1] * 1.2 - w * 0.8; return true; } });
     }
     const sh = ar.shards || (ar.shards = []);
-    if (sh.length < 8 && Math.random() < dt * 7 * k) { const [x, y] = pick(), z = rand(150, 220), T = z / 380; sh.push({ x: x - WX * T, y: y - WY * T, z }); }
+    if (sh.length < 8 && Math.random() < dt * 7 * k) { const [x, y] = pick(), z = rand(110, 150), T = z / 380; sh.push({ x: x - WX * T, y: y - WY * T, z }); }
     for (let i = sh.length - 1; i >= 0; i--) { // the shards falling; where one lands: a ring, a puff, chips, a glint
       const s = sh[i];
       s.x += WX * dt; s.y += WY * dt; s.z -= 380 * dt;
@@ -1016,28 +1186,24 @@ const blizzardSkill = {
   },
   areaDraw: (ctx, ar) => {
     const k = Math.min(1, ar.t * 3) * Math.min(1, (ar.dur - ar.t) * 2), px = isoX(ar.x, ar.y), py = isoY(ar.x, ar.y), R = ar.r * R2PX, t = ar.t, reach = ar.reach || (ar.reach = reachRound(ar.x, ar.y, ar.r, 56));
-    ctx.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < 6; i++) { // a haze of blown snow inside the zone (lit puffs: it has volume)
-      const q = t * (0.25 + i * 0.05) + i * 1.05, d = R * (0.15 + 0.4 * ((i * 0.37) % 1)), s = R * (0.42 + 0.08 * Math.sin(t + i));
-      ctx.globalAlpha = 0.15 * k; ctx.drawImage(puffSprite('#e6f4ff', i % 4), px + Math.cos(q) * d - s, py + Math.sin(q) * d * ISO - 8 - s * 0.55, s * 2, s * 1.1);
-    }
-    floorRingPath(ctx, ar.x, ar.y, ar.r * 0.96, reach, 0.05, 3.1); // a drift of snow just inside the edge
-    ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.globalAlpha = 0.2 * k; ctx.strokeStyle = '#f2faff'; ctx.lineWidth = 6; ctx.stroke();
-    const rime = ar.rime || (ar.rime = Array.from({ length: 48 }, (_, i) => [((i + rand(-0.35, 0.35)) / 48) * TAU, rand(0.07, 0.2), Math.random() < 0.35 ? 2 : 1, rand(-0.5, 0.5)]));
-    for (const dark of [1, 0]) { // rime crystals growing in from the edge
-      ctx.strokeStyle = dark ? '#123a64' : '#eaf8ff';
-      for (const [q, l, w, sk] of rime) {
-        const x0 = ar.x + Math.cos(q) * ar.r, y0 = ar.y + Math.sin(q) * ar.r, q1 = q + sk * 0.15, x1 = ar.x + Math.cos(q1) * (ar.r - l), y1 = ar.y + Math.sin(q1) * (ar.r - l);
-        if (ar.r > reach[Math.round(((((q % TAU) + TAU) % TAU) / TAU) * 56)] + 0.15) continue;
-        ctx.globalAlpha = (dark ? 0.4 : 0.7) * k; ctx.lineWidth = w;
-        line(ctx, isoX(x0, y0), isoY(x0, y0) + dark, isoX(x1, y1), isoY(x1, y1) + dark);
+    onVis(ctx, ar.x, ar.y, ar.r + 0.3, () => { // the haze, the drift, the rime and the gusts lie on the seen floor only
+      ctx.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < 6; i++) { // a haze of blown snow inside the zone (lit puffs: it has volume)
+        const q = t * (0.25 + i * 0.05) + i * 1.05, d = R * (0.15 + 0.4 * ((i * 0.37) % 1)), s = R * (0.42 + 0.08 * Math.sin(t + i));
+        ctx.globalAlpha = 0.15 * k; ctx.drawImage(puffSprite('#e6f4ff', i % 4), px + Math.cos(q) * d - s, py + Math.sin(q) * d * ISO - 8 - s * 0.55, s * 2, s * 1.1);
       }
-    }
-    ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#dff4ff';
-    for (let i = 0; i < 3; i++) { // gusts turning inside it, thick at their heads
-      const a0 = t * 1.8 + i * 2.1, rr = R * (0.42 + i * 0.18);
-      for (let j = 0; j < 6; j++) { const q0 = a0 - j * 0.17; ctx.globalAlpha = 0.3 * k * (1 - j / 6); ctx.lineWidth = j < 2 ? 2 : 1; ctx.beginPath(); ctx.ellipse(px, py, rr, rr * ISO, 0, q0 - 0.17, q0); ctx.stroke(); }
-    }
+      floorRingPath(ctx, ar.x, ar.y, ar.r * 0.96, reach, 0.05, 3.1); // a drift of snow just inside the edge
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.globalAlpha = 0.2 * k; ctx.strokeStyle = '#f2faff'; ctx.lineWidth = 6; ctx.stroke();
+      const rime = ar.rime || (ar.rime = Array.from({ length: 44 }, (_, i) => [((i + rand(-0.35, 0.35)) / 44) * TAU, rand(0.05, 0.22), rand(2.5, 5), rand(1.1, 1.8), rand(-1.5, 1.5)]));
+      const P = crystalPaths(); // rime crystals standing along the edge, none off the seen floor
+      for (const [q, l, h, w, lx] of rime) { const x = ar.x + Math.cos(q) * (ar.r - l), y = ar.y + Math.sin(q) * (ar.r - l); if (visFloor(x, y)) addCrystal(P, isoX(x, y), isoY(x, y), h * Math.min(1, ar.t * 2.5), w, lx, 0); }
+      fillCrystals(ctx, P, k);
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#dff4ff';
+      for (let i = 0; i < 3; i++) { // gusts turning inside it, thick at their heads
+        const a0 = t * 1.8 + i * 2.1, rr = R * (0.42 + i * 0.18);
+        for (let j = 0; j < 6; j++) { const q0 = a0 - j * 0.17; ctx.globalAlpha = 0.3 * k * (1 - j / 6); ctx.lineWidth = j < 2 ? 2 : 1; ctx.beginPath(); ctx.ellipse(px, py, rr, rr * ISO, 0, q0 - 0.17, q0); ctx.stroke(); }
+      }
+    });
     const vx = (WX - WY) * HW, vy = (WX + WY) * HH + 380, sp = Math.hypot(vx, vy), nx = vx / sp, ny = vy / sp;
     for (const s of ar.shards || []) { // the shards: a cyan trail tapering behind a pale splinter
       const x = isoX(s.x, s.y), y = isoY(s.x, s.y) - s.z;
@@ -1065,11 +1231,11 @@ class Glint { // a frost star for a few frames
 export function frostBurst(x, y, r, opts = {}) {
   if (opts.lightFx) { addFx(new IceShards(x, y, 14, 4, 1.2, 2.4, 0.7)); return; }
   addFx(new FrostFern(x, y, r * 0.95, { grow: 0.22, dur: 0.95 }), 'ground');
-  addFx(new IceRing(x, y, r, 0.22));
+  addFx(new IceFront(x, y, r, 0.22, { hold: 0.4 }));
   addFx(new ShatterFlash(x, y, 14, Math.min(2.2, 0.7 + r * 0.5)));
   addFx(new IceShards(x, y, 12, fxN(Math.min(22, 8 + Math.round(r * 6))), 1.4 * (0.6 + r * 0.4), 4.2 * (0.6 + r * 0.4), 0.8 + r * 0.15));
-  for (let i = 0; i < fxN(Math.min(18, 4 + r * 4)); i++) { const a = rand(TAU), sp = rand(2, 5) * (0.6 + r * 0.4); spawn({ type: 'spark', x, y, z: 12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(30, 110), g: 300, life: rand(0.2, 0.4), size: 1.1, ramp: ['#ffffff', '#9ad8ff'], add: true }); }
-  for (let i = 0; i < fxN(Math.round(5 + r * 3)); i++) { const a = rand(TAU), d = rand(0, r * 0.8); spawn({ type: 'puff', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, z: 6, vx: Math.cos(a) * 0.4, vy: Math.sin(a) * 0.4, vz: rand(6, 18), life: rand(0.9, 1.5), size: 5, size1: 12 + r * 4, ramp: MIST, alpha: 0.36, v: randi(0, 3), rot: rand(TAU), vr: rand(-0.5, 0.5) }); }
+  for (let i = 0; i < fxN(Math.min(8, 2 + r * 2)); i++) { const a = rand(TAU), sp = rand(2, 5) * (0.6 + r * 0.4); spawn({ type: 'spark', x, y, z: 12, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: rand(30, 110), g: 300, life: rand(0.2, 0.4), size: 1.1, ramp: ['#d8f2ff', '#5aa8e8'], add: true, upd: seen }); }
+  for (let i = 0; i < fxN(Math.round(5 + r * 3)); i++) { const a = rand(TAU), d = rand(0, r * 0.8); if (visFloor(x + Math.cos(a) * d, y + Math.sin(a) * d)) spawn({ type: 'puff', x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, z: 6, vx: Math.cos(a) * 0.4, vy: Math.sin(a) * 0.4, vz: rand(6, 18), life: rand(0.9, 1.5), size: 5, size1: 12 + r * 4, ramp: MIST, alpha: 0.36, v: randi(0, 3), rot: rand(TAU), vr: rand(-0.5, 0.5) }); }
   addDecal(x, y, '#b0e0ff', r * 0.8, 'frost', 0.6);
   light(x, y, 3 + r * 2.5, 1.4, 20, '#9ad8ff');
   if (r >= 1.6) flash(0.05);
@@ -1092,7 +1258,7 @@ class BloodOrbit {
     Object.assign(this, { x, y, r, t: 0, dur: 0.62, add: false, orbs: [] });
     const map = G.world && G.world.map, A = 0.24;
     for (let ring = 0; ring < 2; ring++) for (let i = 0; i < n; i++) {
-      const o = { a: (i / n) * TAU + ring * (Math.PI / n), dir: ring ? -1 : 1, rr: ring ? 0.32 : 0.52, s: rand(0.8, 1.2), burst: false, tail: new Ribbon(9) };
+      const o = { a: (i / n) * TAU + ring * (Math.PI / n), dir: ring ? -1 : 1, rr: ring ? 0.32 : 0.52, s: rand(0.8, 1.2), burst: false, at: null };
       const end = o.a + o.dir * (A * 6 + 0.16 * 2); // where it lashes out: no further than the wall that way
       o.max = map ? Math.max(0.4, Math.min(r, map.rayLength(x, y, end, r) - 0.25)) : r;
       this.orbs.push(o);
@@ -1100,44 +1266,66 @@ class BloodOrbit {
     this.reach = reachRound(x, y, r * 1.05);
     light(x, y, r * 1.6, 1, 20, '#ff2020');
   }
-  pos(o) {
-    const t = this.t, A = 0.24;
-    const ang = o.a + o.dir * (t < A ? t * 6 : A * 6 + (t - A) * 2);
+  pos(o, t = this.t) {
+    t = Math.max(0, t);
+    const A = 0.24, ang = o.a + o.dir * (t < A ? t * 6 : A * 6 + (t - A) * 2);
     const g = Math.min(this.r * o.rr, 0.8 + o.rr * 1.2, o.max), rad = t < A ? g * easeOut(t / A) : lerp(g, o.max, easeOut3(Math.min(1, (t - A) / 0.16)));
     return [this.x + Math.cos(ang) * rad, this.y + Math.sin(ang) * rad, ang, rad];
+  }
+  pop(o, x, y, ang) { // an orb bursts: spatter that only lands on the floor, a ring on it
+    o.burst = true; o.at = [x, y];
+    if (gore()) for (let i = 0; i < 4; i++) { const q = ang + rand(-0.6, 0.6), s = rand(1, 3); spawn({ type: 'blood', x, y, z: 16, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(20, 80), g: 260, drag: 0.6, life: 2, size: rand(1.2, 2.4), color: i % 2 ? '#8a0b08' : '#5a0404', upd: (p) => visFloor(p.x, p.y) }); }
+    spawn({ type: 'pop', x, y, z: 1, life: 0.35, size: 2, size1: 10, ramp: ['#e02030', '#7a0010'], add: true, w: 1.6 });
   }
   update(dt) {
     this.t += dt;
     for (const o of this.orbs) {
-      if (o.burst || this.t < 0.4) continue;
-      o.burst = true;
+      if (o.burst) continue;
       const [x, y, ang] = this.pos(o);
-      if (gore()) for (let i = 0; i < 4; i++) { const q = ang + rand(-0.6, 0.6), s = rand(1, 3); spawn({ type: 'blood', x, y, z: 16, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(20, 80), g: 260, drag: 0.6, life: 2, size: rand(1.2, 2.4), color: i % 2 ? '#8a0b08' : '#5a0404' }); }
-      spawn({ type: 'pop', x, y, z: 1, life: 0.35, size: 2, size1: 10, ramp: ['#e02030', '#7a0010'], add: true, w: 1.6 });
+      if (!visFloor(x, y)) { const [lx, ly] = o.last || [this.x, this.y]; this.pop(o, lx, ly, ang); continue; } // a wall (or the floor it hides) stops it
+      o.last = [x, y];
+      if (this.t >= 0.4) this.pop(o, x, y, ang);
     }
     return this.t < this.dur;
   }
   draw(ctx) {
     const t = this.t, fade = t > 0.4 ? 1 - (t - 0.4) / (this.dur - 0.4) : Math.min(1, t / 0.08);
     const cx = isoX(this.x, this.y), cy = isoY(this.x, this.y);
-    ctx.globalCompositeOperation = 'lighter';
-    floorGlow(ctx, cx, cy, Math.min(this.r, 1.6) * R2PX * Math.min(1, t * 3), '#a00010', 0.3 * fade);
-    if (t > 0.3) { // the edge it lashes to, only where there is floor
-      floorRingPath(ctx, this.x, this.y, this.r * easeOut(Math.min(1, (t - 0.24) / 0.2)), this.reach, 0.04, 7.7);
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.45 * fade; ctx.strokeStyle = '#1a0004'; ctx.lineWidth = 4; ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * fade; ctx.strokeStyle = '#c01020'; ctx.lineWidth = 2; ctx.stroke();
-    }
+    onVis(ctx, this.x, this.y, this.r + 0.4, () => {
+      ctx.globalCompositeOperation = 'lighter';
+      floorGlow(ctx, cx, cy, Math.min(this.r, 1.6) * R2PX * Math.min(1, t * 3), '#a00010', 0.3 * fade);
+      if (t > 0.3) { // the edge it lashes to, only where there is floor
+        floorRingPath(ctx, this.x, this.y, this.r * easeOut(Math.min(1, (t - 0.24) / 0.2)), this.reach, 0.04, 7.7);
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.45 * fade; ctx.strokeStyle = '#1a0004'; ctx.lineWidth = 4; ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * fade; ctx.strokeStyle = '#c01020'; ctx.lineWidth = 2; ctx.stroke();
+      }
+    });
+    const N = 11, H = (x, y, ang) => [isoX(x, y), isoY(x, y) - 18 - Math.sin(ang * 2 + t * 6) * 3];
     for (const o of this.orbs) {
-      const [x, y, ang] = this.pos(o), px = isoX(x, y), py = isoY(x, y) - 18 - Math.sin(ang * 2 + t * 6) * 3, s = 3.4 * o.s;
-      if (!o.burst) o.tail.push(px, py);
-      ctx.globalCompositeOperation = 'source-over';
-      o.tail.draw(ctx, [['#1a0004', s * 1.6, 0.55 * fade], ['#7a000e', s * 1.0, 0.9 * fade]]);
-      ctx.globalCompositeOperation = 'lighter'; o.tail.draw(ctx, [['#a00818', 1.2, 0.5 * fade]]);
       if (o.burst) continue;
-      const tp = o.tail.p, d = tp.length >= 4 ? Math.atan2(py - tp[3], px - tp[2]) : ang + o.dir * Math.PI / 2, v = tp.length >= 4 ? Math.hypot(px - tp[2], py - tp[3]) : 0;
-      ctx.globalCompositeOperation = 'lighter'; glow(ctx, px, py, s * 2.4, '#a00a18', 0.22 * fade);
-      drawDrop(ctx, px, py, d, s, 1.6 + Math.min(2.6, v * 0.3), fade);
+      const s = 3 * o.s, tail = [];
+      let run = 0, lx = 0, ly = 0;
+      for (let j = 0; j <= N; j++) { // the tail: the orb's own path just behind it, at most ~0.8 tile of it (never through a wall)
+        const tt = t - j * 0.014;
+        if (tt < 0) break;
+        const [x, y, ang] = this.pos(o, tt);
+        if (j && (!visFloor(x, y) || (run += Math.hypot(x - lx, y - ly)) > 0.8)) break;
+        lx = x; ly = y;
+        tail.push(...H(x, y, ang));
+      }
+      const [px, py] = tail.length ? [tail[0], tail[1]] : H(...this.pos(o).slice(0, 2), 0);
+      const d = tail.length >= 4 ? Math.atan2(py - tail[3], px - tail[2]) : 0, v = tail.length >= 4 ? Math.hypot(px - tail[2], py - tail[3]) : 0;
+      if (tail.length >= 6) {
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.55 * fade; ctx.strokeStyle = '#1a0004'; taper(ctx, tail, (u) => s * 1.5 * (1 - u) + 0.5, 1, 1);
+        ctx.globalAlpha = 0.95 * fade; ctx.strokeStyle = '#8c0a18'; taper(ctx, tail, (u) => s * 1.5 * (1 - u) + 0.5);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.7 * fade; ctx.strokeStyle = '#ff3a48'; taper(ctx, tail.slice(0, Math.max(4, (tail.length * 0.6) & ~1)), () => 1); // a lit thread along its near half
+      }
+      ctx.globalCompositeOperation = 'lighter'; glow(ctx, px, py, s * 2.4, '#c00c1c', 0.3 * fade);
+      drawDrop(ctx, px, py, d, s, 1.4 + Math.min(1.6, v * 0.15), fade);
     }
     done(ctx);
   }
@@ -1281,9 +1469,11 @@ class Contagion {
     const t = this.t, grow = easeOut(Math.min(1, t / 0.15)), a = t < 0.5 ? 1 : 1 - (t - 0.5) / (this.dur - 0.5);
     const ax = isoX(this.x, this.y), ay = isoY(this.x, this.y) - 4;
     ctx.globalCompositeOperation = 'lighter';
-    floorGlow(ctx, ax, ay + 4, this.r * R2PX * 0.8, '#3a7a10', 0.25 * a);
-    ctx.globalCompositeOperation = 'source-over';
-    blotchRing(ctx, this.x, this.y, this.r * easeOut(Math.min(1, t / 0.25)), this.reach, this.seed, 0.8 * a, '#6ab020', '#0e1a04');
+    onVis(ctx, this.x, this.y, this.r + 0.4, () => {
+      floorGlow(ctx, ax, ay + 4, this.r * R2PX * 0.8, '#3a7a10', 0.25 * a);
+      ctx.globalCompositeOperation = 'source-over';
+      blotchRing(ctx, this.x, this.y, this.r * easeOut(Math.min(1, t / 0.25)), this.reach, this.seed, 0.85 * a, '#7ac428', '#0e1a04', 4);
+    });
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const o of this.hosts) {
       const h = o.h, bx = isoX(h.x, h.y), by = isoY(h.x, h.y) - 24, len = Math.hypot(bx - ax, by - ay) || 1, qx = -(by - ay) / len, qy = (bx - ax) / len;
@@ -1292,12 +1482,12 @@ class Contagion {
         const u = (i / N) * grow, bend = Math.sin(u * Math.PI) * (o.bend * len * 0.3 + noise2(u * 3.2 - t * 2.4, o.ph) * 7);
         pts.push(lerp(ax, bx, u) + qx * bend, lerp(ay, by, u) + qy * bend);
       }
-      const wf = (u) => 0.6 + 3.6 * (1 - u);
+      const wf = (u) => 1.2 + 4.8 * (1 - u) * (0.85 + 0.15 * Math.sin(u * 19 - t * 14 + o.ph)); // swelling as it feeds
       ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 0.65 * a; ctx.strokeStyle = '#0c1604'; taper(ctx, pts, wf, 1, 1);
+      ctx.globalAlpha = 0.7 * a; ctx.strokeStyle = '#0c1604'; taper(ctx, pts, wf, 1, 2);
       ctx.globalAlpha = 0.95 * a; ctx.strokeStyle = '#4e9a14'; taper(ctx, pts, wf);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.75 * a; ctx.strokeStyle = '#c8f080'; taper(ctx, pts.slice(0, N + 2), () => 1);
+      ctx.globalAlpha = 0.8 * a; ctx.strokeStyle = '#c8f080'; taper(ctx, pts.slice(0, N + 2), (u) => (u < 0.5 ? 2 : 1));
       if (o.hit) glow(ctx, bx, by, 12, '#7ad020', 0.6 * a);
     }
     done(ctx);
