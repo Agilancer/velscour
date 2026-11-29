@@ -1348,19 +1348,19 @@ export const DEFS = {
     },
     shockwave: {
       name: 'Refraction Shockwave', cat: 'explosion', biome: 'crystal', at: [6, 14, 26], focus: [3, 0],
-      desc: 'A crisp leading edge (thick on the near side, thin on the far side, a dark hairline ahead of it) with the floor and bodies behind it copied GPU to GPU and pushed out 6-10 px (real refraction), a faintly darker rarefied band behind.',
+      desc: 'No disc: a crisp bright leading edge (thick near, thin far) over a dark hairline, a narrow dark rarefied band just behind it with the floor in it pushed outward 6-10 px (real refraction), dust kicked up only at the foot of the edge; on the ground layer, clipped to the floor.',
       uses: 'Big blasts only: meteors, the nuke, fire blasts of radius 2+, Supernova Barrage, Black Hole Arrow, Thunderhead.',
       demo(w, p, foes) { const [x, y] = mid(foes); fireBlast(x, y, 0.7); shockwave(x, y, 3, { k: 0.1, dur: 0.6, delay: 0.03, dust: true }); },
     },
     mushroom: {
       name: 'Mushroom Cloud', cat: 'explosion', cls: 'gunner', biome: 'ashen', at: [6, 50, 150], focus: [3.2, -2.4],
-      desc: 'A fireball at the foot, a stem of dark smoke with fire low inside, a toroidal cap whose puffs circulate round a vortex ring: dark on top, the underside and the inside of the roll lit orange from below while hot, the whole cloud greying into smoke; a dust skirt, heat shimmer.',
+      desc: 'A fireball at the foot, a narrow stem of dark smoke flaring at its foot, a cap over twice its width whose puffs circulate round a vortex ring: dark on top, its overhang shadowing the stem, the roll\'s underside and rim burning #ff8a30 for ~1.5 s (one additive pass, no tan wash), greying into smoke; a light at the cap, a dust skirt, heat shimmer, hit-stop.',
       uses: 'Tactical Nuke, The Grand Finale, Primordial Singularity (in acid green).',
       demo(w, p, foes) { const [x, y] = mid(foes); mushroom(x, y, 2.6); boom(3, {}); },
     },
     meteor: {
       name: 'Meteor and Cooling Crust', cat: 'explosion', biome: 'molten', at: [36, 52, 130], focus: [3, -1.2],
-      desc: 'An incandescent rock with an ionised streak and smoke contrail falls steeply while its shadow grows; the impact\'s fireball, molten droplets landing as glowing spots, charred rocks, a refracting shockwave and a basalt crust whose tapered seams cool orange -> red -> black.',
+      desc: 'An incandescent rock with an ionised streak and smoke contrail falls steeply while its shadow grows inside a thin gold-white target rim with ticks closing in (no fill: the hero\'s); the impact\'s fireball, molten droplets landing as glowing spots, angular rocks, a refracting shockwave and dark basalt plates parted by tapered 2-5 px seams that glow orange and cool to black.',
       uses: 'Meteor, Meteor Impact, Cataclysmic Dragon Slam; Armageddon, Cataclysm of Flame, Judgment of the Dragon King (rain); monsters\' meteors (lighter).',
       demo(w, p, foes) { const f = near(foes, 0); cast(p, 'Meteor', f.x + 0.5, f.y); },
     },
@@ -1378,7 +1378,7 @@ export const DEFS = {
     },
     groundslam: {
       name: 'Ground Slam', cat: 'explosion', cls: 'barbarian', at: [4, 16, 60],
-      desc: 'Radial cracks (tapered dark seams with a lit lip) racing out to the radius in a few frames round a dark dent, rock chunks on parabolas with their own shadows bouncing once, low dust where it breaks; a refraction pulse when big.',
+      desc: 'A dent of broken floor slabs tipped towards and away from the light, angular cracks of straight zig-zag legs with branches forking off the joints (tapered dark seams, a lit near lip), angular rock chunks in the floor\'s own grey-brown with a dark side and their own shadows, low dust; clipped to the floor.',
       uses: 'Ground Stomp, Primal Stomp, War Cry, Tiger Roar (sized to their radius and timing); monsters\' slams and quakes (phys eruptions).',
       demo(w, p, foes) { const [x, y] = mid(foes); groundSlam(x, y, 2.6, {}); },
     },
@@ -1390,13 +1390,13 @@ export const DEFS = {
     },
     firenado: {
       name: 'Fire Tornado', cat: 'fire', cls: 'monk', biome: 'frozen', at: [20, 60, 110], focus: [2.6, -1.4],
-      desc: 'A funnel silhouette: a narrow white-hot foot, fire puffs and two flame licks wrapping the lower half, a dark smoke body widening ~3.5x to the top, a smoke crown rolling over it, the column swaying; embers, heat shimmer, char at its foot.',
+      desc: 'A funnel: a ~12 px white-yellow foot widening ~3.5x to the top as a dark silhouette with fire glowing through its lower half; three flame ribbons spiral round it (the far side dim behind the column, the near side bright over it, thick facing us), flame tongues riding them, a dark smoke crown rolling over the rim, stones and dust whirling at its foot; it sways and leans from its travel.',
       uses: 'Dragon Tempest (Monk and Dragon Knight).',
       demo(w, p, foes) { const f = near(foes, 0); cast(p, 'Dragon Tempest', f.x, f.y); },
     },
     serpent: {
       name: 'Wyrmflame Serpent', cat: 'fire', cls: 'dragon_knight', biome: 'obsidian', at: [14, 30, 50],
-      desc: 'NEW ABILITY. A serpent of fire weaves an S through the pack (22 px either side on screen, 0.5-1 tile, ~2 Hz), its body on the head\'s own path: dark scale plates with glowing notched chevron seams and a flame mane; a horned skull silhouette with a hot rim, burning eyes and fire in its snapping jaws; a wake of tongues every 0.4 tiles burning ~1.5 s.',
+      desc: 'NEW ABILITY. A fire serpent weaving a wide S (34 px either side on screen, ~1.5-2 tiles crest to crest), its body on the head\'s own path: a thick tapered tube on a heat ramp (yellow at the neck, red, smoke at the tail), a dark dorsal ridge whose every plate streams a 12-24 px flame tongue back (~0.25 s licks), a horned dragon head in profile larger than the body with open fanged jaws and fire in its throat; a wake of scorch and low flame patches.',
       uses: 'Wyrmflame Serpent (Dragon Knight, replaces the second breath, Inferno Breath).',
       demo(w, p, foes) { const f = near(foes, 1); cast(p, 'Wyrmflame Serpent', f.x, f.y); },
     },
@@ -1414,7 +1414,7 @@ export const DEFS = {
     },
     flamering: {
       name: 'Ring of Fire Nova', cat: 'fire', cls: 'dragon_knight', at: [4, 13, 26], focus: [1.2, 0],
-      desc: 'A wall of flame tongues races out on the nova\'s own front at its speed, a hot flash at the centre, a ring and floor glow, sparks.',
+      desc: 'A ring of fat flame tongues riding the nova\'s own front at its speed (a tall front row, a low red row trailing it), a thin band of char and embers just behind; no plate, no flash; on the ground layer, tongues only on floor tiles and the band clipped to the floor.',
       uses: 'Flame Nova, Solar Flare, Bloodfire Nova (blood-red flames).',
       demo(w, p, foes) { const f = near(foes, 0); p.x = f.x - 1.6; p.y = f.y; cast(p, 'Flame Nova', f.x, f.y); },
     },
@@ -1426,7 +1426,7 @@ export const DEFS = {
     },
     magma: {
       name: 'Molten Splash', cat: 'fire', biome: 'molten', at: [8, 24, 100],
-      desc: 'A blobby lava column 20-30 px wide in a dark crust punches up and falls back, droplets arc out and land as glowing spots, a basalt crust whose tapered 2-4 px seams cool orange -> red -> black over ~2 s, smoke.',
+      desc: 'One mass of lava: the crust shells of every lump drawn first (a lumpy dark silhouette), then a continuous molten tube yellow at the root cooling up the jet, crust floes riding it, a ragged crown of lumps splashing off the top and a round splash of lumps at its foot; droplets land as glowing spots, a basalt crust with glowing seams.',
       uses: 'Magma Geyser, Volcano, Lava Burst impacts, Molten Fissure, every fire eruption.',
       demo(w, p, foes) { const [x, y] = mid(foes); magmaSplash(x, y, 1.4, {}); const f = near(foes, 4); magmaSplash(f.x, f.y, 0.9, { sound: false }); },
     },
