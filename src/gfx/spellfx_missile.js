@@ -141,23 +141,53 @@ function arrowTrail(x, y, z, E, dt, s) {
   if (E.name === 'Poison' && chance(dt * 6 * q)) drip(x, y, z, P.glow, 0.9);
 }
 
-// ================================================================ bullets: a hot tracer
+// ================================================================ bullets: a hot tracer; a muzzle flash and a spent casing per shot
+class Muzzle { // a 3-frame star at the barrel, its tongue along the shot
+  constructor(x, y, z, a, C) { Object.assign(this, { x, y, z, a, C, t: 0, dur: 0.06, add: true, rot: rand(TAU) }); }
+  update(dt) { this.t += dt; return this.t < this.dur; }
+  draw(ctx) {
+    const k = this.t / this.dur, X = isoX(this.x, this.y), Y = isoY(this.x, this.y) - this.z, f = 1 - k * 0.6, C = this.C;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(ctx, X, Y, 11 * f, C[2], 0.5);
+    ctx.save(); ctx.translate(X, Y); ctx.rotate(this.a);
+    poly(ctx, C[2], 0.85 * f, 18 * f, 0, 3, -4 * f, -1, 0, 3, 4 * f); // the flame tongue out of the barrel, two side jets
+    poly(ctx, C[2], 0.6 * f, 4, -6 * f, 2, -1, 5, 0); poly(ctx, C[2], 0.6 * f, 4, 6 * f, 2, 1, 5, 0);
+    poly(ctx, C[0], 0.95 * f, 11 * f, 0, 2, -1.8 * f, 0, 0, 2, 1.8 * f);
+    ctx.restore();
+    star(ctx, X, Y, 10 * f, C[1], 0.9 * f, this.rot);
+    hot(ctx, X, Y, 2.6, C[0], 0.9);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+/** once per shot (one per shooter a frame: a shotgun's pellets share theirs): the flash at the barrel, a casing flicked out */
+function muzzle(pr, a, C, foe) {
+  pr._mz = true;
+  const src = pr.src;
+  if (src) { if (src._mzF === G.frame) return; src._mzF = G.frame; }
+  const z = clamp(pr.z || 20, 6, 60);
+  addFx(new Muzzle(pr.sx, pr.sy, z, a, C), 'emissive');
+  if (foe) return;
+  const q = Math.atan2(pr.vy, pr.vx), v = rand(1.6, 2.4);
+  spawn({ type: 'flake', x: pr.sx - Math.cos(q) * 0.2, y: pr.sy - Math.sin(q) * 0.2, z: z - 3, vx: -Math.sin(q) * v - Math.cos(q) * 0.5, vy: Math.cos(q) * v - Math.sin(q) * 0.5, vz: rand(55, 90), g: 420, drag: 0.4,
+    life: rand(0.6, 0.8), size: 1.4, long: 2, rot: rand(TAU), vr: rand(16, 26) * (Math.random() < 0.5 ? -1 : 1), ramp: ['#ffe8a0', '#e0b050', '#b08030', '#80581c'], free: true });
+}
+const TRACE = ['#fff6d0', '#ffe28a', '#ff9a30', '#a8400c'];
 function bulletDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, P = pal(E, isFoe(ex)), C = P.phys ? TRACER : [mixHex(P.core, '#ffffff', 0.5), P.core, P.glow, P.deep];
-  const L = 30 * s * (pr ? clamp(pr.t * 26, 0.25, 1) : 1); // the tracer stretches out of the muzzle over two frames
+  const pr = ex.pr, foe = isFoe(ex), P = pal(E, foe), C = P.phys ? TRACE : [mixHex(P.core, '#ffffff', 0.5), P.core, P.glow, P.deep], K = fxK();
+  if (pr && !pr._mz && pr.t < 0.12) muzzle(pr, a, C, foe);
+  const L = 18 * s * (pr ? clamp(pr.t * 30, 0.35, 1) : 1); // 16-20 px, stretched out of the muzzle over two frames
   ctx.save(); ctx.translate(x, y); ctx.rotate(a);
   NRM(ctx); ctx.lineCap = 'round';
-  line(ctx, -L * 0.8, 0.8 * s, -1.5 * s, 0.6 * s, '#160802', 1.2 * s, 0.3); // a hairline under it, along its line
-  ADD(ctx); // a thin hot tracer: the brightest at the slug, fading back toward the muzzle
-  comet(ctx, 0, 0, L, 2.6 * s, C[3], 0.7);
-  comet(ctx, 0, 0, L * 0.72, 1.4 * s, C[2], 0.95);
-  comet(ctx, 0, 0, L * 0.4, 0.9 * s, C[1], 1);
-  glow(ctx, 0, 0, 3 * s, C[2], 0.5);
-  hot(ctx, 0.4 * s, 0, 1.5 * s, C[0], 0.95);
+  line(ctx, -L * 0.9, 1 * s, -1 * s, 0.8 * s, '#1a0802', 1.5 * s, 0.35); // a hairline under it, along its line
+  ADD(ctx); // a tracer, not an orb: an orange fringe round a hot cream core, brightest at the slug
+  comet(ctx, -L * 0.3, 0, L * 1.5, 1.4 * s, C[3], 0.4);
+  poly(ctx, C[2], 0.85 * K, 1.6 * s, 0, 0, -1.8 * s, -L, 0, 0, 1.8 * s);
+  poly(ctx, C[0], 1, 1.3 * s, 0, 0, -1 * s, -L * 0.75, -0.35 * s, -L * 0.75, 0.35 * s, 0, 1 * s);
+  hot(ctx, 0.6 * s, 0, 2.4 * s, C[1], 0.9);
   ctx.restore();
 }
 function bulletTrail(x, y, z, E, dt, s) { // a rare mote off the slug, flat (no vertical streaks)
-  const q = busy(), P = pal(E, false), C = P.phys ? TRACER : [P.core, P.core, P.glow, P.deep];
+  const q = busy(), P = pal(E, false), C = P.phys ? TRACE : [P.core, P.core, P.glow, P.deep];
   if (chance(dt * 5 * q)) spawn({ type: 'ember', x, y, z, vx: rand(-0.3, 0.3), vy: rand(-0.3, 0.3), vz: rand(-4, 4), drag: 3, life: rand(0.08, 0.16), size: 0.5 * s, ramp: [C[1], C[2], C[3]], add: true, seed: rand(9) });
 }
 
@@ -502,53 +532,54 @@ function boltTrail(x, y, z, E, dt, s) {
 
 // ================================================================ goo: a wobbling, glossy ball dropping strings and drips
 function blobDraw(ctx, x, y, a, s, E, t, ex, kind) {
-  const pr = ex.pr, foe = isFoe(ex), P = kind === 'blood' ? BLOOD : pal(E, foe), K = fxK(), r = 7 * s, sd = pid(pr), ink = mixHex(P.dark, '#000000', 0.7);
-  // squash and stretch: drawn out along its flight and wobbling; flattened for a few frames when it bounces
-  let st = 1.24 + 0.16 * Math.sin(t * 17 + sd * 3);
+  const pr = ex.pr, foe = isFoe(ex), P = kind === 'blood' ? BLOOD : pal(E, foe), r = 6.4 * s, sd = pid(pr), ink = mixHex(P.dark, '#000000', 0.7);
+  // squash and stretch along its line of travel (1.35x along, 0.8x across, wobbling); squashed flat for a few frames when it bounces
+  const wb = Math.sin(t * 17 + sd * 3);
+  let SA = 1.32 + 0.07 * wb, SC = 0.8 - 0.05 * wb;
   if (pr) {
     const B = pr._mb || (pr._mb = { a, t0: -9 });
     let d = Math.abs(a - B.a); if (d > Math.PI) d = TAU - d;
     if (d > 0.6) B.t0 = pr.t; B.a = a;
-    const k = clamp(1 - (pr.t - B.t0) / 0.14, 0, 1); if (k > 0) st = st * (1 - k) + 0.66 * k;
+    const k = clamp(1 - (pr.t - B.t0) / 0.14, 0, 1); if (k > 0) { SA = SA * (1 - k) + 0.75 * k; SC = SC * (1 - k) + 1.2 * k; }
     shadow(ctx, x, y, pr.z, r * 0.95, 0.24);
     const h = hist(pr, x, y, 9);
-    NRM(ctx); tail(ctx, h, r * 0.6, ink, 0.7, 4); tail(ctx, h, r * 0.38, P.glow, 0.75, 3); // a neck of goo pulled out behind
-    for (const [j, rr] of [[3, 0.42], [5, 0.3], [7, 0.22]]) if (h.length > j * 2 + 1) { // drops shed from the string, sagging as they fall behind
+    NRM(ctx);
+    for (const [j, rr] of [[4, 0.36], [6, 0.27], [8, 0.2]]) if (h.length > j * 2 + 1) { // drops shed behind it, sagging as they fall
       const dx = h[j * 2], dy = h[j * 2 + 1] + (j - 2) * 1.6 * s + noise1(t * 3 + j, sd) * 1.5 * s, R = r * rr;
-      ctx.globalAlpha = 0.9; ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(dx, dy, R * 1.25, R * 1.45, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = P.glow; ctx.beginPath(); ctx.ellipse(dx, dy + R * 0.1, R * 0.85, R * 1.05, 0, 0, TAU); ctx.fill();
-      ctx.fillStyle = P.core; ctx.globalAlpha = 0.75; ctx.fillRect(dx - R * 0.45, dy - R * 0.55, Math.max(1, R * 0.5), Math.max(1, R * 0.5));
+      ctx.globalAlpha = 0.9; ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(dx, dy + R * 0.25, R * 1.05, R * 1.3, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = P.glow; ctx.beginPath(); ctx.ellipse(dx, dy, R * 0.9, R * 1.1, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.7; ctx.fillRect(dx - R * 0.45, dy - R * 0.6, Math.max(1, R * 0.4), Math.max(1, R * 0.4));
     }
   }
   if (foe) bed(ctx, x, y, r * 1.8, pal(E, true));
-  ADD(ctx); if (!LO) glow(ctx, x, y, r * 2.4, P.deep, 0.5);
-  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(st, 1 / st);
-  const path = (k, ox, oy) => { // nine wobbling points, the back drawn out into a tear, smoothed through midpoints
-    const pts = [];
-    for (let i = 0; i < 9; i++) {
-      const q = (i / 9) * TAU, c = Math.cos(q), rr = r * k * (1 + 0.15 * noise1(t * 8 + i * 1.3, sd)) * (c < 0 ? 1 - 0.3 * c : 1);
-      pts.push(ox + c * rr, oy + Math.sin(q) * rr * 0.9);
-    }
-    ctx.beginPath(); ctx.moveTo((pts[16] + pts[0]) / 2, (pts[17] + pts[1]) / 2);
-    for (let i = 0; i < 9; i++) { const j = (i + 1) % 9; ctx.quadraticCurveTo(pts[i * 2], pts[i * 2 + 1], (pts[i * 2] + pts[j * 2]) / 2, (pts[i * 2 + 1] + pts[j * 2 + 1]) / 2); }
+  ADD(ctx); if (!LO) glow(ctx, x, y, r * 2.2, P.deep, 0.45);
+  const ca = Math.cos(a), sa = Math.sin(a), dn = [sa / SA, ca / SC]; // the screen's down, in its stretched frame
+  const tear = (k, ox = 0, oy = 0) => { // a round front, a tail drawn out behind it to a point
+    const R = r * k * (1 + 0.05 * noise1(t * 8, sd)), tl = R * (2 + 0.3 * noise1(t * 6, sd + 2)), wv = noise1(t * 9, sd + 4) * R * 0.3;
+    ctx.beginPath(); ctx.moveTo(ox - tl, oy + wv);
+    ctx.quadraticCurveTo(ox - R * 0.95, oy - R * 0.98 + wv * 0.4, ox, oy - R);
+    ctx.arc(ox, oy, R, -Math.PI / 2, Math.PI / 2);
+    ctx.quadraticCurveTo(ox - R * 0.95, oy + R * 0.98 + wv * 0.4, ox - tl, oy + wv); ctx.closePath();
   };
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.scale(SA, SC);
   NRM(ctx);
-  path(1.24, 0, 0); ctx.globalAlpha = 0.92; ctx.fillStyle = ink; ctx.fill(); // a dark outline: it holds on any floor
-  path(1.04, 0, 0.3 * s); ctx.globalAlpha = 1; ctx.fillStyle = P.dark; ctx.fill(); // the shaded underside
-  path(0.86, -0.4 * s, -0.6 * s); ctx.globalAlpha = 0.95; ctx.fillStyle = P.glow; ctx.fill(); // the lit body
-  path(0.5, -1.4 * s, -1.4 * s); ctx.globalAlpha = 0.6; ctx.fillStyle = P.hi; ctx.fill();
-  ctx.restore();
-  const dc = (t * 1.9 + sd) % 1, dl = r * (0.25 + 1.3 * dc * dc), dy0 = y + r * 0.62; // a drop swelling under it, stretching, letting go
-  NRM(ctx); ctx.globalAlpha = 0.95 * (dc < 0.9 ? 1 : (1 - dc) * 10);
-  ctx.fillStyle = ink; ctx.beginPath(); ctx.moveTo(x - 1.6 * s, dy0); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x - 1.4 * s, dy0 + dl); ctx.arc(x, dy0 + dl, 1.9 * s, Math.PI, 0, true); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x + 1.6 * s, dy0); ctx.fill();
-  ctx.fillStyle = P.glow; ctx.beginPath(); ctx.arc(x, dy0 + dl, 1.15 * s, 0, TAU); ctx.fill();
+  tear(1.02, dn[0] * 1.6 * s, dn[1] * 1.6 * s); ctx.globalAlpha = 0.85; ctx.fillStyle = ink; ctx.fill(); // a dark lip under it only (no ring round it)
+  tear(1); ctx.globalAlpha = 1; ctx.fillStyle = P.dark; ctx.fill(); // the darker underside
+  ctx.save(); tear(1); ctx.clip();
+  tear(0.96, -dn[0] * r * 0.42, -dn[1] * r * 0.42); ctx.fillStyle = P.glow; ctx.fill(); // the lit upper body
+  tear(0.55, r * 0.15 - dn[0] * r * 0.62, -dn[1] * r * 0.62); ctx.globalAlpha = 0.55; ctx.fillStyle = P.hi; ctx.fill();
+  ctx.restore(); ctx.restore();
+  const dc = (t * 1.9 + sd) % 1, dl = r * (0.2 + 1.1 * dc * dc), dy0 = y + r * 0.55 * SC; // a drop swelling under it, stretching, letting go
+  NRM(ctx); ctx.globalAlpha = 0.9 * (dc < 0.9 ? 1 : (1 - dc) * 10);
+  ctx.fillStyle = ink; ctx.beginPath(); ctx.moveTo(x - 1.4 * s, dy0); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x - 1.2 * s, dy0 + dl); ctx.arc(x, dy0 + dl, 1.6 * s, Math.PI, 0, true); ctx.quadraticCurveTo(x, dy0 + dl * 0.6, x + 1.4 * s, dy0); ctx.fill();
+  ctx.fillStyle = P.glow; ctx.beginPath(); ctx.arc(x, dy0 + dl, 1 * s, 0, TAU); ctx.fill();
   ADD(ctx);
-  hot(ctx, x, y, r * 0.75, P.glow, LO ? 0.2 : 0.35); // lit from inside
-  if (!LO) for (let i = 0; i < 2; i++) { const q = t * (3 + i) + i * 2.5 + sd; hot(ctx, x + Math.cos(q) * r * 0.4, y + Math.sin(q) * r * 0.35, 1.1 * s, P.core, 0.55); } // bubbles
-  NRM(ctx); // the gloss: a crisp highlight up-left, a small second one, a lit rim along its top
-  ctx.globalAlpha = 0.85; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(x - r * 0.4, y - r * 0.44, r * 0.32, r * 0.17, -0.6, 0, TAU); ctx.fill();
-  ctx.globalAlpha = 0.55; ctx.beginPath(); ctx.arc(x - r * 0.02, y - r * 0.66, r * 0.09, 0, TAU); ctx.fill();
-  ctx.strokeStyle = P.core; ctx.globalAlpha = 0.7; ctx.lineWidth = 1 * s; ctx.lineCap = 'round'; ctx.beginPath(); ctx.ellipse(x, y, r * 0.95 * st, r * 0.86 / st, 0, 3.6, 5.6); ctx.stroke();
+  hot(ctx, x, y, r * 0.7, P.glow, LO ? 0.18 : 0.3); // lit from inside
+  if (!LO) for (let i = 0; i < 2; i++) { const q = t * (3 + i) + i * 2.5 + sd; hot(ctx, x + Math.cos(q) * r * 0.4, y + Math.sin(q) * r * 0.3, 1.1 * s, P.core, 0.5); } // bubbles
+  NRM(ctx); // the specular: a crisp dot on its upper front, a small second one
+  const lx = r * 0.42, sp = (u, v) => [x + u * SA * ca - v * SC * sa, y + u * SA * sa + v * SC * ca], up = r * 0.5, [hx, hy] = sp(lx - dn[0] * up, -dn[1] * up);
+  ctx.globalAlpha = 0.95; ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(hx, hy, r * 0.2, r * 0.13, a, 0, TAU); ctx.fill();
+  const [gx, gy] = sp(lx * 0.2 - dn[0] * up * 1.1, -dn[1] * up * 1.1); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(gx, gy, r * 0.08, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
 }
 const BLOOD = { core: '#ffb0a0', glow: '#c01010', dark: '#4a0000', deep: '#5a0404', hi: '#ff6050', bed: '#1a0000' };
@@ -735,45 +766,39 @@ function ghostTrail(x, y, z, E, dt, s) {
 }
 
 // ================================================================ crows, feathers, moths
-/** draw in the ground plane (a bird seen from the camera's height): local +x along the flight */
-function groundFrame(ctx, x, y, a, sq = 0.62) { ctx.translate(x, y); ctx.scale(1, sq); ctx.rotate(Math.atan2(Math.sin(a) / sq, Math.cos(a))); }
-/** one crow in the ground plane (local +x along its flight), wings in one of three beats: 0 up, 1 level, 2 down */
-function crow(ctx, x, y, a, w, pose, rim, body, cov) {
-  ctx.save(); groundFrame(ctx, x, y, a);
-  const span = [5.2, 10.5, 8.6][pose] * w, ch = [0.7, 1, 0.85][pose], fw = [-1.2, 0, 1.4][pose] * w; // raised wings foreshorten; lowered ones curl forward
-  NRM(ctx);
-  for (const k of [-1, 1]) { // a long wing: a straight leading edge to the wrist, splayed primaries, a soft trailing edge back to the body
-    poly(ctx, body, 1, 2.2 * w, k * 1 * w, 2 * w + fw, k * span * 0.45, -1.4 * w + fw, k * span, -3 * w * ch + fw, k * span * 0.9, -1.9 * w * ch + fw, k * span * 0.78, -3.6 * w * ch + fw * 0.5, k * span * 0.7,
-      -2.4 * w * ch + fw * 0.5, k * span * 0.58, -3.9 * w * ch, k * span * 0.42, -3.2 * w, k * 1.2 * w);
-    poly(ctx, cov, 1, 2 * w, k * 1.1 * w, 1.8 * w + fw, k * span * 0.44, -0.6 * w * ch + fw * 0.5, k * span * 0.5, -2 * w, k * 1.3 * w); // the coverts, catching the light
-  }
-  poly(ctx, body, 1, -3 * w, 0, -7.6 * w, -2.6 * w, -7 * w, 0, -7.6 * w, 2.6 * w); // the tail fan
-  ctx.globalAlpha = 1; ctx.fillStyle = body;
-  ctx.beginPath(); ctx.ellipse(-0.4 * w, 0, 4.4 * w, 1.8 * w, 0, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(3.6 * w, 0, 1.65 * w, 0, TAU); ctx.fill();
-  poly(ctx, '#4a4048', 1, 4.8 * w, -0.6 * w, 7.4 * w, 0, 4.8 * w, 0.6 * w); // the beak
-  ADD(ctx); ctx.lineCap = 'round'; // the rim light: the leading edges, the crown and the back
-  for (const k of [-1, 1]) { line(ctx, 2.2 * w, k * 1 * w, 2 * w + fw, k * span * 0.45, rim, 0.9 * w, 0.8 * fxK()); line(ctx, 2 * w + fw, k * span * 0.45, -1.4 * w + fw, k * span, rim, 0.7 * w, 0.6 * fxK()); }
-  line(ctx, -3.5 * w, -1.1 * w, 3.6 * w, -1.5 * w, rim, 0.8 * w, 0.5 * fxK());
-  hot(ctx, 4 * w, -0.8 * w, 0.9 * w, rim, 0.9);
-  ctx.restore();
+/** one crow as the eye reads a bird in flight: a V/M of wings round a small body, near black, a violet rim on its top edge.
+ *  Beats (right wing, px at w 1, y up negative): [wrist x, wrist y, tip x, tip y] */
+const FLAP = [[2.2, -2.4, 5.2, -4.8], [2.6, -2.1, 5.8, -0.5], [2.3, -0.5, 4.8, 2.8]]; // up: a V; level: the gull's M; down: a Λ
+function crow(ctx, x, y, a, w, pose, rim, body) {
+  const [wx, wy, tx, ty] = FLAP[pose], f = Math.cos(a) < 0 ? -1 : 1, tilt = clamp(Math.sin(a), -1, 1) * 0.28 * f;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.scale(f * w, w);
+  NRM(ctx); ctx.globalAlpha = 1; ctx.fillStyle = body;
+  ctx.beginPath(); // both wings in one shape: thick at the shoulders, thin at the tips
+  ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.7); ctx.lineTo(-0.7, -1.5); ctx.lineTo(0.9, -1.5); ctx.lineTo(wx, wy - 0.7); ctx.lineTo(tx, ty - 0.3);
+  ctx.lineTo(tx - 0.5, ty + 0.6); ctx.lineTo(wx + 0.3, wy + 1.7); ctx.lineTo(1, 1); ctx.lineTo(-0.8, 1); ctx.lineTo(-wx - 0.3, wy + 1.7); ctx.lineTo(-tx + 0.5, ty + 0.6); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0.2, 0, 2.1, 1.35, 0, 0, TAU); ctx.fill(); // the body, the head, the tail fan
+  ctx.beginPath(); ctx.arc(2, -0.35, 0.95, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-1.4, -0.2); ctx.lineTo(-3.5, -1); ctx.lineTo(-3.1, 0.2); ctx.lineTo(-3.5, 1.1); ctx.closePath(); ctx.fill();
+  poly(ctx, '#3a2c34', 1, 2.8, -0.65, 3.9, -0.25, 2.8, 0.15); // the beak
+  ctx.strokeStyle = rim; ctx.globalAlpha = 0.9; ctx.lineWidth = 0.75; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; // the rim: the top edge only
+  ctx.beginPath(); ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.7); ctx.lineTo(-0.7, -1.5); ctx.lineTo(0.9, -1.5); ctx.lineTo(wx, wy - 0.7); ctx.lineTo(tx, ty - 0.3); ctx.stroke();
+  ctx.beginPath(); ctx.arc(2, -0.35, 0.95, Math.PI * 1.05, Math.PI * 1.9); ctx.stroke();
+  ctx.restore(); ctx.globalAlpha = 1;
 }
 function crowDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, foe = isFoe(ex), sd = pid(pr), w = 1.5 * s, K = fxK(), rim = foe ? HOSTILE : '#b88cff', ca = Math.cos(a), sa = Math.sin(a);
-  const body = foe ? '#140808' : '#0c0814', cov = foe ? '#3a1c18' : '#2c2042';
+  const pr = ex.pr, foe = isFoe(ex), sd = pid(pr), w = 1.02 * s, rim = foe ? HOSTILE : '#b48cf0', ca = Math.cos(a), sa = Math.sin(a), body = foe ? '#1c0a08' : '#1a0d22';
   const birds = [[x, y, a, 1, 0]]; // a lead crow and two in its wake, trailing on their own wobbles: a small murder per shot
   let h = null;
   if (pr) h = hist(pr, x, y, 12);
-  for (const [d, side, sc, ph] of [[15, 1, 0.82, 1.7], [26, -1, 0.72, 3.1]]) {
-    const q = h && along(h, d * s), o = side * (6 + 2 * noise1(t * 3 + ph, sd)) * s, bx = q ? q[0] : x - ca * d * s, by = q ? q[1] : y - sa * d * s, dx = q ? q[2] : ca, dy = q ? q[3] : sa;
-    birds.unshift([bx - dy * o, by + dx * o + Math.sin(t * 6 + ph) * 2 * s, Math.atan2(dy, dx) + side * 0.15, sc, ph]);
+  for (const [d, side, sc, ph] of [[13, 1, 0.85, 1.7], [23, -1, 0.75, 3.1]]) {
+    const q = h && along(h, d * s), o = side * (7 + 2 * noise1(t * 3 + ph, sd)) * s, bx = q ? q[0] : x - ca * d * s, by = q ? q[1] : y - sa * d * s, dx = q ? q[2] : ca, dy = q ? q[3] : sa;
+    birds.unshift([bx - dy * o, by + dx * o + Math.sin(t * 6 + ph) * 2 * s, Math.atan2(dy, dx), sc, ph]);
   }
-  if (h) { NRM(ctx); tail(ctx, h, 4 * s, '#140a20', 0.28, 10); ADD(ctx); tail(ctx, h, 2.6 * s, foe ? deep(HOSTILE, 0.45) : '#3c1a66', 0.4 * K, 10); } // a dark-violet wisp behind
+  if (h) { NRM(ctx); tail(ctx, h, 2.6 * s, foe ? '#200806' : '#1a0a26', 0.14, 7); } // a faint dark wisp behind
   for (const [bx, by, ba, sc, ph] of birds) {
-    if (pr) shadow(ctx, bx, by, pr.z, 5.5 * s * sc, 0.2);
-    ADD(ctx); glow(ctx, bx, by, 11 * s * sc, foe ? deep(HOSTILE, 0.4) : '#4a2290', 0.4); // a faint violet aura: black birds still read on a dark floor
-    const pose = [0, 1, 2, 1][((t * 15 + ph * 2.3 + sd) | 0) % 4];
-    crow(ctx, bx, by, ba, w * sc, pose, rim, body, cov);
+    if (pr) shadow(ctx, bx, by, pr.z, 4 * s * sc, 0.2);
+    const pose = [0, 1, 2, 1][((t * 13 + ph * 2.3 + sd) | 0) % 4]; // each on its own beat
+    crow(ctx, bx, by, ba, w * sc, pose, rim, body);
   }
   NRM(ctx);
 }
@@ -973,7 +998,14 @@ function impact(pr, tgt) {
   const puffs = (k, ramp, a, add, sz = 3) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) spawn({ type: 'puff', x: x + rand(-0.1, 0.1), y: y + rand(-0.1, 0.1), z: z + rand(-4, 4), vx: Math.cos(back) * 0.6, vy: Math.sin(back) * 0.6, vz: rand(6, 18), drag: 2, life: rand(0.3, 0.5), size: sz, size1: sz * 2.2, ramp, v: randi(0, 3), alpha: a, add, rot: rand(TAU) }); };
   switch (fam) {
     case 'pierce': sparks(4, P.phys ? ['#ffffff', '#d8dce4', '#8a90a0'] : [P.core, P.glow, P.deep], 3.5, 0.18); if (pr.fx === 'arrow') bits(2, ['#a07850', '#5a3a20']); break;
-    case 'bullet': sparks(4, P.phys ? TRACER.slice(1, 4) : [P.core, P.glow, P.deep], 4, 0.14, 300, { vz: rand(-6, 18), len: 5, hot: P.phys ? TRACER[0] : P.core, size: rand(0.6, 0.9) }); spawn({ type: 'ember', x, y, z, life: 0.06, size: 1.8, ramp: [P.phys ? TRACER[1] : P.core], add: true }); break;
+    case 'bullet': { // short sparks, a hot spark puff, a chip of grit and a little dust
+      const C = P.phys ? TRACE : [P.core, P.core, P.glow, P.deep];
+      sparks(5, C.slice(1, 4), 4.5, 0.15, 300, { vz: rand(-6, 22), len: 6, hot: C[0], size: rand(0.7, 1) });
+      spawn({ type: 'puff', x, y, z, vx: Math.cos(back) * 0.8, vy: Math.sin(back) * 0.8, vz: rand(2, 8), drag: 3, life: 0.14, size: 3.2, size1: 6, ramp: [C[1], C[2], C[3]], v: randi(0, 3), alpha: 0.75, add: true, rot: rand(TAU) });
+      for (let i = 0; i < Math.max(1, Math.round(2 * m)); i++) { const q = back + rand(-1, 1), v = rand(1, 2.2); spawn({ type: 'flake', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(40, 90), g: 380, drag: 1, life: rand(0.4, 0.6), size: rand(0.9, 1.3), long: 1.2, rot: rand(TAU), vr: rand(-18, 18), ramp: ['#a8987e', '#6a5e50'] }); }
+      spawn({ type: 'puff', x, y, z: z - 4, vx: Math.cos(back) * 0.5, vy: Math.sin(back) * 0.5, vz: rand(4, 10), drag: 2, life: rand(0.35, 0.5), size: 2, size1: 6, ramp: ['#8a7a68', '#5e5246'], v: randi(0, 3), alpha: 0.38, rot: rand(TAU) });
+      break;
+    }
     case 'ice': bits(5, ICE.slice(0, 3)); puffs(1, ['#d8f0ff', '#9ccaf0'], 0.25, true); break;
     case 'goo': {
       const col = pr.fx === 'blood' ? '#a00808' : P.glow;
@@ -1029,12 +1061,12 @@ const skOf = (cls, name) => Object.values(SKILLS).find((s) => s.classId === cls 
 const cast = (p, cls, name, x, y) => { const s = skOf(cls, name); p.aim = [x, y]; p.castLock = 0; return castSkill(p, s, 10, x, y); };
 /** a bare projectile from the hero at a foe (no cast flourish: the showcase fires several at once) */
 function shot(w, p, f, fx, el, o = {}) { const ang = Math.atan2(f.y - p.y, f.x - p.x); w.addHazard(new Projectile({ world: w, src: p, x: p.x + Math.cos(ang) * 0.4, y: p.y + Math.sin(ang) * 0.4, z: 26, ang, speed: 9, range: 9, fx, el, dmg: [1, 1], ...o })); }
-/** a monster of each element shoots at the hero (their PROJ_FX shots, an archer's arrow) */
+/** four monsters shoot at the hero, spread apart: an archer's arrow, a crackling bolt, a poison glob, a gunner's tracer */
 function volley(w, p, foes) {
-  const kinds = [['fireball', 'fire'], ['shard', 'cold'], ['spark', 'light'], ['blob', 'poison'], ['skull', 'shadow'], ['arrow', 'phys'], ['orb', 'arcane'], ['rock', 'phys'], ['bolt', 'holy']];
+  const kinds = [['arrow', 'phys'], ['bolt', 'phys'], ['blob', 'poison'], ['bullet', 'phys']];
   kinds.forEach(([fx, el], i) => {
-    const f = foes[i % foes.length], ang = Math.atan2(p.y - f.y, p.x - f.x) + (i >= foes.length ? 0.35 : 0);
-    w.addHazard(new Projectile({ world: w, src: f, x: f.x, y: f.y, z: 26, ang, speed: 4.2, range: 9, fx, el, dmg: [1, 1] }));
+    const f = foes[i % foes.length], ang = Math.atan2(p.y - f.y, p.x - f.x);
+    w.addHazard(new Projectile({ world: w, src: f, x: f.x + Math.cos(ang) * 0.4, y: f.y + Math.sin(ang) * 0.4, z: 26, ang, speed: fx === 'bullet' ? 5.5 : 3.4, range: 9, fx, el, dmg: [1, 1] }));
   });
 }
 
@@ -1063,8 +1095,8 @@ export const DEFS = {
       },
     },
     missile_foe: {
-      name: 'Monster Shots', cat: 'missile', biome: 'shadow', cls: 'wizard', at: [12, 26, 44],
-      desc: 'Every monster element\'s shot at the hero: they keep their element\'s look (fireball, ice shard, crackling spark, poison goo, ghost skull, arrow, arcane orb, stone, holy bolt) over a dark bed with a faint hostile red-orange halo; a monster\'s physical orb, bolt or tracer turns hostile red-orange, its arrow trails red.',
+      name: 'Monster Shots', cat: 'missile', biome: 'catacombs', cls: 'wizard', at: [16, 30, 44],
+      desc: 'Monster shots at the hero in the hostile palette: an archer\'s arrow trailing red, a physical bolt crackling hostile red-orange, a poison glob keeping its green over a dark bed with a faint hostile halo, a gunner\'s tracer in red-orange with its muzzle flash. Every element\'s shot keeps its own look the same way.',
       uses: 'Every monster projectile (monster.js PROJ_FX, archers, bullet patterns).',
       demo(w, p, foes) { volley(w, p, foes); },
     },

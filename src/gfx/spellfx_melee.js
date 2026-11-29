@@ -5,7 +5,8 @@
 // blows are warm steel (Barbarian ember, Monk saffron, Paladin gold, Dragoon steel rims), blood a dark red ramping to a hot
 // red edge and flinging drops, elements their own colour (blue is cold only); its far half sorts behind the hero, and as
 // the edge passes each foe a thin cut flashes across it and sparks fly. Smashes come down overhead into cracked floor and
-// a dust ring (holy ones raise a gold shaft and cross-glint), palms push a shock front, thrusts fire a lance streak, spins
+// a dust ring (holy ones raise a gold shaft and cross-glint), palms push a shock front (a Monk's flurry lands rapid
+// 4-point impact stars from fist streaks instead), the Slime Lord's slam spreads a goo wave, thrusts fire a lance streak, spins
 // draw one full ring, claws rake three times, jaws snap; flurries alternate sides, quick, the finisher biggest. Dashes and
 // leaps leave 3-4 after-images (rims of the hero's own art in the class tint, 30 ms apart, fading fast, the oldest
 // stretched), speed lines, a scuff and dust at the push-off and a skid at the stop; a leap lands with a ring run out to its
@@ -44,7 +45,7 @@ function palOf(el, cls) {
     P = { body: mixHex('#b8a890', ac, 0.1), mid: mixHex('#d6cab2', ac, 0.14), edge: '#f4ecd8', rim: ac, dark: '#140e0a', glow: mixHex('#f4ecd8', ac, 0.45), ghost: ac, spark: STEEL_SPARK };
     P.deep = mixHex(P.body, '#000000', 0.35);
   } else if (el === 'blood') {
-    P = { body: '#9a1424', mid: '#d01e32', edge: '#ff3040', rim: '#ff6a78', dark: '#160204', glow: '#ff3040', ghost: '#ff3a4a', spark: ['#ffd0d0', '#ff6070', '#d01828', '#5a0a12'], deep: '#7a0c18' };
+    P = { body: '#4a0810', mid: '#8a1020', edge: '#ff4050', core: '#ffd0d0', rim: '#e01828', dark: '#160204', glow: '#ff3040', ghost: '#ff3a4a', spark: ['#ffd0d0', '#ff6070', '#d01828', '#5a0a12'], deep: '#7a0c18', aB: 1.5, aM: 0.95 };
   } else {
     const E = elem(el), sh = el === 'shadow';
     P = { body: sh ? mixHex(E.dark, '#000000', 0.3) : mixHex(E.glow, E.dark, 0.55), mid: sh ? mixHex(E.dark, E.glow, 0.35) : E.glow, edge: mixHex(E.core, E.glow, sh ? 0.5 : 0.3), rim: E.glow,
@@ -162,12 +163,12 @@ class Smear {
     this.cta = ta; this.cha = ha;
     return (this.cg = {
       bed: arcGrad(ctx, ta, ha, P.dark, [[0, 0], [0.6, 0.05], [1, 0.2]]),
-      body: arcGrad(ctx, ta, ha, P.body, [[0, 0], [0.15, 0.2], [0.55, 0.38], [1, 0.5]]),
-      mid: arcGrad(ctx, ta, ha, P.mid, [[0, 0], [0.2, 0.18], [0.6, 0.44], [1, 0.62]]),
+      body: arcGrad(ctx, ta, ha, P.body, [[0, 0], [0.15, 0.2 * (P.aB || 1)], [0.55, 0.38 * (P.aB || 1)], [1, 0.5 * (P.aB || 1)]]), // (blood: a dark body, denser)
+      mid: arcGrad(ctx, ta, ha, P.mid, [[0, 0], [0.2, 0.18 * (P.aM || 1)], [0.6, 0.44 * (P.aM || 1)], [1, 0.62 * (P.aM || 1)]]),
       lines: arcGrad(ctx, ta, ha, P.edge, [[0, 0], [0.4, 0.08], [1, 0.2]]),
       edge: arcGrad(ctx, ta, ha, P.edge, [[0, 0], [0.3, 0.26 + 0.08 * k], [0.7, 0.8], [1, 0.96]]),
       rim: arcGrad(ctx, ta, ha, P.rim, [[0.2, 0], [0.75, 0.45], [1, 0.75]]),
-      hot: arcGrad(ctx, ta, ha, '#ffffff', [[0.6, 0], [0.92, 0.45], [1, 0.8]]),
+      hot: arcGrad(ctx, ta, ha, P.core || '#ffffff', [[0.5, 0], [0.9, P.core ? 0.75 : 0.45], [1, 0.9]]),
     });
   }
   drawPart(ctx, which) {
@@ -184,7 +185,7 @@ class Smear {
     at(0);
     const L = 4, tx = -n[1] * L, ty = n[0] * L, sx = n[0] * L * which, sy = n[1] * L * which; // this half of the plane
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + sx, ty + sy); ctx.lineTo(-tx + sx, -ty + sy); ctx.lineTo(-tx, -ty); ctx.closePath(); ctx.clip();
-    const th = this.th, sd = this.seed, g = this.grads(ctx, ta, ha), pf = this.pf, m = this.seg, cr = (r0, t0, s0, f = pf, a0 = ta) => crescent(ctx, a0, ha, r0, t0, s0, f, true, m);
+    const P = this.pal, th = this.th, sd = this.seed, g = this.grads(ctx, ta, ha), pf = this.pf, m = this.seg, cr = (r0, t0, s0, f = pf, a0 = ta) => crescent(ctx, a0, ha, r0, t0, s0, f, true, m);
     at(1.5); // a hairline bed under the bright band (bright floors)
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = al;
     ctx.fillStyle = g.bed; cr(1, th * 0.3, sd + 1); ctx.fill();
@@ -197,7 +198,7 @@ class Smear {
     ctx.fillStyle = g.edge; cr(1, th * 0.26, sd + 1); ctx.fill();
     ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al * fxK();
     ctx.fillStyle = g.rim; cr(1.045, 0.055, sd); ctx.fill();
-    ctx.fillStyle = g.hot; cr(1.0, Math.min(0.04, th * 0.06), sd + 2, prof, ta + (ha - ta) * 0.5); ctx.fill(); // the white-hot line on the leading edge (a pixel or two)
+    ctx.fillStyle = g.hot; cr(1.0, P.core ? 0.026 : Math.min(0.04, th * 0.06), sd + 2, prof, ta + (ha - ta) * 0.5); ctx.fill(); // the white-hot line on the leading edge (a pixel or two)
     ctx.restore();
   }
   draw(ctx) { this.drawPart(ctx, 1); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; }
@@ -684,9 +685,9 @@ function slash(p, a, range, arc, P, k, side, fx, fin, n, big) { // (a big blow, 
     th: Math.min(0.74, (axe ? 0.7 : scythe ? 0.52 : 0.64) * (0.88 + 0.12 * kk) * (fl ? 0.85 : 1) * (big ? 1.08 : 1)), span: 0.95, pf: full, ...pivot(p, a) });
   contacts(p, a, range, arc, P, k, { a0: side * h, a1: -side * h, sweep, slant: side * 0.3 });
   if (P.blood) after(sweep * 0.55, () => { // blood flung off the edge along the swing: dark drops on gravity
-    for (let i = 0; i < fxN(big ? 12 : 6); i++) {
-      const q = side * h * (1 - 2 * rand(0.35, 1)), [x, y, z] = S.tileAt(q), d = a + q - side * Math.PI / 2, v = rand(1.5, 4);
-      spawn({ type: 'spark', x, y, z, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: rand(10, 70), g: 420, drag: 1.4, life: rand(0.3, 0.55), size: rand(1, 1.7), len: 7, ramp: ['#ff5060', '#c01a2e', '#7a101c', '#3a0408'], add: false });
+    for (let i = 0; i < fxN(big ? 16 : 8); i++) {
+      const q = side * h * (1 - 2 * rand(0.2, 1)), [x, y, z] = S.tileAt(q), d = a + q - side * Math.PI / 2 + rand(-0.3, 0.3), v = rand(1.8, 4.6);
+      spawn({ type: 'spark', x, y, z, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: rand(20, 90), g: 440, drag: 1.2, life: rand(0.35, 0.6), size: rand(1.3, 2.2), len: 6, ramp: ['#ff6070', '#d01828', '#7a0c18', '#3a0408'], add: false });
     }
   });
 }
@@ -716,16 +717,127 @@ function palm(p, a, range, P, k, side, big) {
   addFx(new Front(p, a, range, P, k, { lat, big }));
   contacts(p, a, range, 1.4, P, k, { delay: 0.04, dir: a, round: true });
 }
-function slam(p, a, range, P, k) { // the Slime Lord comes down with his whole body: an ooze splash, no weapon
-  const d = range * 0.55, x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
+// A flurry of fists (the Monk's multi-hit blows): each blow a short straight streak from the fist and a 4-point impact
+// star on the foe (white core, saffron rim, ~10 px), alternating left and right; the finisher's star twice the size,
+// with a shock ring round it. No palm front, no puffs: the rapid knocks are the whole look.
+/** a crisp 4-point flare (whole-pixel spikes the soft star sprite can't give at 10 px): long across, a little shorter up */
+function flare4(ctx, x, y, R, col, a, rot = 0) {
+  if (R <= 0.5 || a <= 0.01) return;
+  const c = Math.cos(rot), s = Math.sin(rot), w = R * 0.17, P = (u, v) => ctx.lineTo(x + u * c - v * s, y + u * s + v * c);
+  ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath();
+  P(R, 0); P(w, w); P(0, R * 0.8); P(-w, w); P(-R, 0); P(-w, -w); P(0, -R * 0.8); P(w, -w); ctx.closePath(); ctx.fill();
+}
+class Knock {
+  constructor(p, a, at, P, j, big, delay) {
+    const [ox, oy, oz] = castOrigin(p, a), sd = j % 2 ? -1 : 1, lat = big ? 0 : sd * 0.12;
+    const H = at.c ? bodyH(at.c) : 44;
+    Object.assign(this, { p, a, P, big, t: -delay, add: false, fired: false, c: at.c, x: at.x, y: at.y, z: clamp(H * 0.55, 14, 48) + (big ? 0 : rand(-6, 6)),
+      fx: ox - p.x - Math.sin(a) * lat, fy: oy - p.y + Math.cos(a) * lat, fz: clamp(oz, 16, 40), sl: big ? 0 : sd * rand(6, 10), rot: rand(-0.25, 0.25), life: big ? 0.28 : 0.14, hit: 0.03 });
+    const [vx, vy] = scr(a + Math.PI / 2), vl = Math.hypot(vx, vy) || 1;
+    this.nx = vx / vl; this.ny = vy / vl;
+  }
+  pts() { // the fist (world px) and the impact point on the foe
+    const ix = isoX(this.x, this.y) + this.nx * this.sl, iy = isoY(this.x, this.y) - this.z + this.ny * this.sl * 0.5;
+    const fx = isoX(this.p.x + this.fx, this.p.y + this.fy), fy = isoY(this.p.x + this.fx, this.p.y + this.fy) - this.fz;
+    return [fx + (ix - fx) * 0.3, fy + (iy - fy) * 0.3, ix, iy];
+  }
+  update(dt) {
+    this.t += dt;
+    if (this.t >= this.hit && !this.fired) {
+      this.fired = true;
+      if (this.c && !this.c.dead) { this.x = this.c.x; this.y = this.c.y; }
+      sparks(this.x, this.y, this.z, this.a, fxN(this.big ? 8 : 3), this.P, 0.8, this.big ? 1.2 : 0.6, this.big ? 1.2 : 0.8);
+      if (this.big) camera.shake(1.5);
+    }
+    if (this.t >= this.hit && this.t < this.hit + 0.05) light(this.x, this.y, this.big ? 1.6 : 1, this.big ? 0.7 : 0.4, this.z, this.P.glow);
+    return this.t < this.hit + this.life;
+  }
+  draw(ctx) {
+    const t = this.t, P = this.P;
+    if (t < 0) return;
+    const [sx, sy, ix, iy] = this.pts(), dx = ix - sx, dy = iy - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+    if (t < this.hit + 0.05) { // the fist's streak: a straight dart, its head at the fist, thick at the head
+      const hp = easeOut3(Math.min(1, t / this.hit)), tp = Math.max(0, hp - 0.6), fa = 1 - smooth(this.hit, this.hit + 0.05, t), W = this.big ? 4 : 2.6;
+      const hx = sx + dx * hp, hy = sy + dy * hp, tx = sx + dx * tp, ty = sy + dy * tp, nx = -uy, ny = ux;
+      const dart = (w, oy) => { ctx.beginPath(); ctx.moveTo(tx, ty + oy); ctx.lineTo(hx + nx * w - ux * w, hy + ny * w - uy * w + oy); ctx.quadraticCurveTo(hx + ux * w * 0.8, hy + uy * w * 0.8 + oy, hx - nx * w - ux * w, hy - ny * w - uy * w + oy); ctx.closePath(); };
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.35 * fa; ctx.fillStyle = P.dark; dart(W * 0.8, 1.5); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75 * fa * fxK(); ctx.fillStyle = P.rim; dart(W, 0); ctx.fill();
+      ctx.globalAlpha = 0.9 * fa * fxK(); ctx.fillStyle = P.edge; dart(W * 0.4, 0); ctx.fill();
+    }
+    const u = t - this.hit;
+    if (u >= 0) {
+      const g = easeOut3(Math.min(1, u / 0.03)), f = 1 - smooth(0.03, this.life, u), R = (this.big ? 22 : 11) * (0.55 + 0.45 * g) * (1 - 0.25 * (1 - f));
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, ix, iy, R * 0.8, P.rim, 0.25 * f);
+      flare4(ctx, ix, iy, R * 1.25, P.rim, 0.9 * f * fxK(), this.rot);
+      flare4(ctx, ix, iy, R * 0.7, '#fff4dc', 0.95 * f * fxK(), this.rot);
+      if (this.big) { // the finisher's shock ring
+        const q = easeOut3(Math.min(1, u / 0.13)), f2 = 1 - smooth(0.05, 0.26, u), r = 6 + 22 * q;
+        if (f2 > 0) for (const [op, col, a, lw, o] of [['source-over', P.dark, 0.3, 3, 1], ['lighter', P.rim, 0.85 * fxK(), 2, 0], ['lighter', P.edge, 0.55 * fxK(), 1, 0]]) {
+          ctx.globalCompositeOperation = op; ctx.globalAlpha = a * f2; ctx.strokeStyle = col; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.ellipse(ix, iy + o, r, r * 0.62, Math.atan2(uy, ux) * 0.25, 0, TAU); ctx.stroke();
+        }
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+  drawCore(ctx) {
+    const u = this.t - this.hit;
+    if (u < 0 || u > 0.05) return;
+    const [, , ix, iy] = this.pts();
+    hot(ctx, ix, iy, this.big ? 4 : 2.5, '#ffffff', 0.9 * (1 - u / 0.05));
+    ctx.globalAlpha = 1;
+  }
+}
+function fists(p, a, range, arc, P, k, i, n, fin) {
+  const w = p.world;
+  if (!w) return;
+  const list = coneTargets(w, p.team, p.x, p.y, a, range + 0.25, arc / 2).filter((c) => !c.dead).sort((u, v) => Math.hypot(u.x - p.x, u.y - p.y) - Math.hypot(v.x - p.x, v.y - p.y));
+  const c = list[0], at = c ? { c, x: c.x, y: c.y } : { c: null, x: p.x + Math.cos(a) * range * 0.7, y: p.y + Math.sin(a) * range * 0.7 };
+  const per = fin ? 1 : n <= 3 ? 2 : 1;
+  for (let s = 0; s < per; s++) addFx(new Knock(p, a, at, P, i * 2 + s, fin, s * 0.042));
+}
+// The Slime Lord comes down with his whole body: a flat sheet of goo spreads 1.2 tiles from where he lands, its edge a
+// squashed blue wave crest (a dark lip under it, a wet glint along its far side), droplets thrown out on arcs.
+class GooWave {
+  constructor(x, y, R, P) { Object.assign(this, { x, y, R, P, t: 0, dur: 0.62, add: false, seed: rand(50) }); }
+  update(dt) { this.t += dt; return this.t < this.dur; }
+  path(ctx, X, Y, r, oy = 0, crest = 0) { // crest > 0: a band whose thickness swells toward the front (screen down)
+    ctx.beginPath();
+    const rr = (q) => r * (1 + 0.1 * noise1(q * 2.2, this.seed) + 0.03 * Math.sin(q * 5 + this.t * 9));
+    for (let i = 0; i <= 32; i++) { const q = (i / 32) * TAU, R = rr(q); ctx.lineTo(X + Math.cos(q) * R, Y + Math.sin(q) * R * ISO + oy); }
+    if (crest) for (let i = 32; i >= 0; i--) { const q = (i / 32) * TAU, R = rr(q) - crest * (0.6 + 0.4 * Math.sin(q)); ctx.lineTo(X + Math.cos(q) * R, Y + Math.sin(q) * R * ISO + oy - crest * 0.5); }
+    ctx.closePath();
+  }
+  draw(ctx) {
+    const t = this.t, g = easeOut3(Math.min(1, t / 0.34)), f = 1 - smooth(0.3, this.dur, t), P = this.P, X = isoX(this.x, this.y), Y = isoY(this.x, this.y);
+    if (f <= 0) return;
+    const r = this.R * R2PX * (0.25 + 0.75 * g), cw = Math.max(3, r * 0.16 * (1 - 0.4 * g));
+    onFloor(ctx, this.x, this.y, this.R + 0.2, () => {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.32 * f; ctx.fillStyle = P.film; this.path(ctx, X, Y, r - cw * 0.5); ctx.fill(); // the thin sheet left behind
+      if (g > 0.35) { ctx.globalAlpha = 0.35 * f; ctx.strokeStyle = P.mid; ctx.lineWidth = 1.5; this.path(ctx, X, Y, r * 0.62); ctx.stroke(); } // a ripple trailing it
+      ctx.globalAlpha = 0.5 * f; ctx.strokeStyle = P.dark; ctx.lineWidth = 2; this.path(ctx, X, Y, r, 1.5); ctx.stroke(); // the lip's shadow
+      ctx.globalAlpha = 0.75 * f; ctx.fillStyle = P.mid; this.path(ctx, X, Y, r, 0, cw * 1.6); ctx.fill(); // the crest, fatter in front
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5 * f * fxK(); ctx.strokeStyle = P.rim; ctx.lineWidth = Math.max(1, cw * 0.4); this.path(ctx, X, Y, r - cw * 0.3, -cw * 0.55); ctx.stroke();
+      ctx.globalAlpha = 0.75 * f * fxK(); ctx.strokeStyle = P.edge; ctx.lineWidth = 1; // the wet glint on the far side
+      ctx.beginPath(); ctx.ellipse(X, Y - cw * 0.7, r * 0.96, r * ISO * 0.96, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+function slam(p, a, range, P, k) {
+  const d = range * 0.55, x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d, G2 = { ...P, film: mixHex(P.body, '#000000', 0.2) };
   after(0.05, () => {
     if (!p.world || !p.world.map.isFloor(x, y)) return;
-    dustRing(x, y, 0.8 * k, P, 6);
-    for (let i = 0; i < fxN(10); i++) { const q = rand(TAU), s = rand(1, 3); spawn({ type: 'ember', x, y, z: 6, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(60, 160), g: 380, drag: 0.6, life: rand(0.35, 0.6), size: rand(1, 1.8), ramp: P.spark, add: true, seed: rand(TAU) }); }
-    spawn({ type: 'pop', x, y, z: 1, size: 4, size1: 0.9 * R2PX, life: 0.35, w: 3, ramp: [P.edge, P.glow], add: true });
+    addFx(new GooWave(x, y, 1.2 * Math.min(1.2, k), G2), 'ground');
+    for (let i = 0; i < fxN(14); i++) { // droplets on arcs
+      const q = rand(TAU), s = rand(1.6, 3.6);
+      spawn({ type: 'spark', x: x + Math.cos(q) * 0.2, y: y + Math.sin(q) * 0.2, z: 4, vx: Math.cos(q) * s, vy: Math.sin(q) * s, vz: rand(70, 150), g: 420, drag: 0.5, life: rand(0.4, 0.65), size: rand(2, 3), len: 2.5, ramp: [P.edge, P.rim, P.mid, P.body], add: false });
+    }
+    light(x, y, 2, 0.5, 6, P.glow);
     camera.shake(2 + k);
   });
-  contacts(p, a, range, 1.4, P, k, { delay: 0.05, dir: a, round: true });
 }
 function thrust(p, a, range, P, k, side, lance, n, i) {
   const lat = n > 1 ? side * (0.06 + 0.05 * (i % 3)) : 0, jit = n > 1 && i < n - 1 ? rand(-0.06, 0.06) : 0;
@@ -743,6 +855,7 @@ function meleeHook(p, a, range, arc, fx, E, i, sk, el) {
   switch (fx) {
     case 'smash':
       if (cls === 'slime_lord') slam(p, a, range, P, k);
+      else if (cls === 'monk' && n > 1) fists(p, a, range, arc, P, k, i, n, fin);
       else if (cls === 'monk' || cls === 'totem_master' || cls === 'lancer' || cls === 'rogue') palm(p, a, range, P, k * (big ? 1.25 : 1), side, big);
       else smash(p, a, range, P, k * (big ? 1.15 : 1), side, !!m.exp);
       break;

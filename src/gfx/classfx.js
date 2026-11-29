@@ -105,8 +105,8 @@ export const CLASS_THEMES = THEMES;
 
 /** Glow that hugs the hero for a moment after each cast, brighter and bigger at higher skill ranks. */
 class HeroGlow {
-  constructor(p, c, k, dur) { Object.assign(this, { p, c, k, t: 0, dur }); }
-  update(dt) { this.t += dt; if (this.p.dead) return false; if (chance(dt * 30 * this.k)) rise(this.p.x, this.p.y, 6, chance(0.5) ? this.c[0] : this.c[1], this.k * 0.7, 0.35); return this.t < this.dur; }
+  constructor(p, c, k, dur, motes = true) { Object.assign(this, { p, c, k, t: 0, dur, motes }); }
+  update(dt) { this.t += dt; if (this.p.dead) return false; if (this.motes && chance(dt * 30 * this.k)) rise(this.p.x, this.p.y, 6, chance(0.5) ? this.c[0] : this.c[1], this.k * 0.7, 0.35); return this.t < this.dur; }
   draw(ctx) { // a soft breath over the body, the bright part where the spell left the weapon (gfx/heldart.js castOrigin)
     const f = 1 - this.t / this.dur, px = isoX(this.p.x, this.p.y), py = isoY(this.p.x, this.p.y) - 26, s = 26 * this.k * (1 + Math.sin(G.time * 12) * 0.08);
     const [ox, oy, oz] = castOrigin(this.p, this.p.facing), tx = isoX(ox, oy), ty = isoY(ox, oy) - oz;
@@ -132,11 +132,11 @@ export function classCastFx(p, sk, L, tx, ty) {
   // buffs, heals, summons and curses have their own cast moment (gfx/spellfx_aura.js): the flourish only whispers under it
   // (and a melee swing's smear is the brightest thing in it: no floor rings or columns under every blow)
   const on = spellOn(), own = on && (sk.kind === 'buff' || sk.kind === 'heal' || sk.kind === 'summon' || sk.kind === 'curse' || sk.kind === 'melee');
-  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? (sk.kind === 'melee' ? 0.3 : 0.2) : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
+  const n = Math.round((6 + L * 0.9) * (G.touch ? 0.55 : 1) * (shot ? 0.35 : own ? 0.2 : 0.55)); // (the flourish stays small: the hero must never vanish behind his own cast)
   const [ox, oy, oz] = castOrigin(p, Math.atan2(ty - p.y, tx - p.x)); // the flourish leaves the weapon, not the chest
   lift = Math.max(0, oz - 24); T.fx(ox, oy, n, k, 'cast', E); lift = 0;
   const g = p._classGlow;
-  if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12));
+  if (g && g.t < g.dur) { g.t = 0; g.k = Math.max(g.k, k); g.motes = !own; } else addEffect(p._classGlow = new HeroGlow(p, T.c, k, 0.45 + tier * 0.12, !own)); // (no rising motes where a spell family draws the cast)
   // (shots, beams and chains flare at the weapon instead: no rings on the floor under him)
   if (tier >= 1 && !shot && !own) addEffect(new Ring(p.x, p.y, 0.1, 0.9 + tier * 0.3, 0.45, T.c[0], 2 + tier));
   const bard = p.classId === 'bard'; // the Bard's ranks show on his notes and staves instead of a bloom over him
@@ -155,7 +155,7 @@ export function classHitFx(p, tgt, skId, el) {
   const T = THEMES[p.classId] || DEF, L = (p.char && p.char.skills[skId]) || 1, tier = tierOf(L), k = 0.8 + tier * 0.15;
   const E = T.el ? elem(el) : { glow: T.c[0], core: T.c[1], dark: T.c[2] };
   const melee = spellOn() && SKILLS[skId]?.kind === 'melee'; // (the melee family draws each contact: a few motes only)
-  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1) * (melee ? 0.4 : 1)), k, 'hit', E);
+  T.fx(tgt.x, tgt.y, Math.round((3 + tier * 2) * (G.touch ? 0.6 : 1) * (melee ? 0.25 : 1)), k, 'hit', E);
 }
 
 // ===================================================================== the Lancer's energy lance

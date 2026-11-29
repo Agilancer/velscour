@@ -417,3 +417,36 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
     - effects must read at room scale;
     - everything stays on walkable floor;
     - no UI-like shapes.
+- **Round 2:** both critics rejected it narrowly, at 7.5/10 each.
+  - Per-family scores:
+    - the veteran gave melee 7.5, aura 7, missile 8 and ground 7;
+    - the designer gave melee 7.5, aura 8, missile 7 and ground 7.
+  - Both said they would approve once the last few items were fixed.
+  - They praised:
+    - Smite's crescent and holy shaft;
+    - the Crusade cross;
+    - Rain of Arrows: its telegraph closes, the volley lands, and the shafts stick;
+    - the Rocket Launcher's billow;
+    - Prism Bolt;
+    - Shield Wall's shields, Rebirth's pillar and the Tesla Coil strike;
+    - the Furious Charge after-images.
+  - Melee problems:
+    - Fist of Fury had no readable blows;
+    - Body Slam was a small splash plus the old ring;
+    - Executioner's blood fan had no value structure.
+  - Aura problems:
+    - the dragon transforms: doubled wings on the Dragon Knight, a neon helix, and Dragonsoul sharing his emblem;
+    - a white blowout on heals;
+    - Windrunner's ribbons;
+    - the shields all facing the camera;
+    - Smoke Grenade's cotton-ball puffs.
+  - Missile problems:
+    - invisible bullet tracers;
+    - goo bolts reading as saucers;
+    - crows without a bird silhouette.
+  - Area-spell problems:
+    - Acid Geyser reading as pins;
+    - Fissure and Earthquake too low in contrast;
+    - Slime Pool painting over a near wall;
+    - Spear Rain's telegraph and impacts;
+    - Bone Prison not enclosing its target.

@@ -908,7 +908,8 @@ export function drawParticles(ctx, vr, emissive = false) {
       default:
         ctx.globalAlpha = p.type === 'blood' ? 1 : 1 - k * 0.6;
         ctx.fillStyle = p.color;
-        ctx.fillRect(px - size / 2, py - size / 2, size, size);
+        if (size > 2.4) { ctx.beginPath(); ctx.arc(px, py, size / 2, 0, TAU); ctx.fill(); } // (big dots round: square chips read as confetti)
+        else ctx.fillRect(px - size / 2, py - size / 2, size, size);
     }
   }
   ctx.globalAlpha = 1;

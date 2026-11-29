@@ -9,7 +9,7 @@ This note lets a fresh session pick up the spell-effects work cold.
 | Part | State | PRs |
 |---|---|---|
 | Phase 1: research, 60 new effects, 5 new abilities, spells leave the weapon tip | **Done.** Both critics approved in round 4 (8/10 each). | [#307](https://github.com/Agilancer/velscour/pull/307), [#308](https://github.com/Agilancer/velscour/pull/308) (merged) |
-| Phase 2: better looks for every class's abilities, by visual family | **Built and merged.** Critic round 1: both rejected at 6.5/10 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Round 2 fixes under way. Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
+| Phase 2: better looks for every class's abilities, by visual family | **Built and merged.** Critic rounds: round 1 rejected at 6.5/10, round 2 rejected narrowly at 7.5/10 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Round 3 fixes under way. Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
 
 Phase 2 is split into four families, one file each, all registered in `src/gfx/spellfx_all.js`:
 
