@@ -15,6 +15,7 @@
 //      areaTick(ar, dt) / areaDraw(ctx, ar)  zones, wall segments and cyclones: true = the default look skipped
 //      wall(p, segs, info)      a wall was raised (segs: its Area segments)
 //      delayedTick(d, dt) / delayedDraw(ctx, d)  a telegraphed blast (Meteor ...): true = default skipped
+//      rainStart(rn)            a rain's first drawn frame (its telegraph starts on the cast frame)
 //      rainDraw(ctx, rn, f, x, y)  one falling piece of a rain: true = drawn here
 //      erupt(fs, x, y)          one step of a fissure: true = default skipped
 //      strike(x, y, E, p, i)    one strike of a strike skill: true = default skipped
@@ -31,7 +32,7 @@ export const SHAPES = {}; // projectile looks by fx name: { draw(ctx, x, y, a, s
 export const HOOKS = { blast: [], death: [], status: [], foe: [], elite: [], area: [], delayed: [], chain: [], hit: [],
   // the families every class shares (phase 2: docs/SPELL_FX.md "Every ability"): a skill's own handler of the same name
   // is asked first (fxGen), then these, then the game's default look
-  melee: [], buffCast: [], aura: [], heal: [], summonCast: [], leapTick: [], dashTick: [], dashHit: [], nova: [], erupt: [], rainDraw: [], strike: [], curse: [], blink: [] };
+  melee: [], buffCast: [], aura: [], heal: [], summonCast: [], leapTick: [], dashTick: [], dashHit: [], nova: [], erupt: [], rainStart: [], rainDraw: [], strike: [], curse: [], blink: [] };
 
 /** the handlers of a skill (object or id), or null */
 export function spellOf(sk) {

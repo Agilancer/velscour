@@ -260,7 +260,7 @@ const shaftSprite = colourSprites(24, 64, (x, r, g, b) => {
   }
 });
 const dustPuff = (x, y, s = 1, vx = 0, vy = 0, a = 0.38, ramp = DUST) => spawn({ type: 'puff', x, y, z: rand(0, 3), vx, vy, vz: rand(4, 14), drag: 3, life: rand(0.4, 0.75), size: 3 * s, size1: 8 * s, ramp, alpha: a, v: randi(0, 3), rot: rand(TAU), sq: 0.6 });
-const chip = (x, y, cols, vx = 0, vy = 0, up = 1) => spawn({ type: 'flake', x, y, z: 2, vx: vx + rand(-0.6, 0.6), vy: vy + rand(-0.6, 0.6), vz: rand(60, 130) * up, g: 520, life: rand(0.35, 0.6), size: rand(1.1, 1.9), long: 1, ramp: cols, rot: rand(TAU), vr: rand(-14, 14) });
+const chip = (x, y, cols, vx = 0, vy = 0, up = 1) => spawn({ type: 'flake', x, y, z: 2, vx: vx + rand(-0.6, 0.6), vy: vy + rand(-0.6, 0.6), vz: rand(60, 130) * up, g: 520, life: rand(0.35, 0.6), size: rand(1.1, 1.9), long: 1, ramp: cols.slice(0, 3), rot: rand(TAU), vr: rand(-14, 14) });
 const mote = (x, y, z, cols, vz = 26, life = 0.9) => spawn({ type: 'ember', x, y, z, vx: rand(-0.15, 0.15), vy: rand(-0.15, 0.15), vz: vz * rand(0.6, 1.3), drag: 1, life: life * rand(0.7, 1.2), size: rand(0.6, 1), ramp: cols, add: true, fl: 9, seed: rand(9) });
 const drop = (x, y, col, vx, vy, vz = 70) => spawn({ type: 'dot', x, y, z: 3, vx, vy, vz: vz * rand(0.6, 1.3), g: 420, life: rand(0.35, 0.6), size: rand(1.2, 1.9), color: col });
 const pop = (x, y, s, ramp, w = 1.2) => spawn({ type: 'pop', x, y, z: 1, life: 0.28, size: s, size1: s * 3, ramp, add: true, w });
@@ -1130,7 +1130,7 @@ function nadoTick(ar, dt) {
   if (V.dust && Math.random() < dt * 16) { const q = rand(TAU), [x, y] = at(ar.x, ar.y, q, ar.r * rand(0.6, 1)); dustPuff(x, y, 1.2, -Math.sin(q) * 2.6, Math.cos(q) * 2.6, 0.36, V.dusty ? litDust() : V.dust); }
   if ((V.chips || V.flakes || V.blades) && Math.random() < dt * 10) { // debris riding up the funnel
     const q = rand(TAU);
-    spawn({ type: 'flake', x: ar.x, y: ar.y, z: rand(0, 10), life: rand(0.7, 1.1), size: V.flakes ? rand(0.9, 1.4) : rand(1.1, 1.8), long: V.flakes ? 1.2 : 1.5, ramp: V.flakes ? ['#ffffff', '#d8f0ff'] : Math.random() < 0.5 ? ['#7a8a3a', '#5a6a2a'] : rocks().slice(1), rot: rand(TAU), vr: rand(-12, 12), alpha: 0.9,
+    spawn({ type: 'flake', x: ar.x, y: ar.y, z: rand(0, 10), life: rand(0.7, 1.1), size: V.flakes ? rand(0.9, 1.4) : rand(1.1, 1.8), long: V.flakes ? 1.2 : 1.5, ramp: V.flakes ? ['#ffffff', '#d8f0ff'] : Math.random() < 0.5 ? ['#7a8a3a', '#5a6a2a'] : rocks().slice(1, 3), rot: rand(TAU), vr: rand(-12, 12), alpha: 0.9,
       vortex: { owner: ar, angle: q, omega: 8, radius: ar.r * 0.35, radial: ar.r * 0.5, rise: g.H * 0.9 } });
   }
   if (V.wisps && Math.random() < dt * 8) spawn({ type: 'ember', x: ar.x, y: ar.y, z: rand(5, 30), life: rand(0.6, 1), size: rand(0.7, 1.1), ramp: [GHOST.hot, GHOST.lit, GHOST.body], add: true, fl: 8, seed: rand(9), vortex: { owner: ar, angle: rand(TAU), omega: 6, radius: ar.r * 0.4, radial: ar.r * 0.5, rise: g.H } });
@@ -1846,6 +1846,7 @@ class RainFx {
     done(ctx);
   }
 }
+function rainStart(rn) { const K = rainKind(rn); if (K && !rn._g) rn._g = dual(new RainFx(rn, K)); return false; }
 function rainDraw(ctx, rn, f, x, y) {
   const K = rainKind(rn);
   if (!K) return false;
@@ -2034,5 +2035,5 @@ export const DEFS = {
     'ranger:Falling Stars': { blast: rainImpact('light') },
     'carrion_witch:Moonfall Cataclysm': { blast: rainImpact('shadow') },
   },
-  hooks: { nova: [novaHook], area: [areaHook], erupt: [eruptHook], rainDraw: [rainDraw], strike: [strikeHook], blast: [blastHook] },
+  hooks: { nova: [novaHook], area: [areaHook], erupt: [eruptHook], rainStart: [rainStart], rainDraw: [rainDraw], strike: [strikeHook], blast: [blastHook] },
 };
