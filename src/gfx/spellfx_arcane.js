@@ -262,7 +262,7 @@ class Singularity {
   /** the Doppler ramp across the disc (local x): blue-white where it comes at us, violet, then a dim magenta going away */
   dopGrad(ctx, R) {
     const g = ctx.createLinearGradient(-R * this.spin, 0, R * this.spin, 0);
-    g.addColorStop(0, 'rgba(232,252,255,0.95)'); g.addColorStop(0.22, 'rgba(70,220,255,0.85)'); g.addColorStop(0.55, 'rgba(138,120,255,0.5)'); g.addColorStop(1, 'rgba(232,58,196,0.32)');
+    g.addColorStop(0, 'rgba(150,236,255,0.85)'); g.addColorStop(0.22, 'rgba(60,205,255,0.8)'); g.addColorStop(0.55, 'rgba(138,120,255,0.5)'); g.addColorStop(1, 'rgba(232,58,196,0.32)');
     return g;
   }
   /** the accretion disc seen nearly edge on (rings and bands foreshortened): its far half behind the hole or its near half over it */
@@ -277,7 +277,7 @@ class Singularity {
       ctx.setLineDash([rr * 0.42, rr * 0.3]); ctx.lineDashOffset = -t * 70 * this.spin * (1.6 - b * 0.2); // streaks of gas flowing round
       ctx.lineWidth = w * 0.35; ctx.globalAlpha = 0.45 * s; ctx.beginPath(); ctx.arc(0, 0, rr - w * 0.2, q0, q0 + Math.PI); ctx.stroke(); ctx.setLineDash([]);
     }
-    ctx.lineWidth = 2; ctx.globalAlpha = s; // the white-hot inner edge
+    ctx.lineWidth = 1.6; ctx.globalAlpha = 0.75 * s; ctx.strokeStyle = DOP_HOT; // the white-hot inner edge (a pixel or two)
     ctx.beginPath(); ctx.arc(0, 0, rin, q0, q0 + Math.PI); ctx.stroke();
     ctx.restore();
   }
