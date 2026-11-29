@@ -377,6 +377,19 @@ The families live in four files:
   - flapping crows, spinning steel and tumbling rocks.
 - **`spellfx_ground.js`:** novas by element, plus the zones, fissures, rains, strikes, cyclones, non-fire walls and
   eruptions that have no bespoke look.
+- **Phase 2b, the families that still drew plain looks** (new hooks `orbit`, `trap`, `trapSpring`, `corpse`,
+  `beamTick`, `beamDraw`, `coneDraw` and `beamHit`, plus the existing `blink` and `chain`):
+  - **`spellfx_orbit.js`** (+ `_orbit_links.js`):
+    - orbiting weapons as physical objects with material smears, split in front of and behind the hero by depth:
+      tumbling femurs, leaning lances, spirit wisps, the Death Knight's blades, goo orbs, a prayer-bead mala, fire wheels;
+    - blinks: the hero's own silhouette peels away in bands and draws back in at the arrival;
+    - non-lightning chains: a spirit tether leaping target to target.
+  - **`spellfx_trap.js`** (+ `_trap_gore.js`, `_trap_breath.js`):
+    - traps with set, arm and spring beats in the class colour: a bear trap, a fire pot, paper blast tags, mines;
+    - corpse blasts: the corpse swells and bursts (fire and bone), or bloats into a plague cloud;
+    - channelled beams and breath cones without a bespoke look: a miasma, prism bands, a sludge rope.
+  - Untouched on purpose: Wyrm Coil's 3D wyrms, the Lancer's shields, the boomerangs, the Bard's notes, the Astronomer's
+    cosmos, and the Ninja's Iaido and Grappling Hook (his signature, `game/ninja.js`).
 
 `tools/tests/spellfx.js skills` steps the hero into reach for melee casts, and `SPELLFX=0` shoots the plain looks for
 before/after sheets.
@@ -450,3 +463,49 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
     - Slime Pool painting over a near wall;
     - Spear Rain's telegraph and impacts;
     - Bone Prison not enclosing its target.
+- **Round 3:** the veteran approved at 8/10; the designer rejected narrowly at 7.8/10 and said he would approve
+  once the top three were fixed.
+  - Per-family scores:
+    - the veteran gave melee 8, aura 8.5, missile 7.5 and ground 8;
+    - the designer gave melee 8, aura 8, missile 7.5 and ground 7.5.
+  - They praised:
+    - Smite, Sweep, Deep Freeze and Bone Prison (both critics' best five);
+    - Heaven's Fury, Glacial Advance and Prism Bolt;
+    - True Dragon Form and Dragonsoul, now distinct;
+    - the monsters' telegraphs.
+  - Fixed since round 2:
+    - Body Slam;
+    - the dragon transforms;
+    - the heal blowout;
+    - the goo comets;
+    - Fissure;
+    - Slime Pool's wall leak;
+    - Spear Rain's impacts;
+    - Bone Prison.
+  - Still to fix (round 4):
+    - Crow Swarm: a violet floor wash, no birds (the designer's first item; worse than round 2);
+    - Executioner: a flat slab, empty third frame;
+    - Earthquake: dark on dark, no light;
+    - Burst Fire's tracers;
+    - Acid Geyser, which reads as ice;
+    - Razor Tornado: a grey funnel;
+    - Windrunner's scribble;
+    - Smoke Grenade's separate puffs;
+    - Spear Rain's faint, cold telegraph;
+    - Slime Ball's pill and Slime Pool's flat disc;
+    - Leap Attack's landing;
+    - Fist of Fury's knuckles;
+    - Lance Jab's thin line.
+- **Round 4 (with phase 2b):** **both critics approved**, at 8/10 each.
+  - Per-family scores:
+    - the veteran gave melee 8, aura 8.5, missile 8, ground 7.5, orbit 8.5 and trap 7.5;
+    - the designer gave melee 8.2, aura 8.2, missile 8, ground 7.8, orbit 8.3 and trap 7.6.
+  - Both rated these the best: Orbiting Prayer Beads, Art of the Fire Wheels, Bone Storm, Earthquake's lit cracks, the trap props and Spirit Walk.
+  - Fixed from round 3: Crow Swarm's birds, Burst Fire's tracers, Windrunner, the smoke volume, Slime Ball, Leap Attack's landing, Fist of Fury and Lance Jab.
+  - Below their bar, for the polish round:
+    - Razor Tornado: still a grey funnel, no blades;
+    - Sludge Beam: a matte hose;
+    - Pestilent Spray: shapeless haze;
+    - Executioner: an empty third frame;
+    - the four trap explosions: one shared fireball;
+    - Acid Geyser: still glassy.

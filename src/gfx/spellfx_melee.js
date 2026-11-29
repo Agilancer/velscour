@@ -2,15 +2,15 @@
 // crescent pivoting near the weapon, its inner edge at the hand and its outer edge swept through the foe, fat most of its
 // length, held ~60 ms, then its tail chases the head as it fades; normal-blend bands (a thin body, a denser mid band, the
 // bright leading edge) so it reads on any floor, faint speed lines in its own hue, the rim in the class's accent. Physical
-// blows are warm steel (Barbarian ember, Monk saffron, Paladin gold, Dragoon steel rims), blood a dark red ramping to a hot
-// red edge and flinging drops, elements their own colour (blue is cold only); its far half sorts behind the hero, and as
+// blows are warm steel (Barbarian ember, Monk saffron, Paladin gold, Dragoon steel rims), blood near-black crimson with a
+// crimson mid-tone and a 2 px hot lip (drops fanned on the hit, a floor splat, a dark crescent after-image), elements their own colour (blue is cold only); its far half sorts behind the hero, and as
 // the edge passes each foe a thin cut flashes across it and sparks fly. Smashes come down overhead into cracked floor and
-// a dust ring (holy ones raise a gold shaft and cross-glint), palms push a shock front (a Monk's flurry lands rapid
-// 4-point impact stars from fist streaks instead), the Slime Lord's slam spreads a goo wave, thrusts fire a lance streak, spins
+// a dust ring (holy ones raise a gold shaft and cross-glint), palms push a shock front (a Monk's flurry shoots knuckle
+// streaks into a small held flash and a broken pop ring instead), the Slime Lord's slam spreads a goo wave, thrusts fire a 3 px spear streak with a tip glint, spins
 // draw one full ring, claws rake three times, jaws snap; flurries alternate sides, quick, the finisher biggest. Dashes and
 // leaps leave 3-4 after-images (rims of the hero's own art in the class tint, 30 ms apart, fading fast, the oldest
-// stretched), speed lines, a scuff and dust at the push-off and a skid at the stop; a leap lands with a ring run out to its
-// blast radius, dust and a bump (its cracks are the blast hooks': spellfx_fire.js groundSlam).
+// stretched), speed lines, a scuff and dust at the push-off and a skid at the stop; a leap lands like a small quake: a crack burst under
+// the feet, a ragged dust front out to its blast radius, floor chunks kicked up (plus the blast hooks' ground slam).
 import { G } from '../state.js';
 import { spawn, elem, addEffect } from './vfx.js';
 import { camera } from '../core/view.js';
@@ -45,13 +45,14 @@ function palOf(el, cls) {
     P = { body: mixHex('#b8a890', ac, 0.1), mid: mixHex('#d6cab2', ac, 0.14), edge: '#f4ecd8', rim: ac, dark: '#140e0a', glow: mixHex('#f4ecd8', ac, 0.45), ghost: ac, spark: STEEL_SPARK };
     P.deep = mixHex(P.body, '#000000', 0.35);
   } else if (el === 'blood') {
-    P = { body: '#4a0810', mid: '#8a1020', edge: '#ff4050', core: '#ffd0d0', rim: '#e01828', dark: '#160204', glow: '#ff3040', ghost: '#ff3a4a', spark: ['#ffd0d0', '#ff6070', '#d01828', '#5a0a12'], deep: '#7a0c18', aB: 1.5, aM: 0.95 };
+    // three values, much darker than bright: a near-black crimson body, a crimson mid-tone, a 2 px hot edge (pink-white at the lip)
+    P = { body: '#2a0006', mid: '#8a0c1c', edge: '#ff5a5a', core: '#ffd0d8', rim: '#c8101e', dark: '#120002', glow: '#a01828', ghost: '#ff3a4a', spark: ['#ffd0d8', '#ff5a5a', '#a00c1a', '#3a0408'], deep: '#3a0008' };
   } else {
     const E = elem(el), sh = el === 'shadow';
     P = { body: sh ? mixHex(E.dark, '#000000', 0.3) : mixHex(E.glow, E.dark, 0.55), mid: sh ? mixHex(E.dark, E.glow, 0.35) : E.glow, edge: mixHex(E.core, E.glow, sh ? 0.5 : 0.3), rim: E.glow,
       dark: mixHex(E.dark, '#000000', 0.7), glow: E.glow, ghost: mixHex(E.glow, E.dark, 0.2), spark: [E.core, mixHex(E.core, E.glow, 0.5), E.glow, E.dark], deep: sh ? mixHex(E.dark, E.glow, 0.3) : deep(E.glow, 0.3) };
   }
-  P.lit = mixHex(P.edge, P.rim, 0.3); P.ink = false; P.holy = el === 'holy'; P.blood = el === 'blood';
+  P.lit = mixHex(P.edge, P.rim, 0.3); P.ink = el === 'blood'; P.holy = el === 'holy'; P.blood = el === 'blood';
   return (PALS[key] = P);
 }
 
@@ -124,10 +125,11 @@ class Back {
 // on the very edge added on top; a 3 px white glint rides the head on the emissive layer.
 class Smear {
   constructor(o) {
-    Object.assign(this, { t: 0, z: 26, th: 0.65, k: 1, sweep: 0.08, hold: 0.06, fade: 0.13, T: 0, vert: false, rz: 44, side: 1, span: 1, seed: rand(50), add: false, done: false, delay: 0, pf: prof, ox: 0, oy: 0, seg: 18 }, o);
-    this.t = -this.delay; this.dur = this.sweep + this.hold + this.fade;
+    Object.assign(this, { t: 0, z: 26, th: 0.65, k: 1, sweep: 0.08, hold: 0.06, fade: 0.13, T: 0, vert: false, rz: 44, side: 1, span: 1, seed: rand(50), add: false, done: false, delay: 0, pf: prof, ox: 0, oy: 0, seg: 18, ghost: 0 }, o);
+    this.t = -this.delay; this.dur = this.sweep + this.hold + this.fade; this.life = Math.max(this.dur, this.sweep + this.ghost);
     const a = this.a, R = this.r, [ux, uy] = scr(a), [vx, vy] = scr(a + Math.PI / 2), sv = 0.35 * this.side;
     this.M = this.vert ? [ux * R, uy * R, vx * R * sv, vy * R * sv - this.rz] : [ux * R, uy * R, vx * R, vy * R - this.T];
+    this.px = 0.5 * (Math.hypot(this.M[0], this.M[1]) + Math.hypot(this.M[2], this.M[3])); // px per unit of the crescent's space (for whole-pixel bands)
     const nu = Math.cos(a) + Math.sin(a), nv = (Math.cos(a) - Math.sin(a)) * (this.vert ? sv : 1), nl = Math.hypot(nu, nv) || 1;
     this.n = [nu / nl, nv / nl]; // the depth of the plane's axes: n . (u, v) < 0 lies behind the hero
     this.x = this.p.x + this.ox; this.y = this.p.y + this.oy; this.cg = null;
@@ -153,14 +155,30 @@ class Smear {
     this.t += dt;
     if (!this.p.dead) { this.x = this.p.x + this.ox; this.y = this.p.y + this.oy; }
     const s = this.state();
-    if (s && this.t < this.sweep + this.hold) { const [x, y, z] = this.tileAt(s[1]); light(x, y, 1.3 + this.k * 0.4, 0.45 * this.k * s[2], z, this.pal.glow); }
-    if (this.t >= this.dur) { this.done = true; return false; }
+    if (s && this.t < this.sweep + this.hold) { const [x, y, z] = this.tileAt(s[1]); light(x, y, 1.3 + this.k * 0.4, (this.pal.blood ? 0.18 : 0.45) * this.k * s[2], z, this.pal.glow); }
+    if (this.t >= this.life) { this.done = true; return false; }
     return true;
+  }
+  /** the after-image left where the blade passed (blood): alpha, and its tail creeping toward the head as it fades */
+  ghostState() {
+    if (!this.ghost || this.t <= this.sweep * 0.7) return null;
+    const t0 = this.sweep + this.hold, a = 0.75 * smooth(this.sweep * 0.7, t0 + this.fade * 0.35, this.t) * (1 - smooth(t0 + this.fade * 0.3, this.life, this.t));
+    if (a <= 0.01) return null;
+    const d = this.a1 - this.a0, g = clamp((this.t - t0) / (this.life - t0), 0, 1);
+    return [this.a0 + d * (0.08 + 0.55 * g * g), this.a1, a, g];
   }
   grads(ctx, ta, ha) {
     if (this.cg && this.cta === ta && this.cha === ha) return this.cg;
     const P = this.pal, k = this.k;
     this.cta = ta; this.cha = ha;
+    if (P.blood) return (this.cg = { // value first: dark mass, a crimson mid-tone toward the edge, then only a hot lip is bright
+      bed: arcGrad(ctx, ta, ha, P.dark, [[0, 0], [0.5, 0.2], [1, 0.45]]),
+      body: arcGrad(ctx, ta, ha, P.body, [[0, 0], [0.12, 0.5], [0.45, 0.8], [1, 0.88]]),
+      mid: arcGrad(ctx, ta, ha, P.mid, [[0.15, 0], [0.5, 0.3], [0.8, 0.55], [1, 0.66]]),
+      lines: arcGrad(ctx, ta, ha, '#6a0a14', [[0, 0], [0.4, 0.25], [1, 0.5]]),
+      edge: arcGrad(ctx, ta, ha, P.edge, [[0.1, 0], [0.45, 0.4], [0.8, 0.85], [1, 1]]),
+      hot: arcGrad(ctx, ta, ha, P.core, [[0.55, 0], [0.88, 0.7], [1, 0.95]]),
+    });
     return (this.cg = {
       bed: arcGrad(ctx, ta, ha, P.dark, [[0, 0], [0.6, 0.05], [1, 0.2]]),
       body: arcGrad(ctx, ta, ha, P.body, [[0, 0], [0.15, 0.2 * (P.aB || 1)], [0.55, 0.38 * (P.aB || 1)], [1, 0.5 * (P.aB || 1)]]), // (blood: a dark body, denser)
@@ -174,10 +192,11 @@ class Smear {
   drawPart(ctx, which) {
     const s = this.state();
     if (!s) return;
-    const [ta, ha, al] = s, n = this.n;
-    if (al <= 0.01 || Math.abs(ha - ta) < 0.01) return;
+    const [ta, ha, al] = s, n = this.n, gs = this.ghostState(), main = al > 0.01 && Math.abs(ha - ta) >= 0.01;
+    if (!main && !gs) return;
+    const qa = gs ? gs[0] : ta, qb = gs ? this.a1 : ha;
     let any = false;
-    for (let i = 0; i <= 8 && !any; i++) { const q = ta + ((ha - ta) * i) / 8; any = (n[0] * Math.cos(q) + n[1] * Math.sin(q)) * which > -0.03; }
+    for (let i = 0; i <= 8 && !any; i++) { const q = qa + ((qb - qa) * i) / 8; any = (n[0] * Math.cos(q) + n[1] * Math.sin(q)) * which > -0.03; }
     if (!any) return;
     const T = ctx.getTransform(), ox = isoX(this.x, this.y), oy = isoY(this.x, this.y) - this.z, M = this.M;
     const at = (dy) => { ctx.setTransform(T); ctx.translate(ox, oy + dy); ctx.transform(M[0], M[1], M[2], M[3], 0, 0); };
@@ -185,7 +204,29 @@ class Smear {
     at(0);
     const L = 4, tx = -n[1] * L, ty = n[0] * L, sx = n[0] * L * which, sy = n[1] * L * which; // this half of the plane
     ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + sx, ty + sy); ctx.lineTo(-tx + sx, -ty + sy); ctx.lineTo(-tx, -ty); ctx.closePath(); ctx.clip();
-    const P = this.pal, th = this.th, sd = this.seed, g = this.grads(ctx, ta, ha), pf = this.pf, m = this.seg, cr = (r0, t0, s0, f = pf, a0 = ta) => crescent(ctx, a0, ha, r0, t0, s0, f, true, m);
+    const P = this.pal, th = this.th, sd = this.seed, pf = this.pf, m = this.seg, cr = (r0, t0, s0, f = pf, a0 = ta) => crescent(ctx, a0, ha, r0, t0, s0, f, true, m);
+    if (gs) { // the dark crescent after-image where the blade passed: thinning, its tail creeping up to the head as it fades
+      const [ga, gb, gA, gg] = gs, gth = th * (0.62 - 0.3 * gg), gr = 1 + 0.04 * gg;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = gA; ctx.fillStyle = arcGrad(ctx, ga, gb, '#240005', [[0, 0], [0.35, 0.55], [1, 0.8]]); crescent(ctx, ga, gb, gr, gth, sd + 5, full, false, m); ctx.fill();
+      ctx.globalAlpha = gA; ctx.fillStyle = arcGrad(ctx, ga, gb, '#9a0e1c', [[0, 0], [0.45, 0.6], [1, 0.95]]); crescent(ctx, ga, gb, gr, 2.2 / this.px, sd + 6, full, false, m); ctx.fill(); // its dull crimson lip (dark floors)
+    }
+    if (!main) { ctx.restore(); return; }
+    const g = this.grads(ctx, ta, ha);
+    if (P.blood) { // near-black crimson mass, a crimson mid-tone, a 2 px hot edge with a pink-white lip: far more dark than bright
+      const px = this.px;
+      at(1.5); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = al;
+      ctx.fillStyle = g.bed; cr(1, th * 0.4, sd + 1); ctx.fill();
+      at(0);
+      ctx.fillStyle = g.body; cr(1, th, sd); ctx.fill();
+      ctx.fillStyle = g.mid; cr(1, Math.min(th * 0.22, 9 / px), sd + 4); ctx.fill();
+      ctx.fillStyle = g.lines; crescent(ctx, ta + (ha - ta) * 0.3, ha, 1 - th * 0.55, 0.018, sd + 3, prof, false, m); ctx.fill();
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al * fxK();
+      ctx.fillStyle = g.edge; cr(1, Math.min(th * 0.2, 2 / px), sd + 1, full); ctx.fill();
+      ctx.fillStyle = g.hot; cr(1.004, Math.min(th * 0.1, 0.9 / px), sd + 2, prof, ta + (ha - ta) * 0.45); ctx.fill();
+      ctx.restore();
+      return;
+    }
     at(1.5); // a hairline bed under the bright band (bright floors)
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = al;
     ctx.fillStyle = g.bed; cr(1, th * 0.3, sd + 1); ctx.fill();
@@ -207,7 +248,7 @@ class Smear {
     if (!s || this.t > this.sweep + 0.03 || this.n[0] * Math.cos(s[1]) + this.n[1] * Math.sin(s[1]) < 0) return;
     const [hx, hy] = this.pt(s[1], 1 - this.th * 0.1);
     glow(ctx, hx, hy, 7 * this.k, this.pal.rim, 0.3 * s[2]);
-    hot(ctx, hx, hy, 2.4 + this.k, '#ffffff', 0.7 * s[2]);
+    hot(ctx, hx, hy, 2.4 + this.k, this.pal.core || '#ffffff', 0.7 * s[2]);
     ctx.globalAlpha = 1;
   }
 }
@@ -221,7 +262,7 @@ function smear(o) {
 class Impact {
   constructor(c, cut, dir, P, k, delay, o = {}) { // cut: the cut's screen angle; dir: the tile angle the sparks fly along
     const H = bodyH(c);
-    Object.assign(this, { c, x: c.x, y: c.y, z: clamp(H * 0.5, 12, 60), cut, dir, P, k, t: -delay, len: clamp(H * 0.7, 24, 58) * (0.75 + 0.3 * k), w: 1.6 + 1.2 * k, add: false, done: false, fired: false, up: 1, round: false, soft: false }, o);
+    Object.assign(this, { c, x: c.x, y: c.y, z: clamp(H * 0.5, 12, 60), cut, dir, P, k, t: -delay, len: clamp(H * 0.7, 24, 58) * (0.75 + 0.3 * k), w: 1.6 + 1.2 * k, add: false, done: false, fired: false, up: 1, round: false, soft: false, stop: 0 }, o);
     this.wid = clamp(H * 0.32, 8, 22);
   }
   update(dt) {
@@ -229,7 +270,8 @@ class Impact {
     if (this.t >= 0 && !this.fired) {
       this.fired = true;
       if (!this.c.dead) { this.x = this.c.x; this.y = this.c.y; }
-      sparks(this.x, this.y, this.z, this.dir, fxN(Math.round((this.soft ? 2 : 4) + 4 * this.k)), this.P, this.up);
+      if (this.P.blood) { bloodHit(this.c, this.x, this.y, this.z, this.dir, this.k); if (this.stop) hitStop(this.stop); }
+      else sparks(this.x, this.y, this.z, this.dir, fxN(Math.round((this.soft ? 2 : 4) + 4 * this.k)), this.P, this.up);
     }
     if (this.t >= 0 && this.t < 0.06) light(this.x, this.y, 1.1, 0.45 * this.k, this.z, this.P.glow);
     if (this.t >= 0.22) { this.done = true; return false; }
@@ -262,7 +304,7 @@ class Impact {
     if (t < 0 || t > 0.05) return;
     const cx = isoX(this.x, this.y), cy = isoY(this.x, this.y) - this.z, f = 1 - t / 0.05;
     if (!this.soft) glow(ctx, cx, cy, Math.min(this.wid, 9 * this.k), this.P.rim, 0.25 * f);
-    hot(ctx, cx, cy, (this.soft ? 1.6 : 2.5) + this.k, '#ffffff', (this.soft ? 0.5 : 0.8) * f);
+    hot(ctx, cx, cy, (this.soft ? 1.6 : 2.5) + this.k, this.P.core || '#ffffff', (this.soft ? 0.5 : 0.8) * f);
     ctx.globalAlpha = 1;
   }
 }
@@ -271,6 +313,50 @@ function sparks(x, y, z, dir, n, P, up = 1, spread = 0.75, sp = 1) {
   for (let i = 0; i < n; i++) {
     const a = dir + rand(-spread, spread), s = rand(2.2, 5.2) * sp;
     spawn({ type: 'spark', x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(-10, 90) * up, g: 320, drag: 2.2, life: rand(0.16, 0.34), size: rand(0.9, 1.5), len: 14, ramp: P.spark, hot: '#ffffff', hotV: 240, add: true });
+  }
+}
+// A blood blow lands: a fan of 8-12 drops thrown along the swing (dark crimson, gravity, short streaks, a few hot red
+// heads), and a splat on the floor beside the foe that spreads in a few frames and soaks away over ~0.6 s.
+function bloodHit(c, x, y, z, dir, k) {
+  const n = fxN(Math.round(8 + 3 * Math.min(1.3, k)));
+  for (let i = 0; i < n; i++) {
+    const a = dir + rand(-0.55, 0.55), s = rand(1.6, 4.2) * (0.8 + 0.2 * k);
+    spawn({ type: 'spark', x, y, z: z + rand(-6, 6), vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(30, 120), g: 520, drag: 1, life: rand(0.32, 0.55), size: rand(1.3, 2.4), len: rand(3, 6),
+      ramp: i % 4 ? ['#a00c1a', '#6a0812', '#3a0408', '#240205'] : ['#ff5a5a', '#c01020', '#6a0812', '#3a0408'], add: false });
+  }
+  const w = c && c.world;
+  if (w && w.map.isFloor(x + Math.cos(dir) * 0.35, y + Math.sin(dir) * 0.35)) addFx(new Splat(x + Math.cos(dir) * 0.35, y + Math.sin(dir) * 0.35, dir, 0.85 + 0.25 * Math.min(1.3, k)), 'ground');
+}
+class Splat {
+  constructor(x, y, dir, k) {
+    const [ux, uy] = scr(dir), ul = Math.hypot(ux, uy) || 1;
+    Object.assign(this, { x, y, k, t: 0, dur: 0.62, add: false, ux: ux / ul, uy: uy / ul, seed: rand(50),
+      drops: Array.from({ length: 5 }, () => ({ d: rand(10, 24) * k, o: rand(-7, 7), r: rand(1.2, 2.6) * k, t: rand(0.04, 0.14) })) });
+  }
+  update(dt) { this.t += dt; return this.t < this.dur; }
+  blob(ctx, X, Y, R) { // a lumpy puddle stretched along the throw
+    ctx.beginPath();
+    for (let i = 0; i <= 14; i++) {
+      const q = (i / 14) * TAU, r = R * (1 + 0.28 * noise1(q * 1.7, this.seed)), c = Math.cos(q), s = Math.sin(q), e = 1 + 0.45 * Math.max(0, c);
+      ctx.lineTo(X + (c * this.ux * e - s * this.uy * 0.6) * r, Y + (c * this.uy * e + s * this.ux * 0.6) * r * ISO * 1.2);
+    }
+    ctx.closePath();
+  }
+  draw(ctx) {
+    const t = this.t, g = easeOut3(Math.min(1, t / 0.08)), f = 1 - smooth(0.25, this.dur, t), X = isoX(this.x, this.y), Y = isoY(this.x, this.y);
+    if (f <= 0) return;
+    onFloor(ctx, this.x, this.y, 0.9, () => {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 0.78 * f; ctx.fillStyle = '#2a0306'; this.blob(ctx, X, Y, 8 * this.k * (0.4 + 0.6 * g)); ctx.fill();
+      ctx.globalAlpha = 0.55 * f; ctx.fillStyle = '#6a0812'; this.blob(ctx, X - this.ux, Y - 1, 5 * this.k * (0.4 + 0.6 * g)); ctx.fill();
+      for (const d of this.drops) {
+        if (t < d.t) continue;
+        const px = X + this.ux * d.d - this.uy * d.o, py = Y + (this.uy * d.d + this.ux * d.o) * 0.6;
+        ctx.globalAlpha = 0.75 * f; ctx.fillStyle = '#2a0306'; ctx.beginPath(); ctx.ellipse(px, py, d.r, d.r * 0.6, 0, 0, TAU); ctx.fill();
+      }
+      ctx.globalAlpha = 0.5 * f * (1 - g * 0.5); ctx.fillStyle = '#c01828'; ctx.fillRect(Math.round(X - 2), Math.round(Y - 2), 3, 1); // a wet glint
+    });
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
 /** the foes a swing reaches get their contact when its edge gets to them (o: a0/a1 local angles + sweep, or delay) */
@@ -289,7 +375,7 @@ function contacts(p, a, range, arc, P, k, o = {}) {
       delay = o.sweep * (1 - Math.cbrt(1 - f)); // the moment the eased head passes it
     }
     const tan = a + q + sg * Math.PI / 2, cut = o.cut ?? sAng(tan) + (o.slant || 0);
-    addFx(new Impact(c, cut, o.dir ?? tan, P, k, delay + n * 0.012, { up: o.up || 1, round: !!o.round, soft: !!o.soft }));
+    addFx(new Impact(c, cut, o.dir ?? tan, P, k, delay + n * 0.012, { up: o.up || 1, round: !!o.round, soft: !!o.soft, stop: n === 1 ? o.stop || 0 : 0 }));
   }
 }
 
@@ -326,20 +412,32 @@ class Thrust {
         const kx = tx + (hx - tx) * 0.8, ky = ty + (hy - ty) * 0.8;
         ctx.beginPath(); ctx.moveTo(tx, ty + oy); ctx.lineTo(kx + nx * w, ky + ny * w + oy); ctx.lineTo(hx, hy + oy); ctx.lineTo(kx - nx * w, ky - ny * w + oy); ctx.closePath();
       };
+      const shaft = (w, oy = 0) => { // a spear-streak: a point at the tail, full width from a quarter of the way to near the tip, a point at the tip
+        const k0x = tx + (hx - tx) * 0.25, k0y = ty + (hy - ty) * 0.25, k1x = tx + (hx - tx) * 0.86, k1y = ty + (hy - ty) * 0.86;
+        ctx.beginPath(); ctx.moveTo(tx, ty + oy); ctx.lineTo(k0x + nx * w * 0.7, k0y + ny * w * 0.7 + oy); ctx.lineTo(k1x + nx * w, k1y + ny * w + oy); ctx.lineTo(hx, hy + oy);
+        ctx.lineTo(k1x - nx * w, k1y - ny * w + oy); ctx.lineTo(k0x - nx * w * 0.7, k0y - ny * w * 0.7 + oy); ctx.closePath();
+      };
       const W = this.W * (0.6 + 0.4 * al);
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.4 * al; ctx.fillStyle = P.dark; spear(W * 0.7, 1.5); ctx.fill();
-      const gb = ctx.createLinearGradient(tx, ty, hx, hy);
-      gb.addColorStop(0, rgba(P.deep, 0)); gb.addColorStop(0.7, rgba(P.deep, P.ink ? 0.5 : 0.4)); gb.addColorStop(1, rgba(P.deep, P.ink ? 0.7 : 0.55));
-      ctx.globalCompositeOperation = P.ink ? 'source-over' : 'lighter'; ctx.globalAlpha = al * (P.ink ? 1 : fxK()); ctx.fillStyle = gb; spear(W); ctx.fill();
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.45 * al; ctx.fillStyle = P.dark; spear(W * 0.7, 1.5); ctx.fill();
+      const gb = ctx.createLinearGradient(tx, ty, hx, hy); // the body: normal blend so it reads on bright floors (blood: its dark mass)
+      gb.addColorStop(0, rgba(P.ink ? P.deep : P.body, 0)); gb.addColorStop(0.6, rgba(P.ink ? P.deep : P.body, 0.28)); gb.addColorStop(1, rgba(P.ink ? P.deep : P.body, 0.45));
+      ctx.globalAlpha = al; ctx.fillStyle = gb; spear(W * 0.8); ctx.fill();
+      const gr = ctx.createLinearGradient(tx, ty, hx, hy);
+      gr.addColorStop(0, rgba(P.rim, 0)); gr.addColorStop(0.5, rgba(P.rim, 0.3)); gr.addColorStop(1, rgba(P.rim, 0.6));
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al * fxK(); ctx.fillStyle = gr; shaft(2.6); ctx.fill(); // the class's tint round the core
       const ge = ctx.createLinearGradient(tx, ty, hx, hy);
-      ge.addColorStop(0, rgba(P.edge, 0)); ge.addColorStop(0.6, rgba(P.edge, 0.35)); ge.addColorStop(1, rgba(P.edge, 0.95));
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al * fxK(); ctx.fillStyle = ge; spear(W * 0.34); ctx.fill();
+      ge.addColorStop(0, rgba(P.edge, 0)); ge.addColorStop(0.35, rgba(P.edge, 0.5)); ge.addColorStop(1, rgba(P.edge, 1));
+      ctx.fillStyle = ge; shaft(1.5); ctx.fill(); // the 3 px core
       for (const sd of [-1, 1]) { // speed lines riding beside it
         const o = W * 1.7 * sd, a0 = 0.35 + 0.1 * sd, a1 = 0.86;
         sliver(ctx, tx + (hx - tx) * a0 + nx * o, ty + (hy - ty) * a0 + ny * o, tx + (hx - tx) * a1 + nx * o, ty + (hy - ty) * a1 + ny * o, 0.9, 'lighter', P.edge, 0.4 * al * fxK());
       }
-      const fl = 1 - smooth(this.ext, this.ext + 0.07, t); // the tip's flare as it reaches its length
-      if (t > this.ext * 0.6 && fl > 0) { ctx.globalCompositeOperation = 'lighter'; star(ctx, hx, hy, 4 + 5 * this.k, P.edge, 0.55 * fl * Math.min(1, this.k), Math.atan2(dy, dx)); }
+      const fl = 1 - smooth(this.ext + 0.03, this.ext + 0.1, t); // the tip's glint as it reaches its length, held a few frames
+      if (t > this.ext * 0.6 && fl > 0) {
+        const gR = (5 + 4 * this.k) * (0.6 + 0.4 * Math.min(1, t / this.ext)), ga = Math.atan2(dy, dx);
+        ctx.globalCompositeOperation = 'lighter'; glow(ctx, hx, hy, gR * 1.3, P.rim, 0.3 * fl);
+        flare4(ctx, hx, hy, gR * 1.4, P.rim, 0.75 * fl * fxK(), ga); flare4(ctx, hx, hy, gR * 0.75, P.edge, 0.95 * fl * fxK(), ga);
+      }
     }
     if (this.wake && t > this.ext * 0.8) { // the air it parts: two chevrons opening behind the tip
       const wk = clamp((t - this.ext * 0.8) / 0.17, 0, 1), px = bx + (ex - bx) * Math.min(1, e), py = by + (ey - by) * Math.min(1, e);
@@ -682,12 +780,13 @@ function slash(p, a, range, arc, P, k, side, fx, fin, n, big) { // (a big blow, 
   const axe = fx === 'axe', scythe = fx === 'blade', h = Math.min(Math.PI * 0.96, arc / 2 + 0.14), kk = Math.min(1.2, k), r = range * (fin ? 1.1 : 1.02) * (0.9 + 0.1 * kk) * (big ? 1.12 : 1);
   const sweep = clamp(0.05 + h * 0.025, 0.065, 0.1) * (axe ? 1.15 : 1), fl = n >= 3 && !fin; // a flurry's blows are quick so each one reads on its own
   const S = smear({ p, a, r, a0: side * h, a1: -side * h, pal: P, k, sweep, hold: fl ? 0.035 : 0.06, fade: fl ? 0.085 : 0.13 + (scythe ? 0.05 : 0) + (big ? 0.07 : 0), z: weaponZ(p, a), T: side * (axe ? 28 : 18) * (0.7 + 0.3 * Math.min(1.2, k)), // (a slant: high on the weapon side, low across)
-    th: Math.min(0.74, (axe ? 0.7 : scythe ? 0.52 : 0.64) * (0.88 + 0.12 * kk) * (fl ? 0.85 : 1) * (big ? 1.08 : 1)), span: 0.95, pf: full, ...pivot(p, a) });
-  contacts(p, a, range, arc, P, k, { a0: side * h, a1: -side * h, sweep, slant: side * 0.3 });
+    th: Math.min(0.74, (axe ? 0.7 : scythe ? 0.52 : 0.64) * (0.88 + 0.12 * kk) * (fl ? 0.85 : 1) * (big ? 1.08 : 1)), span: 0.95, pf: full, ...pivot(p, a),
+    ghost: P.blood ? (fl ? 0.3 : big ? 0.62 : 0.46) : 0 }); // (blood leaves a dark crescent hanging where the edge went)
+  contacts(p, a, range, arc, P, k, { a0: side * h, a1: -side * h, sweep, slant: side * 0.3, stop: P.blood && big && n === 1 ? 0.035 : 0 });
   if (P.blood) after(sweep * 0.55, () => { // blood flung off the edge along the swing: dark drops on gravity
     for (let i = 0; i < fxN(big ? 16 : 8); i++) {
       const q = side * h * (1 - 2 * rand(0.2, 1)), [x, y, z] = S.tileAt(q), d = a + q - side * Math.PI / 2 + rand(-0.3, 0.3), v = rand(1.8, 4.6);
-      spawn({ type: 'spark', x, y, z, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: rand(20, 90), g: 440, drag: 1.2, life: rand(0.35, 0.6), size: rand(1.3, 2.2), len: 6, ramp: ['#ff6070', '#d01828', '#7a0c18', '#3a0408'], add: false });
+      spawn({ type: 'spark', x, y, z, vx: Math.cos(d) * v, vy: Math.sin(d) * v, vz: rand(20, 90), g: 440, drag: 1.2, life: rand(0.35, 0.6), size: rand(1.3, 2.2), len: 6, ramp: ['#c01020', '#7a0a14', '#3a0408', '#240205'], add: false });
     }
   });
 }
@@ -717,9 +816,10 @@ function palm(p, a, range, P, k, side, big) {
   addFx(new Front(p, a, range, P, k, { lat, big }));
   contacts(p, a, range, 1.4, P, k, { delay: 0.04, dir: a, round: true });
 }
-// A flurry of fists (the Monk's multi-hit blows): each blow a short straight streak from the fist and a 4-point impact
-// star on the foe (white core, saffron rim, ~10 px), alternating left and right; the finisher's star twice the size,
-// with a shock ring round it. No palm front, no puffs: the rapid knocks are the whole look.
+// A flurry of fists (the Monk's multi-hit blows): before each blow 3-4 knuckle streaks (thick-to-thin, ~10 px, the
+// knuckles' spacing apart) shoot in toward the foe, alternating left and right of his line; on contact a small flash that
+// holds full size for two frames (the blow's pop) before it shrinks, a tight ring and four short impact ticks thrown out
+// round it. The finisher is twice the size with a shock ring and a beat of real hit-stop. No gold spark showers.
 /** a crisp 4-point flare (whole-pixel spikes the soft star sprite can't give at 10 px): long across, a little shorter up */
 function flare4(ctx, x, y, R, col, a, rot = 0) {
   if (R <= 0.5 || a <= 0.01) return;
@@ -727,55 +827,73 @@ function flare4(ctx, x, y, R, col, a, rot = 0) {
   ctx.globalAlpha = a; ctx.fillStyle = col; ctx.beginPath();
   P(R, 0); P(w, w); P(0, R * 0.8); P(-w, w); P(-R, 0); P(-w, -w); P(0, -R * 0.8); P(w, -w); ctx.closePath(); ctx.fill();
 }
+/** a teardrop from a point at (tx, ty) to a round head of half-width w at (hx, hy): thick at the head, thin behind */
+function drop(ctx, tx, ty, hx, hy, w) {
+  const dx = hx - tx, dy = hy - ty, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy * w, ny = ux * w;
+  ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx + nx, hy + ny);
+  ctx.quadraticCurveTo(hx + nx + ux * w * 1.1, hy + ny + uy * w * 1.1, hx + ux * w, hy + uy * w);
+  ctx.quadraticCurveTo(hx - nx + ux * w * 1.1, hy - ny + uy * w * 1.1, hx - nx, hy - ny); ctx.closePath();
+}
+const KNUCKLES = [[-4.5, 9, 0.6], [-1.5, 13, 1], [1.5, 12, 0.95], [4.5, 8, 0.55]], KNUCKLES3 = [[-3, 10, 0.7], [0, 13, 1], [3, 10, 0.7]]; // lateral px, length px, weight
 class Knock {
   constructor(p, a, at, P, j, big, delay) {
     const [ox, oy, oz] = castOrigin(p, a), sd = j % 2 ? -1 : 1, lat = big ? 0 : sd * 0.12;
     const H = at.c ? bodyH(at.c) : 44;
-    Object.assign(this, { p, a, P, big, t: -delay, add: false, fired: false, c: at.c, x: at.x, y: at.y, z: clamp(H * 0.55, 14, 48) + (big ? 0 : rand(-6, 6)),
-      fx: ox - p.x - Math.sin(a) * lat, fy: oy - p.y + Math.cos(a) * lat, fz: clamp(oz, 16, 40), sl: big ? 0 : sd * rand(6, 10), rot: rand(-0.25, 0.25), life: big ? 0.28 : 0.14, hit: 0.03 });
+    Object.assign(this, { p, a, P, big, sd, t: -delay, add: false, fired: false, c: at.c, x: at.x, y: at.y, z: clamp(H * 0.55, 14, 48) + (big ? 0 : rand(-6, 6)),
+      fx: ox - p.x - Math.sin(a) * lat, fy: oy - p.y + Math.cos(a) * lat, fz: clamp(oz, 16, 40), sl: big ? 0 : sd * rand(6, 10), rot: rand(-0.25, 0.25), life: big ? 0.3 : 0.16, hit: big ? 0.06 : 0.05,
+      kn: G.touch ? 3 : 4, tick: rand(TAU) });
     const [vx, vy] = scr(a + Math.PI / 2), vl = Math.hypot(vx, vy) || 1;
     this.nx = vx / vl; this.ny = vy / vl;
   }
-  pts() { // the fist (world px) and the impact point on the foe
+  pts() { // where the streaks start (part way from the fist) and the impact point on the foe
     const ix = isoX(this.x, this.y) + this.nx * this.sl, iy = isoY(this.x, this.y) - this.z + this.ny * this.sl * 0.5;
     const fx = isoX(this.p.x + this.fx, this.p.y + this.fy), fy = isoY(this.p.x + this.fx, this.p.y + this.fy) - this.fz;
-    return [fx + (ix - fx) * 0.3, fy + (iy - fy) * 0.3, ix, iy];
+    return [fx + (ix - fx) * 0.35, fy + (iy - fy) * 0.35, ix, iy];
   }
   update(dt) {
     this.t += dt;
     if (this.t >= this.hit && !this.fired) {
       this.fired = true;
       if (this.c && !this.c.dead) { this.x = this.c.x; this.y = this.c.y; }
-      sparks(this.x, this.y, this.z, this.a, fxN(this.big ? 8 : 3), this.P, 0.8, this.big ? 1.2 : 0.6, this.big ? 1.2 : 0.8);
-      if (this.big) camera.shake(1.5);
+      if (this.big) { sparks(this.x, this.y, this.z, this.a, fxN(5), this.P, 0.8, 1.1, 1.1); camera.shake(2); hitStop(0.04); }
+      else camera.shake(0.6);
     }
     if (this.t >= this.hit && this.t < this.hit + 0.05) light(this.x, this.y, this.big ? 1.6 : 1, this.big ? 0.7 : 0.4, this.z, this.P.glow);
     return this.t < this.hit + this.life;
   }
   draw(ctx) {
-    const t = this.t, P = this.P;
+    const t = this.t, P = this.P, B = this.big ? 1.5 : 1;
     if (t < 0) return;
-    const [sx, sy, ix, iy] = this.pts(), dx = ix - sx, dy = iy - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
-    if (t < this.hit + 0.05) { // the fist's streak: a straight dart, its head at the fist, thick at the head
-      const hp = easeOut3(Math.min(1, t / this.hit)), tp = Math.max(0, hp - 0.6), fa = 1 - smooth(this.hit, this.hit + 0.05, t), W = this.big ? 4 : 2.6;
-      const hx = sx + dx * hp, hy = sy + dy * hp, tx = sx + dx * tp, ty = sy + dy * tp, nx = -uy, ny = ux;
-      const dart = (w, oy) => { ctx.beginPath(); ctx.moveTo(tx, ty + oy); ctx.lineTo(hx + nx * w - ux * w, hy + ny * w - uy * w + oy); ctx.quadraticCurveTo(hx + ux * w * 0.8, hy + uy * w * 0.8 + oy, hx - nx * w - ux * w, hy - ny * w - uy * w + oy); ctx.closePath(); };
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.35 * fa; ctx.fillStyle = P.dark; dart(W * 0.8, 1.5); ctx.fill();
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75 * fa * fxK(); ctx.fillStyle = P.rim; dart(W, 0); ctx.fill();
-      ctx.globalAlpha = 0.9 * fa * fxK(); ctx.fillStyle = P.edge; dart(W * 0.4, 0); ctx.fill();
+    const [sx, sy, ix, iy] = this.pts(), dx = ix - sx, dy = iy - sy, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+    if (t < this.hit + 0.04) { // the knuckle streaks: shot in toward the foe, then swallowed into the impact
+      const fa = 1 - smooth(this.hit, this.hit + 0.04, t);
+      for (let q = 0; q < this.kn; q++) {
+        const [lo, len0, wt] = (this.kn === 3 ? KNUCKLES3 : KNUCKLES)[q], st = q * 0.006;
+        const hp = easeOut3(clamp((t - st) / (this.hit - st), 0, 1)), len = len0 * B * (1 - 0.7 * (1 - fa)), off = lo * B * (0.7 + 0.3 * hp);
+        if (hp <= 0) continue;
+        const hx = sx + dx * hp - ux * 3 * B + nx * off, hy = sy + dy * hp - uy * 3 * B + ny * off, tx = hx - ux * len, ty = hy - uy * len, w = (1.1 + 0.9 * wt) * B;
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.4 * fa; ctx.fillStyle = P.dark; drop(ctx, tx, ty + 1.5, hx, hy + 1.5, w * 1.15); ctx.fill();
+        ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.75 * fa * wt * fxK(); ctx.fillStyle = P.rim; drop(ctx, tx, ty, hx, hy, w); ctx.fill();
+        ctx.globalAlpha = 0.9 * fa * fxK(); ctx.fillStyle = P.edge; drop(ctx, tx + ux * len * 0.4, ty + uy * len * 0.4, hx, hy, w * 0.45); ctx.fill();
+      }
     }
     const u = t - this.hit;
     if (u >= 0) {
-      const g = easeOut3(Math.min(1, u / 0.03)), f = 1 - smooth(0.03, this.life, u), R = (this.big ? 22 : 11) * (0.55 + 0.45 * g) * (1 - 0.25 * (1 - f));
+      const hold = 0.035, g = u < hold ? 1 : 1 - smooth(hold, this.life, u), f = 1 - smooth(hold, this.life * 0.85, u), R = (this.big ? 15 : 7) * (0.35 + 0.65 * g);
       ctx.globalCompositeOperation = 'lighter';
-      glow(ctx, ix, iy, R * 0.8, P.rim, 0.25 * f);
-      flare4(ctx, ix, iy, R * 1.25, P.rim, 0.9 * f * fxK(), this.rot);
+      glow(ctx, ix, iy, R * 1.2, P.rim, 0.22 * f);
+      flare4(ctx, ix, iy, R * 1.3, P.rim, 0.85 * f * fxK(), this.rot);
       flare4(ctx, ix, iy, R * 0.7, '#fff4dc', 0.95 * f * fxK(), this.rot);
-      if (this.big) { // the finisher's shock ring
-        const q = easeOut3(Math.min(1, u / 0.13)), f2 = 1 - smooth(0.05, 0.26, u), r = 6 + 22 * q;
-        if (f2 > 0) for (const [op, col, a, lw, o] of [['source-over', P.dark, 0.3, 3, 1], ['lighter', P.rim, 0.85 * fxK(), 2, 0], ['lighter', P.edge, 0.55 * fxK(), 1, 0]]) {
+      const q = easeOut3(Math.min(1, u / (this.big ? 0.13 : 0.07))), f2 = 1 - smooth(0.02, this.big ? 0.26 : 0.13, u), r = (this.big ? 6 : 3) + (this.big ? 22 : 9) * q;
+      if (f2 > 0) {
+        for (const [op, col, a, lw, o] of [['source-over', P.dark, 0.3, this.big ? 3 : 2, 1], ['lighter', P.rim, 0.8 * fxK(), 2, 0], ['lighter', P.edge, 0.5 * fxK(), 1, 0]]) { // the pop's tight ring
           ctx.globalCompositeOperation = op; ctx.globalAlpha = a * f2; ctx.strokeStyle = col; ctx.lineWidth = lw;
-          ctx.beginPath(); ctx.ellipse(ix, iy + o, r, r * 0.62, Math.atan2(uy, ux) * 0.25, 0, TAU); ctx.stroke();
+          for (let m = 0; m < 3; m++) { const a0 = this.tick + m * (TAU / 3) + 0.3; ctx.beginPath(); ctx.ellipse(ix, iy + o, r, r * 0.62, Math.atan2(uy, ux) * 0.25, a0, a0 + TAU / 3 - 0.75 + 0.2 * Math.sin(m * 2.1 + this.tick)); ctx.stroke(); }
+        }
+        for (let m = 0; m < 4; m++) { // four short impact ticks thrown out round it, thick at their outer end
+          const qa = this.tick + m * (TAU / 4) + (m % 2) * 0.3, r0 = r * 0.9 + 2, r1 = r0 + (this.big ? 10 : 6) * (0.4 + 0.6 * q), ca = Math.cos(qa), sa = Math.sin(qa) * 0.7;
+          ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.85 * f2 * fxK(); ctx.fillStyle = P.edge;
+          drop(ctx, ix + ca * r0, iy + sa * r0, ix + ca * r1, iy + sa * r1, this.big ? 1.5 : 1); ctx.fill();
         }
       }
     }
@@ -785,7 +903,7 @@ class Knock {
     const u = this.t - this.hit;
     if (u < 0 || u > 0.05) return;
     const [, , ix, iy] = this.pts();
-    hot(ctx, ix, iy, this.big ? 4 : 2.5, '#ffffff', 0.9 * (1 - u / 0.05));
+    hot(ctx, ix, iy, this.big ? 3.5 : 2, '#ffffff', 0.85 * (1 - u / 0.05));
     ctx.globalAlpha = 1;
   }
 }
@@ -902,40 +1020,114 @@ function dashHit(d, c) {
   addFx(new Impact(c, sAng(d.ang) + side * 0.75, d.ang, P, 1, 0, { up: 1 }));
   return true;
 }
-// A leap comes down: a shock ring run out low to the blast's radius (clipped to the floor), dust thrown round it, grit, a
-// bright pin at the feet for two frames, a beat of hit-stop and a bump; the cracks are the blast hooks' (ground slam).
+// A leap comes down like a small earthquake: a crack burst opens under his feet (jagged seams, hot in the class's tint for a
+// moment, then dark), a dust front rolls out low to the blast's radius (a ragged band, not a ring; clipped to the floor),
+// chunks of floor are kicked up high on parabolas with their own shadows, dust billows round it, a beat of hit-stop and a
+// bump; the blast hooks add their own ground slam (spellfx_fire.js groundSlam).
 class Landing {
-  constructor(x, y, r, P) { Object.assign(this, { x, y, r, P, t: 0, dur: 0.38, add: false }); }
+  constructor(x, y, r, P) {
+    Object.assign(this, { x, y, r, P, t: 0, dur: 1, add: false, seed: rand(50) });
+    const n = 7, a0 = rand(TAU);
+    this.legs = Array.from({ length: n }, (_, i) => { // each crack: a zig-zag of 3-4 legs out from the feet, a fork off one joint
+      const q = a0 + (i / n) * TAU + rand(-0.3, 0.3), L = r * rand(0.5, 0.78), m = randi(3, 4), pts = [[0, 0]];
+      for (let j = 1; j <= m; j++) { const d = (L * j) / m, qq = q + rand(-0.35, 0.35); pts.push([Math.cos(qq) * d, Math.sin(qq) * d]); }
+      const fj = randi(1, m - 1), fq = q + (Math.random() < 0.5 ? -1 : 1) * rand(0.5, 0.9), fl = L * rand(0.2, 0.35), [fx, fy] = pts[fj];
+      return { pts, fork: [[fx, fy], [fx + Math.cos(fq) * fl, fy + Math.sin(fq) * fl]], w: rand(1.6, 2.6) };
+    });
+  }
   update(dt) { this.t += dt; return this.t < this.dur; }
+  seam(ctx, pts, w, grow, op, col, a, oy = 0) { // a crack polyline, tapering from w at its root to a point at its tip
+    if (a <= 0.01) return;
+    const X = isoX(this.x, this.y), Y = isoY(this.x, this.y), n = pts.length - 1, upto = grow * n;
+    ctx.globalCompositeOperation = op; ctx.globalAlpha = a; ctx.fillStyle = col;
+    for (let i = 0; i < n && i < upto; i++) {
+      const f = Math.min(1, upto - i), [u0, v0] = pts[i], [u1, v1] = pts[i + 1], ex = u0 + (u1 - u0) * f, ey = v0 + (v1 - v0) * f;
+      const ax = X + (u0 - v0) * HW, ay = Y + (u0 + v0) * HH + oy, bx = X + (ex - ey) * HW, by = Y + (ex + ey) * HH + oy;
+      const w0 = w * (1 - i / n), w1 = w * (1 - (i + f) / n), dl = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / dl, ny = (bx - ax) / dl;
+      ctx.beginPath(); ctx.moveTo(ax + nx * w0, ay + ny * w0); ctx.lineTo(bx + nx * w1, by + ny * w1); ctx.lineTo(bx - nx * w1, by - ny * w1); ctx.lineTo(ax - nx * w0, ay - ny * w0); ctx.closePath(); ctx.fill();
+    }
+  }
   draw(ctx) {
-    const t = this.t, g = easeOut3(Math.min(1, t / 0.14)), f = 1 - smooth(0.06, this.dur, t), R = this.r * R2PX * (0.3 + 0.7 * g), X = isoX(this.x, this.y), Y = isoY(this.x, this.y), P = this.P;
-    if (f <= 0) return;
-    onFloor(ctx, this.x, this.y, this.r + 0.15, () => {
-      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.3 * f; ctx.strokeStyle = P.dark; ctx.lineWidth = 5;
-      ctx.beginPath(); ctx.ellipse(X, Y + 1, R * 0.97, R * ISO * 0.97, 0, 0, TAU); ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter';
-      ring(ctx, X, Y, R, P.rim, 0.75 * f);
-      ring(ctx, X, Y, R * 0.93, P.edge, 0.4 * f);
-      floorGlow(ctx, X, Y, R * 0.7, P.rim, 0.22 * f * (1 - g * 0.6));
+    const t = this.t, P = this.P, X = isoX(this.x, this.y), Y = isoY(this.x, this.y), r = this.r;
+    const grow = easeOut3(Math.min(1, t / 0.07)), dark = 1 - smooth(0.45, this.dur, t), heat = 1 - smooth(0.04, 0.3, t);
+    onFloor(ctx, this.x, this.y, r + 0.15, () => {
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.4 * dark; ctx.fillStyle = '#0a0705'; // the dent under his feet
+      ctx.beginPath(); ctx.ellipse(X, Y, r * R2PX * 0.24, r * R2PX * 0.24 * ISO, 0, 0, TAU); ctx.fill();
+      for (const c of this.legs) { // the cracks: dark seams, a hot line in them for a moment, then a lit lip
+        this.seam(ctx, c.pts, c.w + 1, grow, 'source-over', '#0a0604', 0.85 * dark);
+        this.seam(ctx, c.fork, c.w * 0.6 + 0.6, grow, 'source-over', '#0a0604', 0.7 * dark);
+        this.seam(ctx, c.pts, c.w * 0.5, grow, 'lighter', P.rim, 0.95 * heat * fxK());
+        this.seam(ctx, c.pts, c.w * 0.22, grow, 'lighter', P.edge, 0.8 * heat * fxK());
+        this.seam(ctx, c.pts, c.w * 0.5, grow, 'source-over', mixHex(DUST[0], '#ffffff', 0.15), 0.35 * dark * (1 - heat), -1);
+      }
+      if (heat > 0) { ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, X, Y, r * R2PX * 0.4, P.rim, 0.35 * heat); }
+      const g = easeOut3(clamp(t / 0.3, 0, 1)), f = 1 - smooth(0.12, 0.55, t), R = r * R2PX * (0.2 + 0.8 * g); // the dust front: a ragged band
+      if (f > 0) {
+        const path = (rr, oy) => { ctx.beginPath(); for (let i = 0; i <= 36; i++) { const q = (i / 36) * TAU, k = 1 + 0.09 * noise1(q * 2.6, this.seed) + 0.04 * noise1(q * 7, this.seed + 3); ctx.lineTo(X + Math.cos(q) * rr * k, Y + Math.sin(q) * rr * k * ISO + oy); } ctx.closePath(); };
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.3 * f; ctx.strokeStyle = DUST[3]; ctx.lineWidth = Math.max(2, 9 * (1 - g) + 3); path(R * 0.96, 1.5); ctx.stroke();
+        ctx.globalAlpha = 0.5 * f; ctx.strokeStyle = DUST[1]; ctx.lineWidth = Math.max(1.5, 5 * (1 - g) + 2); path(R, 0); ctx.stroke();
+        ctx.globalAlpha = 0.55 * f; ctx.strokeStyle = mixHex(DUST[0], P.rim, 0.2); ctx.lineWidth = 1; path(R * 1.01, -1.5); ctx.stroke();
+      }
     });
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
-  drawCore(ctx) { if (this.t < 0.035) { hot(ctx, isoX(this.x, this.y), isoY(this.x, this.y) - 4, 4, '#ffffff', 0.8); ctx.globalAlpha = 1; } }
+  drawCore(ctx) { if (this.t < 0.035) { hot(ctx, isoX(this.x, this.y), isoY(this.x, this.y) - 3, 3, '#ffffff', 0.7); ctx.globalAlpha = 1; } }
+}
+// floor chunks kicked up high from round his feet: angular slabs (a dark side, a lit top), spinning, a shadow each
+class Chunks {
+  constructor(x, y, r, n) {
+    const d = (G.world && G.world.biome && G.world.biome.ambient && G.world.biome.ambient.color) || '#a09080', cols = [[mixHex(d, '#0c0907', 0.78), mixHex(d, '#2a241e', 0.5)], [mixHex(d, '#0c0907', 0.82), mixHex(d, '#2a241e', 0.6)]];
+    Object.assign(this, { t: 0, life: 1.3, add: false, map: G.world && G.world.map });
+    this.c = Array.from({ length: fxN(n) }, () => {
+      const a = rand(TAU), s = r * rand(1.1, 2), m = randi(4, 5), a0 = rand(TAU), d0 = rand(0.25, 0.5);
+      return { x: x + Math.cos(a) * d0, y: y + Math.sin(a) * d0, z: 2, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(150, 240), rot: rand(TAU), vr: rand(-14, 14), s: rand(2, 3.6),
+        pts: Array.from({ length: m }, (_, i) => { const th = a0 + ((i + rand(-0.3, 0.3)) / m) * TAU, q = rand(0.7, 1); return [Math.cos(th) * q, Math.sin(th) * q]; }), col: cols[randi(0, 1)] };
+    });
+  }
+  update(dt) {
+    this.t += dt;
+    for (const c of this.c) {
+      if (c.rest) continue;
+      const nx = c.x + c.vx * dt, ny = c.y + c.vy * dt;
+      if (this.map && !this.map.isFloor(nx, ny)) { c.vx *= -0.3; c.vy *= -0.3; } else { c.x = nx; c.y = ny; }
+      c.vz -= 620 * dt; c.z += c.vz * dt; c.rot += c.vr * dt;
+      if (c.z <= 0) { c.z = 0; if (c.vz < -80 && !c.b) { c.vz *= -0.28; c.vx *= 0.4; c.vy *= 0.4; c.vr *= 0.4; c.b = 1; } else c.rest = true; }
+    }
+    return this.t < this.life;
+  }
+  draw(ctx) {
+    const fade = Math.min(1, (this.life - this.t) * 3);
+    ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = '#060302';
+    for (const c of this.c) { const gx = isoX(c.x, c.y), gy = isoY(c.x, c.y), h = Math.min(0.7, c.z / 150), s = c.s * (1.2 + h); ctx.globalAlpha = 0.45 * fade * (1 - h); ctx.beginPath(); ctx.ellipse(gx, gy + 0.5, s * 1.2, s * 0.55, 0, 0, TAU); ctx.fill(); }
+    ctx.lineWidth = 1; ctx.strokeStyle = '#0c0806';
+    for (const c of this.c) {
+      const x = isoX(c.x, c.y), y = isoY(c.x, c.y) - c.z - c.s * 0.6, co = Math.cos(c.rot), si = Math.sin(c.rot), s = c.s;
+      const path = (dx, dy, k, ky) => { ctx.beginPath(); c.pts.forEach(([u, v], i) => ctx[i ? 'lineTo' : 'moveTo'](x + dx + (u * co - v * si) * s * 1.3 * k, y + dy + (u * si + v * co) * s * ky)); ctx.closePath(); };
+      ctx.globalAlpha = fade; path(0, 0, 1, 1); ctx.fillStyle = c.col[0]; ctx.fill(); ctx.stroke();
+      path(-s * 0.15, -s * 0.45, 0.86, 0.72); ctx.fillStyle = c.col[1]; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
 }
 function landing(lp, P) {
   const s = lp.src, x = s.x, y = s.y, r = Math.max(0.8, lp.r || 1.6);
   if (!s.world || !s.world.map.isFloor(x, y)) return;
   addFx(new Landing(x, y, r, P), 'ground');
-  for (let i = 0; i < fxN(12); i++) { // dust thrown out low round the ring
-    const q = (i / 12) * TAU + rand(-0.2, 0.2), sp = r * rand(2.4, 3.2);
-    spawn({ type: 'puff', x: x + Math.cos(q) * 0.25, y: y + Math.sin(q) * 0.25, z: rand(0, 2), vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(4, 14), drag: 4.2, life: rand(0.55, 0.9),
-      size: 6 + r * 2, size1: 12 + r * 5, ramp: DUST, alpha: 0.55, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1), sq: 0.65 });
+  addFx(new Chunks(x, y, r, 8));
+  for (let i = 0; i < fxN(16); i++) { // dust thrown out low round the front
+    const q = (i / 16) * TAU + rand(-0.2, 0.2), sp = r * rand(2.4, 3.4);
+    spawn({ type: 'puff', x: x + Math.cos(q) * 0.25, y: y + Math.sin(q) * 0.25, z: rand(0, 2), vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(4, 16), drag: 4.2, life: rand(0.6, 1),
+      size: 7 + r * 2, size1: 14 + r * 6, ramp: DUST, alpha: 0.6, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1), sq: 0.65 });
   }
-  chips(x, y, 7, 1.2);
-  sparks(x, y, 4, rand(TAU), fxN(6), P, 0.8, Math.PI, 0.8);
-  light(x, y, 2 + r, 0.7, 8, P.glow);
-  camera.shake(3);
-  hitStop(0.04);
+  for (let i = 0; i < fxN(5); i++) { // and billowing up where he came down
+    const q = rand(TAU);
+    spawn({ type: 'puff', x: x + Math.cos(q) * 0.3, y: y + Math.sin(q) * 0.3, z: rand(2, 8), vx: Math.cos(q) * 0.5, vy: Math.sin(q) * 0.5, vz: rand(24, 50), drag: 2.5, life: rand(0.7, 1.1), size: 8 + r * 2, size1: 18 + r * 5, ramp: DUST, alpha: 0.45, v: randi(0, 3), rot: rand(TAU), vr: rand(-1, 1) });
+  }
+  chips(x, y, 9, 1.4);
+  light(x, y, 2 + r, 0.8, 8, P.glow);
+  camera.shake(4);
+  hitStop(0.045);
 }
 function leapTick(lp, dt) {
   const s = lp.src;
@@ -999,7 +1191,7 @@ export const DEFS = {
     },
     melee_leap: {
       name: 'Leap Streak', cat: 'melee', biome: 'frozen', cls: 'barbarian', at: [8, 18, 31], focus: [1.6, -0.9],
-      desc: 'A dust ring, grit and rising lines at take-off; in the air a tapered ribbon through his body\'s past spots and three rim after-images in the class tint; on landing a ring runs out low to the blast\'s radius (clipped to the floor), dust is thrown round it, a white pin flashes at his feet, a beat of hit-stop and a bump; the cracks are the blast hooks\' own (ground slam, meteor, holy).',
+      desc: 'A dust ring, grit and rising lines at take-off; in the air a tapered ribbon through his body\'s past spots and three rim after-images in the class tint; on landing a crack burst opens under his feet (seams hot in the class tint for a moment, then dark), a ragged dust front rolls out to the blast radius (clipped to the floor), floor chunks are kicked up high with shadows, dust billows, a beat of hit-stop and a bump; the blast hooks add their own ground slam.',
       uses: 'Every hero leap (Leap Attack, Falling Sword, Valiant Leap, Fiery Ascent, Dragon Leap, Stage Dive, Bounce...); the Dragoon\'s leaps keep their lances (take-off dust only).',
       demo(w, p, foes) { for (const c of foes) c.spawnT = 9; cast(p, 'barbarian', 'Leap Attack', foes[1].x, foes[1].y); },
     },
