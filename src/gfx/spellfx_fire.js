@@ -115,55 +115,95 @@ function droplets(x, y, z, n, speed, ramp = EMBER, spotK = 1) {
     spawn({ type: 'ember', x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(90, 220), g: 520, life: 3, size: rand(0.9, 1.6), ramp: [ramp[0], ramp[1], ramp[1], ramp[2]], add: true, seed: i, fl: 40, upd: dropUpd, spot: spotK });
   }
 }
-// seams of a cooling crust: black (cold) .. yellow (molten); the same filled seam darkens into a crack as it cools
-const SEAM = ['#120806', '#3a0c04', '#741606', '#b02a08', '#e0540e', '#ff8a1e', '#ffc650'];
-const SEAM_ICE = ['#060c14', '#0a1c3a', '#10346a', '#1c58b0', '#3c90f0', '#88d0ff', '#d8f4ff'];
-/** a crust of dark basalt plates over a molten heart: the plates are cells of a jittered polar net, each shrunk off its
- *  neighbours by 1-2 px a side, so the molten floor shows between them as tapered 2-4 px seams that glow orange and cool
- *  through red to black over ~2 s; each plate has a lit top-left bevel (relief) */
+// the seams' heat, cold to molten: dull red .. yellow (the ice meteor's in blues)
+const HEATR = ['#6a1808', '#9a2609', '#d4500e', '#ff8a1e', '#ffc650'];
+const HEATR_ICE = ['#10346a', '#1c58b0', '#3c90f0', '#88d0ff', '#d8f4ff'];
+/** a cooling crust: soft-edged slabs of dark basalt (fewer, larger ones at the centre) parted by irregular, kinked seams
+ *  3-4 px where they meet tapering to ~1 px, the outer ones open cracks (no closed rim). The seams glow only in the
+ *  crater's inner ~40%, brightest at the joints, cooling yellow -> orange -> dull red within ~1 s (the outer ones
+ *  first), red embers at the joints to ~2 s. o.pool: a molten puddle the basalt forms over in that many seconds */
 class Crust {
-  constructor(x, y, r, life = 3.2, pal = EMBER) {
-    Object.assign(this, { x, y, r, life, t: 0, add: false, seam: pal === ICEFIRE ? SEAM_ICE : SEAM, cool: Math.min(2.2, life * 0.6) });
-    const [cx, cy] = P(x, y), R = r * R2PX, o = rand(TAU);
-    const K = r >= 0.9 ? 7 : r >= 0.5 ? 6 : 5, rings = r >= 0.9 ? [0.3, 0.62, 0.98] : r >= 0.5 ? [0.38, 0.98] : [0.98];
-    const V = rings.map((d, ri) => Array.from({ length: K }, (_, k) => { const a = o + ((k + rand(-0.28, 0.28) + ri * 0.5) / K) * TAU, dd = d * (ri === rings.length - 1 ? rand(0.86, 1.06) : rand(0.85, 1.12)); return [Math.cos(a) * dd * R, Math.sin(a) * dd * R * ISO]; }));
-    const C = [rand(-2, 2), rand(-1, 1)];
-    const cells = [];
-    for (let k = 0; k < K; k++) cells.push([C, V[0][k], V[0][(k + 1) % K]]); // the heart's wedges
-    for (let ri = 0; ri < V.length - 1; ri++) for (let k = 0; k < K; k++) cells.push([V[ri][k], V[ri + 1][k], V[ri + 1][(k + 1) % K], V[ri][(k + 1) % K]]);
-    this.base = new Path2D(); this.plates = new Path2D(); this.lit = new Path2D(); this.dark = new Path2D();
-    const outer = V[V.length - 1];
-    outer.forEach(([px, py], i) => this.base[i ? 'lineTo' : 'moveTo'](cx + px * 1.04, cy + py * 1.04));
-    this.base.closePath();
-    const add = (path, pts) => { pts.forEach(([px, py], i) => path[i ? 'lineTo' : 'moveTo'](cx + px, cy + py)); path.closePath(); };
-    for (const cell of cells) {
-      // an edge point between each pair of corners, jittered: plates with chipped, not ruled, edges
-      const pts = [];
-      cell.forEach((p0, i) => { const p1 = cell[(i + 1) % cell.length]; pts.push(p0, [(p0[0] + p1[0]) / 2 + rand(-1.2, 1.2), (p0[1] + p1[1]) / 2 + rand(-0.6, 0.6)]); });
-      let mx = 0, my = 0; for (const [px, py] of pts) { mx += px; my += py; } mx /= pts.length; my /= pts.length;
-      const sh = (q, g) => q.map(([px, py]) => { const dx = px - mx, dy = (py - my) / ISO, d = Math.hypot(dx, dy) || 1, gg = Math.min(g * rand(0.6, 1.5), d * 0.45); return [px - (dx / d) * gg, py - (dy / d) * gg * ISO]; });
-      const q = sh(pts, 2);
-      add(this.plates, q);
-      add(this.lit, q.map(([px, py]) => [mx + (px - mx) * 0.72 - 1.2, my + (py - my) * 0.7 - 1])); // the plate's lit top face
-      add(this.dark, q.map(([px, py]) => [mx + (px - mx) * 0.9 + 0.8, my + (py - my) * 0.9 + 0.8])); // its shadowed lower lip
+  constructor(x, y, r, life = 3.2, pal = EMBER, o = {}) {
+    const ice = pal === ICEFIRE, [cx, cy] = P(x, y), R = r * R2PX, o0 = rand(TAU);
+    Object.assign(this, { x, y, r, life, t: 0, add: false, cx, cy, R, heat: ice ? HEATR_ICE : HEATR, crackCol: ice ? '#060c14' : '#140806', pool: o.pool || 0 });
+    const J = (d, a) => [Math.cos(a) * d * R, Math.sin(a) * d * R * ISO], df = (q) => Math.hypot(q[0], q[1] / ISO) / R;
+    const wj = clamp(R / 13, 2, 4);
+    const line = (A, B, jit = 1) => { // an irregular run A -> B: jittered across it, one kink
+      const dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1, n = Math.max(2, Math.round(L / 6)), nx = -dy / L, ny = dx / L, kink = 1 + Math.floor(Math.random() * (n - 1)), amp = Math.min(2.6, L * 0.1) * jit;
+      const q = [A];
+      for (let i = 1; i < n; i++) { const u = i / n, j = (rand(-1, 1) + (i === kink ? (Math.random() < 0.5 ? -1.8 : 1.8) : 0)) * amp; q.push([A[0] + dx * u + nx * j, A[1] + dy * u + ny * j]); }
+      q.push(B);
+      return q;
+    };
+    this.cracks = new Path2D(); this.pieces = []; this.joints = []; this.plates = [];
+    const seam = (A, B, w0, w1, jit) => { // its outline (full width: the dark crack) and its hot quads (narrower)
+      const q = line(A, B, jit), n = q.length - 1, Lf = [], Rf = [], Lh = [], Rh = [];
+      for (let i = 0; i <= n; i++) {
+        const a = q[Math.max(0, i - 1)], b = q[Math.min(n, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / n;
+        const w = (w0 * (1 - u) ** 3 + w1 * u ** 3 + 0.9 * (1 - (1 - u) ** 3 - u ** 3)) * rand(0.85, 1.15) / 2, ox = (-dy / l) * w, oy = (dx / l) * w;
+        Lf.push([q[i][0] + ox, q[i][1] + oy]); Rf.push([q[i][0] - ox, q[i][1] - oy]); Lh.push([q[i][0] + ox * 0.6, q[i][1] + oy * 0.6]); Rh.push([q[i][0] - ox * 0.6, q[i][1] - oy * 0.6]);
+      }
+      [...Lf, ...Rf.reverse()].forEach(([px, py], i) => this.cracks[i ? 'lineTo' : 'moveTo'](cx + px, cy + py)); this.cracks.closePath();
+      for (let i = 0; i < n; i++) {
+        const p = new Path2D(); p.moveTo(cx + Lh[i][0], cy + Lh[i][1]); p.lineTo(cx + Lh[i + 1][0], cy + Lh[i + 1][1]); p.lineTo(cx + Rh[i + 1][0], cy + Rh[i + 1][1]); p.lineTo(cx + Rh[i][0], cy + Rh[i][1]); p.closePath();
+        this.pieces.push({ p, d: df([(q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2]) });
+      }
+    };
+    const joint = (q) => this.joints.push({ x: cx + q[0], y: cy + q[1], d: df(q), s: rand(0.8, 1.2) });
+    const plate = (q, s, a = 0.66) => this.plates.push({ x: cx + q[0], y: cy + q[1], s: s * R, a, v: randi(0, 3), c: ['#1a0d08', '#22120c', '#150a06'][randi(0, 2)] });
+    const small = R < 26, K0 = small ? 3 : R > 44 ? 5 : 4, C = [rand(-2, 2), rand(-1, 1)];
+    const V0 = Array.from({ length: K0 }, (_, k) => J(rand(0.28, 0.4), o0 + ((k + rand(-0.18, 0.18)) / K0) * TAU));
+    plate(C, 0.46, 0.7);
+    if (small) {
+      for (let k = 0; k < K0; k++) {
+        seam(V0[k], V0[(k + 1) % K0], wj, wj, 1); joint(V0[k]);
+        const a = Math.atan2(V0[k][1] / ISO, V0[k][0]); seam(V0[k], J(rand(0.88, 1.02), a + rand(-0.2, 0.2)), wj, 0, 1);
+        plate(J(0.68, a + Math.PI / K0), 0.3, 0.5);
+      }
+    } else {
+      const K1 = K0 * 2, M = [];
+      for (let k = 0; k < K0; k++) { // the heart plate's edge, split where the middle ring's seams meet it
+        const A = V0[k], B = V0[(k + 1) % K0], m = [(A[0] + B[0]) / 2 * 1.08 + rand(-1.5, 1.5), (A[1] + B[1]) / 2 * 1.08 + rand(-0.8, 0.8)];
+        M.push(m); seam(A, m, wj, wj * 0.9, 1); seam(m, B, wj * 0.9, wj, 1); joint(A); joint(m);
+      }
+      const V1 = Array.from({ length: K1 }, (_, j) => J(rand(0.6, 0.76), o0 + ((j + rand(-0.22, 0.22)) / K1) * TAU));
+      for (let j = 0; j < K1; j++) {
+        const a = Math.atan2(V1[j][1] / ISO, V1[j][0]);
+        seam(j % 2 ? M[(j - 1) / 2] : V0[j / 2], V1[j], wj * 0.9, wj * 0.8, 1.2); joint(V1[j]);
+        if (Math.random() < 0.75) seam(V1[j], V1[(j + 1) % K1], wj * 0.8, wj * 0.8, 1.2); // (some left out: plates merge)
+        if (Math.random() < 0.8) seam(V1[j], J(rand(0.9, 1.04), a + rand(-0.15, 0.15)), wj * 0.75, 0, 1.3); // open cracks out to the edge
+        const am = a + Math.PI / K1;
+        plate(J(0.5, am), 0.24, 0.62); plate(J(0.86, am + rand(-0.2, 0.2)), 0.2, 0.42);
+      }
     }
-    this.cx = cx; this.cy = cy; this.R = R;
   }
   update(dt) { this.t += dt; return this.t < this.life; }
   draw(ctx) {
-    const k = this.t / this.life, fade = Math.min(1, (1 - k) * 3), h = clamp(1 - (this.t - 0.5) / this.cool, 0, 1), S = this.seam;
-    const beat = 0.85 + 0.15 * Math.sin(this.t * 6 + this.x * 3), i = Math.round(h * (S.length - 2) * beat); // (orange at most: a yellow net reads as lines)
+    const t = this.t, H = this.heat, fade = Math.min(1, (this.life - t) * 1.2), pk = this.pool ? clamp(t / this.pool, 0, 1) : 1;
     ctx.globalCompositeOperation = 'source-over';
-    floorGlow(ctx, this.cx, this.cy, this.R * 1.25, '#0a0503', 0.6 * fade); // a feathered burn round it
-    ctx.globalAlpha = fade; ctx.fillStyle = S[i]; ctx.fill(this.base); // the molten floor: shows only in the seams
-    if (h > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * h * beat; ctx.fillStyle = S[Math.max(0, i - 1)]; ctx.fill(this.base); }
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 0.97 * fade; ctx.fillStyle = '#16100d'; ctx.fill(this.plates); // the basalt plates
-    ctx.globalAlpha = 0.6 * fade; ctx.fillStyle = '#0a0605'; ctx.fill(this.dark);
-    ctx.globalAlpha = 0.55 * fade; ctx.fillStyle = '#3a302a'; ctx.fill(this.lit);
-    if (h > 0.02) { // the seams' light bleeding over the plates' edges, and onto the floor round it
+    floorGlow(ctx, this.cx, this.cy, this.R * 1.3, '#0a0503', 0.5 * fade); // a feathered burn round it
+    if (pk < 1) for (const q of this.plates) { // the molten puddle the plates form over, cooling as they do
+      const img = puffSprite(H[clamp(Math.round((1 - pk) * 4.4 - 0.2), 0, 4)], q.v);
+      ctx.globalAlpha = 0.9 * (1 - pk) ** 0.7 * q.a; ctx.drawImage(img, q.x - q.s * 1.1, q.y - q.s * 1.1 * ISO, q.s * 2.2, q.s * 2.2 * ISO);
+    }
+    for (const q of this.plates) { ctx.globalAlpha = q.a * fade * pk; ctx.drawImage(puffSprite(q.c, q.v), q.x - q.s, q.y - q.s * ISO, q.s * 2, q.s * 2 * ISO); } // the basalt slabs
+    ctx.globalAlpha = 0.8 * fade * Math.min(1, 0.3 + pk); ctx.fillStyle = this.crackCol; ctx.fill(this.cracks); // the seams, dark when cold
+    const tc = (d) => 0.22 + 0.85 * clamp(1 - d / 0.45, 0, 1) ** 0.8, sp = (d) => clamp(1 - (d - 0.38) / 0.28, 0.1, 1); // cooling time; hot only inside ~40%
+    if (t < 1.2) {
       ctx.globalCompositeOperation = 'lighter';
-      floorGlow(ctx, this.cx, this.cy, this.R * 1.2, S[Math.max(0, i - 1)], 0.35 * h * h * beat);
+      for (const q of this.pieces) {
+        const th = 1 - t / tc(q.d);
+        if (th <= 0) continue;
+        ctx.globalAlpha = 0.6 * sp(q.d) * Math.min(1, th * 2.2); ctx.fillStyle = H[clamp(Math.round(th * 4.4 - 0.2), 0, 4)]; ctx.fill(q.p);
+      }
+    }
+    if (t < 2.2) { // brightest where the seams meet; dull red embers there after the heat has gone
+      ctx.globalCompositeOperation = 'lighter';
+      for (const j of this.joints) {
+        const th = 1 - t / tc(j.d), s = sp(j.d);
+        if (th > 0.08) glow(ctx, j.x, j.y, (3 + 5 * th) * j.s, H[clamp(Math.round(th * 4.4 - 0.2), 0, 4)], 0.6 * s * Math.min(1, th * 2));
+        else if (j.d < 0.5) glow(ctx, j.x, j.y, 3.5 * j.s, H[0], 0.45 * s * clamp((2.2 - t) / 1.2, 0, 1) * (0.75 + 0.25 * Math.sin(t * 9 + j.x)));
+      }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
