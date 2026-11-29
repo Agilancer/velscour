@@ -84,6 +84,20 @@ hit flash, corpse mode, palette swaps, ranks, AI and existing IDs. Art
 loading clears only the Heavenly procedural image cache, so a sprite
 generated before the approved atlas loads cannot remain stale.
 
+The shipped `heavenly_monsters.webp` is a cleaned copy. The painting as it
+was supplied is kept in `assets/source/approved_biomes/heavenly_monsters.webp`.
+Its keying had left opaque white background between raised arms, inside the
+bow and rings, and between the soul's flame tendrils. In play this showed as
+a light box round the executor, archer, soul and sovereign, with the rank
+rim running round the box. Every outline also kept a white matte, and
+several cells held slivers of their neighbours.
+`python tools/approvedmonsters.py` rebuilds the shipped atlas from that
+source with the same size and cells. It makes the white joined to the
+outside (and enclosed white pockets) transparent, un-mixes the white matte
+on the outer edge, and drops small shapes at a cell's border. Add
+`review <dir>` to write a before/after sheet. Never edit the shipped atlas
+by hand: replace the source and run the tool again.
+
 ## Regression testing
 
 From the repository root:

@@ -38,6 +38,43 @@ Everything is in [`docs/PROPS_3D.md`](PROPS_3D.md).
   only its known failure on main ("expected town at depth 1"). The asset manager lists the props as textured 3D.
 - **Open**: see the end of docs/PROPS_3D.md (Phobos quest marks, Breach wards, castle bars/cages, sea harpoon lines,
   town event props and the Siege gates are still drawn in code). No two-critic review was run.
+## November 28, 2026: wings and banners stay behind the hero; the Heavenly executor's light box (branch `claude/sleepy-ritchie-qkmq95`)
+
+- **The bug**: the user saw the hero sprite flash, with the 3D models behind it (Lancer gear, Dragon Knight wings)
+  coming over it now and then. The cause was the sorted pass on **height-mapped maps**: every map with `map.hgt` (the
+  Castle, the Forsaken Wilds' hills, Mountainside, Summit, Breach, caverns, dunes, ships, the Keep, the Siege...)
+  re-keys entries by the tile stood on (`standKey`), but only entries with their own `x`/`y`. The signatures' back layer
+  (`SigBack`: DK wings, Lancer banner, Dragoon spears) has none, so it kept `x + y - 0.01` while the hero got
+  `standKey(x, y)`. At about half of the spots in a tile it sorted after him, so it flipped in front of him and back as he
+  walked. The Lancer's orbiting shields (kind 11, skipped by the re-key) fell on the wrong side 6-12% of the time.
+  Flat dungeons were right.
+- **Fix** (`src/game/render.js`): a hazard with `behind` (a creature) is drawn in that creature's slot just before it
+  (`SigBack.behind` = the hero), inside its hop arc, cave clip and ship mask, so no key can put it in front. The shields
+  are keyed by their own tile but never on the wrong side of the Lancer. Entries that follow a creature without a place
+  of their own (orbits, the Dragonheart dragon, Obliteration, the Ninja's shades, raid fx: `o.p || o.m || o.src`) keep
+  their offset from that creature's key.
+- `src/gfx/beasts3d.js`: a cell not re-rendered by the last flush (a model skipped for a frame) no longer copies its
+  old place in the shared atlas, which by then held another model (`gen`).
+- New test `tools/tests/backlayer.js`: 64 spots in a tile per class and map, logs the draw order. Before the fix: 28 of
+  64 spots wrong (Castle, Wilds) and 22 shields on the wrong side; after: none.
+- Tests: `backlayer.js`, `signatures.js lancer,dragon_knight,dragoon,death_knight,ninja`, `lancer_banner.js`,
+  `lancer_shields.js`, `dragonknight3d.js`, `phoenix.js`, `voodoodoll.js game`, `grubs.js`, `castle_walls.js --noshots`,
+  `summit.js noshots noauto` pass (exit code 1 only from the known missing-icon 404s); `flow.js` only its known failure.
+  The Ninja's 60 s auto-play in `signatures.js` makes 0 kills on main too.
+- **Monster crops**: the user saw a knight with a light box round it. Every atlas in `assets/sprites/enemies/` was
+  scanned and looked at (the new sets: hulking_knights, sand, sand2, castle, dungeon_horrors, phobos; the older ones for
+  comparison): all clean. The box was the Heavenly **Many-Armed Executor** (`hv_judgement_1`, "Hand of Penance"), one of
+  the twelve approved paintings in `assets/tiles/approved_biomes/heavenly_monsters.webp` (first variant of each `hv_`
+  family, so it turns up in any dungeon). Their white background was only partly keyed out: opaque white between the
+  executor's arms, inside the archer's bow and the rings, round the soul's flames and the sovereign's crown, a white
+  matte on every outline, and slivers of neighbouring cells. The original is kept in
+  `assets/source/approved_biomes/heavenly_monsters.webp` and `python tools/approvedmonsters.py` builds the shipped atlas
+  from it (same cells; docs/APPROVED_BIOME_ART.md). `approved_biome_art.js` passes; `heavenly.js` renders 60/60 (its
+  "not in the biome selection pool" check is the known random-draw failure). Asset manager rebuilt.
+- Open: the paintings themselves are cut at the cell edge in places (the seraph's right wing, flat-topped crowns); the
+  generated Heavenly sheet (`assets/tiles/ai_biomes/heavenly_monsters.webp`, variants 2-5) has near-invisible haze
+  (alpha 1-15) round its figures, not visible in play, and its sources are not in the repo. The soul (`hv_luminary`)
+  lost white areas judged to be background (their edge follows the old keying line): worth a look.
 
 ## November 28, 2026: smaller Carrion Witch brood and doll (branch `claude/keen-goodall-o4pwyt`)
 
