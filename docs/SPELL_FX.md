@@ -360,7 +360,7 @@ The families live in four files:
 - **`spellfx_aura.js`:**
   - element pulse rings for auras;
   - a cinematic transform moment: sigil, column, shockwave and an element burst;
-  - shield shells by material: gold glass, ice, scales, stone, kite shields, bones, blades;
+  - shield shells by material: gold glass, ice, scales, stone, bones, blades (the Lancer has none: his gold spinning shields are the look);
   - wind wraps and visible shout waves;
   - quiet element rings at the feet while a buff lasts;
   - heal columns with element tokens;
