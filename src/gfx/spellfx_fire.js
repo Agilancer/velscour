@@ -1560,4 +1560,3 @@ export const DEFS = {
   },
   hooks: { blast: [blastHook], area: [areaHook], status: [burningStatus] },
 };
-export const __dbg = { Crust: (...a) => new Crust(...a), Geyser: (...a) => new Geyser(...a) }; // DBG

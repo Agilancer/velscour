@@ -375,9 +375,9 @@ class Lichtenberg {
     for (let w = 1; w <= 3; w++) { // the return stroke: one continuous trunk, blue-white, a thin white core
       const list = bk[21 + w - 1];
       if (!list.length) continue;
-      ctx.strokeStyle = BLUE; ctx.globalAlpha = 0.55 * K; stroke(list, w * 3.4 + 2);
-      ctx.strokeStyle = '#9fd4ff'; ctx.globalAlpha = 0.95; stroke(list, Math.max(2, Math.round(w * 1.4)));
-      ctx.strokeStyle = '#f2f8ff'; ctx.globalAlpha = 1; stroke(list, Math.max(1, Math.round(w * 0.6)));
+      ctx.strokeStyle = BLUE; ctx.globalAlpha = 0.5 * K; stroke(list, w * 2.4 + 1);
+      ctx.strokeStyle = '#a8dcff'; ctx.globalAlpha = 0.95; stroke(list, Math.max(1, w));
+      ctx.strokeStyle = '#f4faff'; ctx.globalAlpha = 1; stroke(list, 1);
     }
     ctx.fillStyle = '#eef6ff';
     for (const tp of this.tips) { const [x, y] = wp(tp.x, tp.y); glow(ctx, x, y, tp.g ? 5 : 7, BLUE, 0.5); ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2); } // the crawling heads
@@ -731,11 +731,15 @@ class StaticDome {
   rf(th) { return this.reach[Math.round((((th % TAU) + TAU) % TAU) / TAU * DOME_N) % DOME_N]; }
   clip(e) { // the cut dome's footprint on screen: per sector its floor wedge, its cut face and its shell, all wound alike
     if (e >= 1 && this.full) return this.full;
-    const p = new Path2D(), [x0, y0] = wp(this.x, this.y), R = this.R, H = this.H * e, mer = [];
+    const p = new Path2D(), [x0, y0] = wp(this.x, this.y), R = this.R, H = this.H * e, mer = [], NB = 40, top = (this.top = new Float32Array(NB + 1).fill(1e9));
     for (let i = 0; i < DOME_N; i++) {
       const th = (i / DOME_N) * TAU, c = Math.cos(th) * R, s = Math.sin(th) * R * ISO, dm = Math.min(e, this.reach[i]), pts = [x0 + c * dm, y0 + s * dm];
       for (let k = 0; k <= 5; k++) { const d = dm * (1 - k / 5); pts.push(x0 + c * d, y0 + s * d - H * Math.sqrt(Math.max(0, 1 - (d / e) ** 2))); }
       mer.push(pts);
+      for (let k = 0; k <= 10; k++) { // its skyline: the highest point of the cut dome in each column of the screen
+        const d = dm * (1 - k / 10), sx = x0 + c * d, b = Math.round(((sx - x0) / (R * e) + 1) * NB / 2);
+        if (b >= 0 && b <= NB) top[b] = Math.min(top[b], y0 + s * d - H * Math.sqrt(Math.max(0, 1 - (d / e) ** 2)));
+      }
     }
     const poly = (q) => {
       const n = q.length / 2;
@@ -749,7 +753,7 @@ class StaticDome {
       for (let j = b.length - 2; j >= 0; j -= 2) q.push(b[j], b[j + 1]);
       poly(q);
     }
-    if (e >= 1) this.full = p;
+    if (e >= 1) { this.full = p; this.fullTop = top; }
     return p;
   }
   at(th, ph) { const [x, y] = wp(this.x, this.y), e = this.e(), q = this.R * e * Math.cos(ph); return [x + Math.cos(th) * q, y + Math.sin(th) * q * ISO - this.H * e * Math.sin(ph)]; }
@@ -789,8 +793,8 @@ class StaticDome {
     if (this.t < 0.42) { // keep 3-6 arcs alive on the shell
       const want = 3 + Math.round(3 * Math.min(1, this.t / 0.1) * (0.5 + 0.5 * Math.sin(this.t * 37)));
       while (this.arcs.length < want) {
-        const th = rand(TAU), top = Math.random() < 0.4, ph0 = Math.max(Math.acos(Math.min(1, this.rf(th))), top ? rand(0.5, 0.9) : rand(0, 0.8)); // (it starts over the floor)
-        const arc = { th, ph0, ph1: top ? Math.PI / 2 : Math.min(Math.PI / 2, ph0 + rand(0.4, 0.7)), tw: rand(-0.3, 0.3), t: 0, life: rand(0.06, 0.12), hold: 0, fork: Math.random() < 0.7, top };
+        const th = rand(TAU), top = Math.random() < 0.4, ph0 = Math.max(Math.acos(Math.min(1, this.rf(th))), top ? rand(1, 1.25) : rand(0, 0.9)); // (it starts over the floor)
+        const arc = { th, ph0, ph1: top ? Math.PI / 2 : Math.min(Math.PI / 2, ph0 + rand(0.25, 0.45)), tw: rand(-0.3, 0.3), t: 0, life: rand(0.06, 0.12), hold: 0, fork: Math.random() < 0.7, top };
         arc.far = Math.sin(th) < -0.15; // behind the caster, seen through the shell: dimmer
         this.arcs.push(arc);
         if (top) this.crown = this.t;
@@ -807,13 +811,17 @@ class StaticDome {
     if (R < 4) return;
     ctx.save();
     ctx.clip(this.clip(e));
+    const top = e >= 1 && this.fullTop ? this.fullTop : this.top, NB = top.length - 1, sky = () => { // (the cut dome's skyline)
+      ctx.beginPath(); let on = false;
+      for (let b = 0; b <= NB; b++) { if (top[b] > 1e8) continue; const sx = x + (b / NB * 2 - 1) * R; if (on) ctx.lineTo(sx, top[b]); else { ctx.moveTo(sx, top[b]); on = true; } }
+      ctx.stroke();
+    };
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = deep(BLUE, 0.4); ctx.globalAlpha = 0.08 * a * K; // the shell: a whisper of fill
+    ctx.fillStyle = '#3a64d8'; ctx.globalAlpha = 0.09 * a * K; // the shell: a whisper of fill
     ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, 0, Math.PI); ctx.ellipse(x, y, R, V, 0, Math.PI, TAU); ctx.fill();
-    ctx.strokeStyle = deep(BLUE, 0.35); ctx.globalAlpha = 0.1 * a * K; ctx.lineWidth = 9; // its skyline: a soft fresnel band, a thin far edge
-    ctx.beginPath(); ctx.ellipse(x, y + 3, R - 3, V - 3, 0, Math.PI * 1.04, Math.PI * 1.96); ctx.stroke();
-    ctx.strokeStyle = '#9cc0ff'; ctx.globalAlpha = 0.22 * a; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.ellipse(x, y, R, V, 0, Math.PI, TAU); ctx.stroke();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.strokeStyle = deep(BLUE, 0.3); ctx.globalAlpha = 0.16 * a * K; ctx.lineWidth = 10; sky(); // its skyline: a soft fresnel band, a thin bright edge
+    ctx.strokeStyle = '#9cc0ff'; ctx.globalAlpha = 0.3 * a; ctx.lineWidth = 1.5; sky();
     for (const arc of this.arcs) { // the arcs climbing it
       if (!arc.segs) continue;
       const f = arc.t / arc.life, al = (f < 0.2 ? 1 : 1 - (f - 0.2) / 0.8) * (arc.far ? 0.45 : 1) * a;
