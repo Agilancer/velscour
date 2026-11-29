@@ -9,7 +9,7 @@ This note lets a fresh session pick up the spell-effects work cold.
 | Part | State | PRs |
 |---|---|---|
 | Phase 1: research, 60 new effects, 5 new abilities, spells leave the weapon tip | **Done.** Both critics approved in round 4 (8/10 each). | [#307](https://github.com/Agilancer/velscour/pull/307), [#308](https://github.com/Agilancer/velscour/pull/308) (merged) |
-| Phase 2: better looks for every class's abilities, by visual family | **Built and merged. Critic round 1 is under way** (brief: `docs/spellfx/CRITIC_BRIEF_P2.md`). | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
+| Phase 2: better looks for every class's abilities, by visual family | **Built and merged.** Critic round 1: both rejected at 6.5/10 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Round 2 fixes under way. Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310) (merged), plus the PR that added this note |
 
 Phase 2 is split into four families, one file each, all registered in `src/gfx/spellfx_all.js`:
 
@@ -46,7 +46,7 @@ These families still draw the game's plain defaults. Phase 2b candidates, from `
    - Pass names as `class:Skill`; the class ids are in `src/data/classes.js`.
    - Example:
    ```bash
-   tools/spellfx_beforeafter.sh ground 4,14,36 "barbarian:Earthquake,barbarian:Fissure,paladin:Purifying Nova,bard:Sonic Boom,ranger:Rain of Arrows,dragoon:Spear Rain,rogue:Secret Technique,necromancer:Bone Prison,slime_lord:Slime Pool,boomerang_knight:Razor Tornado,death_knight:Glacial Advance,paladin:Heaven's Fury"
+   tools/spellfx_beforeafter.sh ground 4,14,36 "barbarian:Earthquake,barbarian:Fissure,paladin:Purifying Nova,bard:Sonic Boom,ranger:Rain of Arrows,dragoon:Spear Rain,slime_lord:Acid Geyser,necromancer:Bone Prison,slime_lord:Slime Pool,boomerang_knight:Razor Tornado,death_knight:Glacial Advance,paladin:Heaven's Fury"
    ```
    - The sheets land in `tools/tests/out/p2c_ground_<before|after>/sheet_*.png`.
    - If a skill name doesn't exist for that class, the run prints `"ok":false` for it. Check the name in `src/data/skilldata.js` and its siblings.

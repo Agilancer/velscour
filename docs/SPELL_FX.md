@@ -380,3 +380,40 @@ The families live in four files:
 
 `tools/tests/spellfx.js skills` steps the hero into reach for melee casts, and `SPELLFX=0` shoots the plain looks for
 before/after sheets.
+
+### Phase 2 critic rounds
+Phase 2 is reviewed with real casts: the same 12 skills per family, shot before (plain looks) and after, in
+`docs/spellfx/phase2/`. The brief is `docs/spellfx/CRITIC_BRIEF_P2.md`.
+- **Round 1:** both critics rejected it at 6.5/10.
+  - Per-family scores:
+    - the veteran gave melee 6.5, aura 7, missile 7 and ground 6;
+    - the designer gave melee 6, aura 6.5, missile 7 and ground 6.
+  - They praised:
+    - Deep Freeze's ice shell;
+    - Raise Skeleton's soul circle;
+    - Purifying Nova's one gold wavefront;
+    - the new arrow, bone spear and ice shard shapes;
+    - Fissure's racing crack.
+  - Melee problems:
+    - physical swings drawn in ice blue;
+    - smears floating in front of the hero instead of sweeping from the weapon;
+    - dash after-images reading as a crowd of ghosts.
+  - Aura problems:
+    - Crusade and True Dragon Form sharing one sigil;
+    - Rebirth weaker than its plain look;
+    - Shield Wall copying Deep Freeze;
+    - Tesla Coil's UI-like brackets;
+    - Windrunner's puffs.
+  - Area-spell problems:
+    - thin rains;
+    - Heaven's Fury's needle;
+    - Fissure's paper slabs and Slime Pool's flat disc;
+    - ice spikes on a wall top;
+    - Earthquake never cast, because the harness had no rage (now fixed).
+  - Missile problems: fire, the rocket blast, tracers, blobs, crows and Prism Bolt.
+  - The rules added for round 2 are in `docs/spellfx/WORKER_RULES.md` ("PHASE 2, round 2"):
+    - physical is warm steel, never blue;
+    - nothing may look weaker than its plain look;
+    - effects must read at room scale;
+    - everything stays on walkable floor;
+    - no UI-like shapes.
