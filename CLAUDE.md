@@ -340,7 +340,7 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   (`src/gfx/treasureimp3d.js`; `treasureimp.py`): run `treasureimp.js`, `happenings.js`. The Necromancer's skull-lantern
   model (`skulllantern.py` -> `skulllantern.glb`) is built but not yet drawn in the game (docs/BEASTS_3D.md).
   After changing any of them, `fps.js` on a real GPU and rebuild the asset manager.
-- **Spell effects** (docs/SPELL_FX.md): 60 particle effects in `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js`,
+- **Spell effects** (docs/SPELL_FX.md; work in progress and how to continue it: docs/SPELL_FX_HANDOFF.md): 60 particle effects in `src/gfx/spellfx_storm.js`, `_fire.js`, `_beam.js`, `_arcane.js`,
   `_foe.js`, registered through `src/gfx/spellfx.js` (FX / SKILL by skill name / SHAPES / HOOKS) and built from `src/gfx/fxkit.js`
   (sprites, forked bolts, ribbons, refraction/lensing/shimmer, new particle types, the 'emissive' layer drawn after the lighting,
   emissive embers and sparks, `HOSTILE` colours). Hero spells leave from the weapon (`castOrigin` in `src/gfx/heldart.js`).
