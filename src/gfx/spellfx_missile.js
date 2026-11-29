@@ -141,50 +141,118 @@ function arrowTrail(x, y, z, E, dt, s) {
   if (E.name === 'Poison' && chance(dt * 6 * q)) drip(x, y, z, P.glow, 0.9);
 }
 
-// ================================================================ bullets: a hot tracer; a muzzle flash and a spent casing per shot
-class Muzzle { // a 3-frame star at the barrel, its tongue along the shot
-  constructor(x, y, z, a, C) { Object.assign(this, { x, y, z, a, C, t: 0, dur: 0.06, add: true, rot: rand(TAU) }); }
+// ================================================================ bullets: a long hot tracer that glows through the dark
+// Every bullet is an 18-40 px streak (longer the faster it flies): a 2 px cream core over a 4 px orange falloff tapering to
+// the tail, drawn on the emissive layer (after the darkness) by a Tracer that follows the projectile; a 3-frame muzzle star
+// at the barrel, a casing flicked out, and sparks plus a kick of dust where it lands (a creature or a wall). Burst Fire
+// fires as a burst: two more tracers follow the real one down its path, 2-3 frames apart, each with its own muzzle star.
+const TRACE = ['#fff2c0', '#ffd890', '#ffa040', '#a8400c'];
+class Muzzle { // a 3-frame star at the barrel (<= 10 px), a short tongue along the shot
+  constructor(x, y, z, a, C) { Object.assign(this, { x, y, z, a, C, t: 0, dur: 0.05, add: true, rot: rand(TAU) }); }
   update(dt) { this.t += dt; return this.t < this.dur; }
   draw(ctx) {
-    const k = this.t / this.dur, X = isoX(this.x, this.y), Y = isoY(this.x, this.y) - this.z, f = 1 - k * 0.6, C = this.C;
+    const k = this.t / this.dur, X = isoX(this.x, this.y), Y = isoY(this.x, this.y) - this.z, f = 1 - k * 0.5, C = this.C;
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx, X, Y, 11 * f, C[2], 0.5);
+    glow(ctx, X, Y, 5 * f, C[3], 0.4);
     ctx.save(); ctx.translate(X, Y); ctx.rotate(this.a);
-    poly(ctx, C[2], 0.85 * f, 18 * f, 0, 3, -4 * f, -1, 0, 3, 4 * f); // the flame tongue out of the barrel, two side jets
-    poly(ctx, C[2], 0.6 * f, 4, -6 * f, 2, -1, 5, 0); poly(ctx, C[2], 0.6 * f, 4, 6 * f, 2, 1, 5, 0);
-    poly(ctx, C[0], 0.95 * f, 11 * f, 0, 2, -1.8 * f, 0, 0, 2, 1.8 * f);
+    poly(ctx, C[2], 0.8 * f, 10 * f, 0, 2, -2.6 * f, -1, 0, 2, 2.6 * f); // the tongue out of the barrel, two small side jets
+    poly(ctx, C[2], 0.5 * f, 3, -4.5 * f, 1.5, -0.8, 4, 0); poly(ctx, C[2], 0.5 * f, 3, 4.5 * f, 1.5, 0.8, 4, 0);
+    poly(ctx, C[0], 0.9 * f, 6 * f, 0, 1.5, -1.1 * f, 0, 0, 1.5, 1.1 * f);
     ctx.restore();
-    star(ctx, X, Y, 10 * f, C[1], 0.9 * f, this.rot);
-    hot(ctx, X, Y, 2.6, C[0], 0.9);
+    star(ctx, X, Y, 8 * f, C[1], 0.8 * f, this.rot);
+    hot(ctx, X, Y, 1.6, C[0], 0.85);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
 }
-/** once per shot (one per shooter a frame: a shotgun's pellets share theirs): the flash at the barrel, a casing flicked out */
-function muzzle(pr, a, C, foe) {
+/** the streak itself (local frame: the slug at 0, the tail back along -x): an orange falloff 4 px across tapering to the
+ *  tail, a 2 px cream core over its front half, a hot tip; k 0..1 fades it */
+function streak(ctx, x, y, a, L, C, k = 1, s = 1) {
+  if (L < 1 || k <= 0) return;
+  const K = fxK();
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a); ADD(ctx);
+  comet(ctx, 0, 0, L * 1.1, 5 * s, C[3], 0.5 * k);
+  poly(ctx, C[2], 0.7 * k * K, 1.5 * s, 0, 0.5 * s, -2 * s, -L * 0.35, -1.4 * s, -L, 0, -L * 0.35, 1.4 * s, 0.5 * s, 2 * s);
+  poly(ctx, C[1], 0.8 * k * K, 1.2 * s, 0, 0, -1.2 * s, -L * 0.6, -0.5 * s, -L * 0.75, 0, -L * 0.6, 0.5 * s, 0, 1.2 * s);
+  poly(ctx, C[0], k, 1.2 * s, 0, 0, -1 * s, -L * 0.55, -0.4 * s, -L * 0.55, 0.4 * s, 0, 1 * s);
+  hot(ctx, 0.4 * s, 0, 2.2 * s, C[0], 0.85 * k);
+  ctx.restore();
+}
+const bulletC = (P) => (P.phys ? TRACE : [mixHex(P.core, '#ffffff', 0.4), P.core, P.glow, P.deep]);
+const scr = (x, y, z) => [isoX(x, y), isoY(x, y) - z];
+const screenAng = (pr) => { const [ax, ay] = scr(pr.x, pr.y, 0), [bx, by] = scr(pr.x + pr.vx, pr.y + pr.vy, 0); return Math.atan2(by - ay, bx - ax); };
+let tracers = []; // the live tracers (a cleared effect list on a level change just ages them out: 4 s at most)
+const liveTracers = () => { const now = performance.now(); tracers = tracers.filter((e) => !e.gone && now - e.born < 4500); return tracers.length; };
+/** the emissive tracer that rides a bullet (lag 0), or one of a burst's followers replaying its path lag seconds behind */
+class Tracer {
+  constructor(pr, C, lag, rec) {
+    Object.assign(this, { pr, C, lag, rec, t: 0, fade: 0, add: true, fired: lag === 0, s: clamp(pr.size || 1, 0.7, 1.4) });
+    this.Lmax = clamp((Math.hypot(pr.vx, pr.vy) || 9) * 1.35, 18, 40) * this.s;
+    this.born = performance.now(); tracers.push(this);
+  }
+  update(dt) {
+    this.t += dt;
+    const pr = this.pr, R = this.rec;
+    if (this.lag === 0 && !R.end) {
+      if (pr.dead || pr.t > pr.life || !pr.world || pr.world.hazards.lastIndexOf(pr) < 0) { R.end = true; const wall = !!pr.world && pr.world.map.solid(pr.x + pr.vx * 0.04, pr.y + pr.vy * 0.04); R.hit = !!pr._mi || wall; if (wall && !pr.exp) wallHit(pr, this.C); }
+      else R.p.push(this.t, pr.x, pr.y, pr.z);
+    }
+    if (!this.fired && this.t >= this.lag && R.p.length) { this.fired = true; addFx(new Muzzle(R.p[1], R.p[2], R.p[3], R.a0, this.C), 'emissive'); }
+    if (R.end && (!R.p.length || this.t - this.lag >= R.p[R.p.length - 4])) { if (!this.fade && this.lag && R.hit) echoHit(R, this.C); this.fade += dt; }
+    if (this.fade > 0.05 || this.t > 4) { this.gone = true; return false; }
+    return true;
+  }
+  /** the head (screen px) and screen angle at time T on the recorded path, and its distance from the muzzle */
+  at(T) {
+    const p = this.rec.p, n = p.length;
+    if (!n) return null;
+    let i = 0; while (i + 4 < n && p[i + 4] <= T) i += 4;
+    const j = Math.min(n - 4, i + 4), u = j > i ? clamp((T - p[i]) / ((p[j] - p[i]) || 1), 0, 1) : 0;
+    const [x, y] = scr(p[i + 1] + (p[j + 1] - p[i + 1]) * u, p[i + 2] + (p[j + 2] - p[i + 2]) * u, p[i + 3] + (p[j + 3] - p[i + 3]) * u);
+    const [x0, y0] = scr(p[1], p[2], p[3]), [xa, ya] = scr(p[i + 1], p[i + 2], p[i + 3]), [xb, yb] = scr(p[j + 1], p[j + 2], p[j + 3]);
+    return [x, y, j > i ? Math.atan2(yb - ya, xb - xa) : this.rec.sa, Math.hypot(x - x0, y - y0) + 6];
+  }
+  draw(ctx) {
+    const pr = this.pr;
+    let h;
+    if (this.lag === 0 && !this.rec.end) { const [x, y] = scr(pr.x, pr.y, pr.z), [x0, y0] = scr(pr.sx, pr.sy, this.rec.z0); h = [x, y, this.rec.sa = screenAng(pr), Math.hypot(x - x0, y - y0) + 6]; }
+    else { if (this.t < this.lag) return; h = this.at(this.t - this.lag); }
+    if (!h) return;
+    const k = 1 - this.fade / 0.05;
+    streak(ctx, h[0], h[1], h[2], Math.min(this.Lmax, h[3]) * k, this.C, k, this.s);
+    ctx.globalAlpha = 1;
+  }
+}
+/** once per bullet: its tracer (and a burst's two followers); once per shooter a frame: the flash and a casing */
+function launch(pr, a, C, foe) {
   pr._mz = true;
+  const z = clamp(pr.z || 20, 6, 60), rec = { p: [], end: false, hit: false, sa: a, a0: a, z0: pr.z || 20 };
+  if (liveTracers() < (G.touch ? 32 : 64)) {
+    pr._tr = addFx(new Tracer(pr, C, 0, rec), 'emissive');
+    if (pr.skin === 'Burst Fire' && !foe) for (const lag of [rand(0.034, 0.042), rand(0.075, 0.09)]) addFx(new Tracer(pr, C, lag, rec), 'emissive');
+  }
   const src = pr.src;
   if (src) { if (src._mzF === G.frame) return; src._mzF = G.frame; }
-  const z = clamp(pr.z || 20, 6, 60);
   addFx(new Muzzle(pr.sx, pr.sy, z, a, C), 'emissive');
   if (foe) return;
   const q = Math.atan2(pr.vy, pr.vx), v = rand(1.6, 2.4);
   spawn({ type: 'flake', x: pr.sx - Math.cos(q) * 0.2, y: pr.sy - Math.sin(q) * 0.2, z: z - 3, vx: -Math.sin(q) * v - Math.cos(q) * 0.5, vy: Math.cos(q) * v - Math.sin(q) * 0.5, vz: rand(55, 90), g: 420, drag: 0.4,
     life: rand(0.6, 0.8), size: 1.4, long: 2, rot: rand(TAU), vr: rand(16, 26) * (Math.random() < 0.5 ? -1 : 1), ramp: ['#ffe8a0', '#e0b050', '#b08030', '#80581c'], free: true });
 }
-const TRACE = ['#fff6d0', '#ffe28a', '#ff9a30', '#a8400c'];
+/** where a slug lands: short hot sparks thrown back off the surface, a hot puff, grit and a kick of dust (k: a follower's is smaller) */
+function slugHit(x, y, z, back, C, k = 1) {
+  const m = (G.touch ? 0.5 : 1) * k;
+  for (let i = 0; i < Math.max(2, Math.round(7 * m)); i++) { const q = back + rand(-1.2, 1.2), v = rand(2.5, 5.5); spawn({ type: 'spark', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(-10, 50), g: 320, drag: 2, life: rand(0.1, 0.2), size: rand(0.8, 1.1), ramp: [C[1], C[2], C[3]], hot: C[0], len: 7, add: true }); }
+  spawn({ type: 'puff', x, y, z, vx: Math.cos(back) * 0.8, vy: Math.sin(back) * 0.8, vz: rand(2, 8), drag: 3, life: 0.1, size: 2.6, size1: 5, ramp: [C[1], C[2], C[3]], v: randi(0, 3), alpha: 0.65, add: true, rot: rand(TAU) });
+  for (let i = 0; i < Math.max(1, Math.round(2 * m)); i++) { const q = back + rand(-1, 1), v = rand(1, 2.2); spawn({ type: 'flake', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(40, 90), g: 380, drag: 1, life: rand(0.4, 0.6), size: rand(0.9, 1.3), long: 1.2, rot: rand(TAU), vr: rand(-18, 18), ramp: ['#a8987e', '#6a5e50'] }); }
+  for (let i = 0; i < Math.max(1, Math.round(2 * m)); i++) spawn({ type: 'puff', x: x + rand(-0.06, 0.06), y: y + rand(-0.06, 0.06), z: Math.max(2, z - 6 - i * 4), vx: Math.cos(back + rand(-0.6, 0.6)) * 0.7, vy: Math.sin(back + rand(-0.6, 0.6)) * 0.7, vz: rand(6, 14), drag: 2, life: rand(0.4, 0.6), size: 2.2, size1: 7, ramp: ['#8a7a68', '#5e5246'], v: randi(0, 3), alpha: 0.42, rot: rand(TAU) });
+}
+function wallHit(pr, C) { slugHit(pr.x - pr.vx * 0.01, pr.y - pr.vy * 0.01, clamp(pr.z || 20, 8, 60), Math.atan2(pr.vy, pr.vx) + Math.PI, C, 0.8); }
+function echoHit(R, C) { const p = R.p, n = p.length; if (n < 8) return; slugHit(p[n - 3], p[n - 2], clamp(p[n - 1], 8, 60), Math.atan2(p[n - 2] - p[n - 6], p[n - 3] - p[n - 7]) + Math.PI, C, 0.5); }
 function bulletDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, foe = isFoe(ex), P = pal(E, foe), C = P.phys ? TRACE : [mixHex(P.core, '#ffffff', 0.5), P.core, P.glow, P.deep], K = fxK();
-  if (pr && !pr._mz && pr.t < 0.12) muzzle(pr, a, C, foe);
-  const L = 18 * s * (pr ? clamp(pr.t * 30, 0.35, 1) : 1); // 16-20 px, stretched out of the muzzle over two frames
-  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-  NRM(ctx); ctx.lineCap = 'round';
-  line(ctx, -L * 0.9, 1 * s, -1 * s, 0.8 * s, '#1a0802', 1.5 * s, 0.35); // a hairline under it, along its line
-  ADD(ctx); // a tracer, not an orb: an orange fringe round a hot cream core, brightest at the slug
-  comet(ctx, -L * 0.3, 0, L * 1.5, 1.4 * s, C[3], 0.4);
-  poly(ctx, C[2], 0.85 * K, 1.6 * s, 0, 0, -1.8 * s, -L, 0, 0, 1.8 * s);
-  poly(ctx, C[0], 1, 1.3 * s, 0, 0, -1 * s, -L * 0.75, -0.35 * s, -L * 0.75, 0.35 * s, 0, 1 * s);
-  hot(ctx, 0.6 * s, 0, 2.4 * s, C[1], 0.9);
-  ctx.restore();
+  const pr = ex.pr, foe = isFoe(ex), P = pal(E, foe), C = bulletC(P);
+  if (pr && !pr._mz && pr.t < 0.12) launch(pr, a, C, foe);
+  const L = clamp(24 * s, 18, 36) * (pr ? clamp(pr.t * 30, 0.35, 1) : 1);
+  if (!pr || !pr._tr) streak(ctx, x, y, a, L, C, LO ? 0.7 : 1, s); // no tracer (a rain, an orbit, a crowded frame): the streak here
 }
 function bulletTrail(x, y, z, E, dt, s) { // a rare mote off the slug, flat (no vertical streaks)
   const q = busy(), P = pal(E, false), C = P.phys ? TRACE : [P.core, P.core, P.glow, P.deep];
@@ -532,10 +600,11 @@ function boltTrail(x, y, z, E, dt, s) {
 
 // ================================================================ goo: a wobbling, glossy ball dropping strings and drips
 function blobDraw(ctx, x, y, a, s, E, t, ex, kind) {
-  const pr = ex.pr, foe = isFoe(ex), P = kind === 'blood' ? BLOOD : pal(E, foe), r = 6.4 * s, sd = pid(pr), ink = mixHex(P.dark, '#000000', 0.7);
-  // squash and stretch along its line of travel (1.35x along, 0.8x across, wobbling); squashed flat for a few frames when it bounces
+  const pr = ex.pr, foe = isFoe(ex), slime = E.name === 'Acid' && !foe, P = kind === 'blood' ? BLOOD : slime ? SLIME : pal(E, foe), r = (slime ? 6 : 6.4) * s, sd = pid(pr), ink = mixHex(P.dark, '#000000', 0.7);
+  // squash and stretch along its line of travel (1.35x along, 0.8x across, wobbling); squashed flat for a few frames when it bounces.
+  // The Slime Lord's ball is a rounder drop (a fat round head, the tail drawn to a point) so it reads as a teardrop, not a pill
   const wb = Math.sin(t * 17 + sd * 3);
-  let SA = 1.32 + 0.07 * wb, SC = 0.8 - 0.05 * wb;
+  let SA = slime ? 1.1 + 0.05 * wb : 1.32 + 0.07 * wb, SC = slime ? 0.95 - 0.04 * wb : 0.8 - 0.05 * wb;
   if (pr) {
     const B = pr._mb || (pr._mb = { a, t0: -9 });
     let d = Math.abs(a - B.a); if (d > Math.PI) d = TAU - d;
@@ -582,6 +651,7 @@ function blobDraw(ctx, x, y, a, s, E, t, ex, kind) {
   const [gx, gy] = sp(lx * 0.2 - dn[0] * up * 1.1, -dn[1] * up * 1.1); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(gx, gy, r * 0.08, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
 }
+const SLIME = { core: '#e4f6ff', glow: '#4a9cff', dark: '#0c2490', deep: '#123aa8', hi: '#b8e2ff', bed: '#040a24' }; // the Slime Lord's blue
 const BLOOD = { core: '#ffb0a0', glow: '#c01010', dark: '#4a0000', deep: '#5a0404', hi: '#ff6050', bed: '#1a0000' };
 /** a drop falling off goo: a splash ring where it lands */
 function drip(x, y, z, col, s = 1, o = {}) {
@@ -766,46 +836,60 @@ function ghostTrail(x, y, z, E, dt, s) {
 }
 
 // ================================================================ crows, feathers, moths
-/** one crow as the eye reads a bird in flight: a V/M of wings round a small body, near black, a violet rim on its top edge.
+/** one crow as the eye reads a bird in flight: a near-black plum silhouette (normal blend, darker than any floor), wings
+ *  in two poses (up: a V; down: flat and drooping), a 1 px violet rim on its top edge, one additive violet eye pixel.
  *  Beats (right wing, px at w 1, y up negative): [wrist x, wrist y, tip x, tip y] */
-const FLAP = [[2.2, -2.4, 5.2, -4.8], [2.6, -2.1, 5.8, -0.5], [2.3, -0.5, 4.8, 2.8]]; // up: a V; level: the gull's M; down: a Λ
-function crow(ctx, x, y, a, w, pose, rim, body) {
-  const [wx, wy, tx, ty] = FLAP[pose], f = Math.cos(a) < 0 ? -1 : 1, tilt = clamp(Math.sin(a), -1, 1) * 0.28 * f;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(tilt); ctx.scale(f * w, w);
-  NRM(ctx); ctx.globalAlpha = 1; ctx.fillStyle = body;
-  ctx.beginPath(); // both wings in one shape: thick at the shoulders, thin at the tips
-  ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.7); ctx.lineTo(-0.7, -1.5); ctx.lineTo(0.9, -1.5); ctx.lineTo(wx, wy - 0.7); ctx.lineTo(tx, ty - 0.3);
-  ctx.lineTo(tx - 0.5, ty + 0.6); ctx.lineTo(wx + 0.3, wy + 1.7); ctx.lineTo(1, 1); ctx.lineTo(-0.8, 1); ctx.lineTo(-wx - 0.3, wy + 1.7); ctx.lineTo(-tx + 0.5, ty + 0.6); ctx.closePath(); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(0.2, 0, 2.1, 1.35, 0, 0, TAU); ctx.fill(); // the body, the head, the tail fan
-  ctx.beginPath(); ctx.arc(2, -0.35, 0.95, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.moveTo(-1.4, -0.2); ctx.lineTo(-3.5, -1); ctx.lineTo(-3.1, 0.2); ctx.lineTo(-3.5, 1.1); ctx.closePath(); ctx.fill();
-  poly(ctx, '#3a2c34', 1, 2.8, -0.65, 3.9, -0.25, 2.8, 0.15); // the beak
-  ctx.strokeStyle = rim; ctx.globalAlpha = 0.9; ctx.lineWidth = 0.75; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; // the rim: the top edge only
-  ctx.beginPath(); ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.7); ctx.lineTo(-0.7, -1.5); ctx.lineTo(0.9, -1.5); ctx.lineTo(wx, wy - 0.7); ctx.lineTo(tx, ty - 0.3); ctx.stroke();
-  ctx.beginPath(); ctx.arc(2, -0.35, 0.95, Math.PI * 1.05, Math.PI * 1.9); ctx.stroke();
+const FLAP = [[2.2, -2.4, 5, -4.6], [2.9, -1.3, 5.9, -0.3]]; // up: a V; down: level, the body hanging under
+const CROW = '#1a1020';
+function crow(ctx, x, y, a, w, pose, rim, eye) {
+  const [wx, wy, tx, ty] = FLAP[pose], f = Math.cos(a) < 0 ? -1 : 1, tilt = clamp(Math.sin(a), -1, 1) * 0.3 * f;
+  ctx.save(); ctx.translate(Math.round(x), Math.round(y)); ctx.rotate(tilt); ctx.scale(f * w, w);
+  NRM(ctx); ctx.globalAlpha = 1; ctx.fillStyle = CROW;
+  ctx.beginPath(); // both wings in one shape: thick at the shoulders, ragged primaries at the tips
+  ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.8); ctx.lineTo(-0.8, -1.6); ctx.lineTo(1, -1.6); ctx.lineTo(wx, wy - 0.8); ctx.lineTo(tx, ty - 0.3);
+  ctx.lineTo(tx - 0.3, ty + 0.9); ctx.lineTo(tx - 1.1, ty + 0.8); ctx.lineTo(tx - 1.4, ty + 1.7); ctx.lineTo(wx + 0.1, wy + 2.6); ctx.lineTo(1, 1.4); ctx.lineTo(-0.9, 1.4);
+  ctx.lineTo(-wx - 0.1, wy + 2.6); ctx.lineTo(-tx + 1.4, ty + 1.7); ctx.lineTo(-tx + 1.1, ty + 0.8); ctx.lineTo(-tx + 0.3, ty + 0.9); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0.2, 0.4, 2.4, 1.6, 0, 0, TAU); ctx.fill(); // the body, the head, the tail fan
+  ctx.beginPath(); ctx.arc(2.3, -0.4, 1.05, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-1.5, -0.2); ctx.lineTo(-3.9, -1.1); ctx.lineTo(-3.4, 0.2); ctx.lineTo(-3.9, 1.2); ctx.closePath(); ctx.fill();
+  poly(ctx, '#3a2c34', 1, 3.2, -0.75, 4.4, -0.3, 3.2, 0.15); // the beak
+  ctx.strokeStyle = rim; ctx.globalAlpha = 0.7; ctx.lineWidth = 0.9 / w; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; // the rim: 1 px, the top edge only
+  ctx.beginPath(); ctx.moveTo(-tx, ty - 0.3); ctx.lineTo(-wx, wy - 0.8); ctx.lineTo(-0.8, -1.6); ctx.lineTo(1, -1.6); ctx.lineTo(wx, wy - 0.8); ctx.lineTo(tx, ty - 0.3); ctx.stroke();
   ctx.restore(); ctx.globalAlpha = 1;
+  ADD(ctx); ctx.globalAlpha = 0.95; ctx.fillStyle = eye; // the eye: one lit pixel on the head
+  const lx = 2.5 * f * w, ly = -0.6 * w, X = Math.round(x), Y = Math.round(y);
+  ctx.fillRect(Math.round(X + lx * Math.cos(tilt) - ly * Math.sin(tilt)), Math.round(Y + lx * Math.sin(tilt) + ly * Math.cos(tilt)), 1, 1);
+  NRM(ctx); ctx.globalAlpha = 1;
+}
+/** a short feather trail: two small plum vanes falling off behind a bird, flickering on its beat */
+function quills(ctx, x, y, dx, dy, w, t, ph) {
+  NRM(ctx); ctx.fillStyle = '#2a1a36';
+  for (let i = 1; i <= 2; i++) {
+    const d = (4 + i * 4.5) * w, wob = Math.sin(t * 9 + ph + i * 1.9) * 1.6 * w, fx = x - dx * d - dy * wob, fy = y - dy * d + dx * wob + i * 0.8 * w, q = t * 5 + ph + i;
+    ctx.globalAlpha = 0.75 - i * 0.2; ctx.save(); ctx.translate(fx, fy); ctx.rotate(q);
+    ctx.beginPath(); ctx.ellipse(0, 0, 2.2 * w, 0.75 * w, 0, 0, TAU); ctx.fill(); ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 function crowDraw(ctx, x, y, a, s, E, t, ex) {
-  const pr = ex.pr, foe = isFoe(ex), sd = pid(pr), w = 1.02 * s, rim = foe ? HOSTILE : '#b48cf0', ca = Math.cos(a), sa = Math.sin(a), body = foe ? '#1c0a08' : '#1a0d22';
-  const birds = [[x, y, a, 1, 0]]; // a lead crow and two in its wake, trailing on their own wobbles: a small murder per shot
-  let h = null;
-  if (pr) h = hist(pr, x, y, 12);
-  for (const [d, side, sc, ph] of [[13, 1, 0.85, 1.7], [23, -1, 0.75, 3.1]]) {
-    const q = h && along(h, d * s), o = side * (7 + 2 * noise1(t * 3 + ph, sd)) * s, bx = q ? q[0] : x - ca * d * s, by = q ? q[1] : y - sa * d * s, dx = q ? q[2] : ca, dy = q ? q[3] : sa;
-    birds.unshift([bx - dy * o, by + dx * o + Math.sin(t * 6 + ph) * 2 * s, Math.atan2(dy, dx), sc, ph]);
+  const pr = ex.pr, foe = isFoe(ex), sd = pid(pr), w = 1.2 * clamp(s, 0.8, 1.1), rim = foe ? HOSTILE : '#8a5ad0', eye = foe ? HOSTILE_HOT : '#c890ff', ca = Math.cos(a), sa = Math.sin(a);
+  if (pr && pr.light) pr.light = false; // no pool of violet light on the floor: the birds are dark shapes, any glow stays on them
+  const birds = [[x, y, a, 1, 0, ca, sa]]; // a lead crow and two in its wake, each on its own loose sine arc: a small murder per shot
+  const h = pr ? hist(pr, x, y, 14) : null;
+  for (const [d, side, sc, ph, om, amp] of [[14, 1, 0.9, 1.7, 5.3, 6], [26, -1, 0.82, 3.1, 4.1, 8]]) {
+    const q = h && along(h, d * s), o = side * (3 + amp * (0.5 + 0.5 * Math.sin(t * om + ph + sd))) * s, bx = q ? q[0] : x - ca * d * s, by = q ? q[1] : y - sa * d * s, dx = q ? q[2] : ca, dy = q ? q[3] : sa;
+    birds.unshift([bx - dy * o, by + dx * o + Math.sin(t * (om + 1.3) + ph) * 2.5 * s, Math.atan2(dy, dx) + Math.cos(t * om + ph) * 0.25, sc, ph, dx, dy]);
   }
-  if (h) { NRM(ctx); tail(ctx, h, 2.6 * s, foe ? '#200806' : '#1a0a26', 0.14, 7); } // a faint dark wisp behind
-  for (const [bx, by, ba, sc, ph] of birds) {
-    if (pr) shadow(ctx, bx, by, pr.z, 4 * s * sc, 0.2);
-    const pose = [0, 1, 2, 1][((t * 13 + ph * 2.3 + sd) | 0) % 4]; // each on its own beat
-    crow(ctx, bx, by, ba, w * sc, pose, rim, body);
+  const lead = birds[2]; lead[1] += Math.sin(t * 6.3 + sd) * 1.5 * s; lead[2] += Math.sin(t * 4.7 + sd) * 1.5 * s;
+  for (const [bx, by, ba, sc, ph, dx, dy] of birds) {
+    if (pr) shadow(ctx, bx, by, pr.z, 3.6 * s * sc, 0.18);
+    if (!LO) quills(ctx, bx, by, dx, dy, w * sc, t, ph + sd);
+    crow(ctx, bx, by, ba, w * sc, ((t * 8 + ph * 1.37 + sd) | 0) % 2, rim, eye); // each on its own beat: up, down
   }
   NRM(ctx);
 }
-function crowTrail(x, y, z, E, dt, s) {
-  const q = busy();
-  if (chance(dt * 6 * q)) spawn({ type: 'flake', x, y, z, vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-4, 10), g: 30, drag: 3, life: rand(0.7, 1.1), size: 1.4 * s, long: 2.6, rot: rand(TAU), vr: rand(-6, 6), ramp: ['#3a2a48', '#1a1020'] });
-  if (chance(dt * 9 * q)) spawn({ type: 'puff', x: x + rand(-0.06, 0.06), y: y + rand(-0.06, 0.06), z: z + rand(-3, 3), vz: rand(2, 8), drag: 2, life: rand(0.4, 0.7), size: 2.5 * s, size1: 6 * s, ramp: ['#2a1440', '#1a0c28'], v: randi(0, 3), alpha: 0.3, rot: rand(TAU) });
+function crowTrail(x, y, z, E, dt, s) { // a few plum feathers shed behind the flock (no fog: nothing lights or tints the floor)
+  if (chance(dt * 7 * busy())) spawn({ type: 'flake', x: x + rand(-0.15, 0.15), y: y + rand(-0.15, 0.15), z: z + rand(-4, 3), vx: rand(-0.4, 0.4), vy: rand(-0.4, 0.4), vz: rand(-4, 10), g: 30, drag: 3, life: rand(0.6, 1), size: 1.5 * s, long: 2.6, rot: rand(TAU), vr: rand(-6, 6), ramp: ['#3a2a48', '#1a1020'] });
 }
 function featherDraw(ctx, x, y, a, s, E, t, ex) {
   const pr = ex.pr, P = pal(E, isFoe(ex)), el = !P.phys, K = fxK(), L = 9 * s;
@@ -998,14 +1082,7 @@ function impact(pr, tgt) {
   const puffs = (k, ramp, a, add, sz = 3) => { for (let i = 0; i < Math.max(1, Math.round(k * m)); i++) spawn({ type: 'puff', x: x + rand(-0.1, 0.1), y: y + rand(-0.1, 0.1), z: z + rand(-4, 4), vx: Math.cos(back) * 0.6, vy: Math.sin(back) * 0.6, vz: rand(6, 18), drag: 2, life: rand(0.3, 0.5), size: sz, size1: sz * 2.2, ramp, v: randi(0, 3), alpha: a, add, rot: rand(TAU) }); };
   switch (fam) {
     case 'pierce': sparks(4, P.phys ? ['#ffffff', '#d8dce4', '#8a90a0'] : [P.core, P.glow, P.deep], 3.5, 0.18); if (pr.fx === 'arrow') bits(2, ['#a07850', '#5a3a20']); break;
-    case 'bullet': { // short sparks, a hot spark puff, a chip of grit and a little dust
-      const C = P.phys ? TRACE : [P.core, P.core, P.glow, P.deep];
-      sparks(5, C.slice(1, 4), 4.5, 0.15, 300, { vz: rand(-6, 22), len: 6, hot: C[0], size: rand(0.7, 1) });
-      spawn({ type: 'puff', x, y, z, vx: Math.cos(back) * 0.8, vy: Math.sin(back) * 0.8, vz: rand(2, 8), drag: 3, life: 0.14, size: 3.2, size1: 6, ramp: [C[1], C[2], C[3]], v: randi(0, 3), alpha: 0.75, add: true, rot: rand(TAU) });
-      for (let i = 0; i < Math.max(1, Math.round(2 * m)); i++) { const q = back + rand(-1, 1), v = rand(1, 2.2); spawn({ type: 'flake', x, y, z, vx: Math.cos(q) * v, vy: Math.sin(q) * v, vz: rand(40, 90), g: 380, drag: 1, life: rand(0.4, 0.6), size: rand(0.9, 1.3), long: 1.2, rot: rand(TAU), vr: rand(-18, 18), ramp: ['#a8987e', '#6a5e50'] }); }
-      spawn({ type: 'puff', x, y, z: z - 4, vx: Math.cos(back) * 0.5, vy: Math.sin(back) * 0.5, vz: rand(4, 10), drag: 2, life: rand(0.35, 0.5), size: 2, size1: 6, ramp: ['#8a7a68', '#5e5246'], v: randi(0, 3), alpha: 0.38, rot: rand(TAU) });
-      break;
-    }
+    case 'bullet': slugHit(x, y, z, back, bulletC(P)); break;
     case 'ice': bits(5, ICE.slice(0, 3)); puffs(1, ['#d8f0ff', '#9ccaf0'], 0.25, true); break;
     case 'goo': {
       const col = pr.fx === 'blood' ? '#a00808' : P.glow;

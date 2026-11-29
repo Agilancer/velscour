@@ -450,3 +450,36 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
     - Slime Pool painting over a near wall;
     - Spear Rain's telegraph and impacts;
     - Bone Prison not enclosing its target.
+- **Round 3:** the veteran approved at 8/10; the designer rejected narrowly at 7.8/10 and said he would approve
+  once the top three were fixed.
+  - Per-family scores:
+    - the veteran gave melee 8, aura 8.5, missile 7.5 and ground 8;
+    - the designer gave melee 8, aura 8, missile 7.5 and ground 7.5.
+  - They praised:
+    - Smite, Sweep, Deep Freeze and Bone Prison (both critics' best five);
+    - Heaven's Fury, Glacial Advance and Prism Bolt;
+    - True Dragon Form and Dragonsoul, now distinct;
+    - the monsters' telegraphs.
+  - Fixed since round 2:
+    - Body Slam;
+    - the dragon transforms;
+    - the heal blowout;
+    - the goo comets;
+    - Fissure;
+    - Slime Pool's wall leak;
+    - Spear Rain's impacts;
+    - Bone Prison.
+  - Still to fix (round 4):
+    - Crow Swarm: a violet floor wash, no birds (the designer's first item; worse than round 2);
+    - Executioner: a flat slab, empty third frame;
+    - Earthquake: dark on dark, no light;
+    - Burst Fire's tracers;
+    - Acid Geyser, which reads as ice;
+    - Razor Tornado: a grey funnel;
+    - Windrunner's scribble;
+    - Smoke Grenade's separate puffs;
+    - Spear Rain's faint, cold telegraph;
+    - Slime Ball's pill and Slime Pool's flat disc;
+    - Leap Attack's landing;
+    - Fist of Fury's knuckles;
+    - Lance Jab's thin line.
