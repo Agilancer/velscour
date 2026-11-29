@@ -247,7 +247,7 @@ class Nova {
       for (let i = 0; i < K; i++) {
         const f = ((i + rand(-0.3, 0.3)) / K) * TAU, inner = i % 3 === 2, d = r * (inner ? rand(0.45, 0.7) : rand(0.84, 0.98));
         if (d > reachAt(this.rc, f) - 0.1) continue;
-        this.sp.push({ f, d, h: rand(13, 21) * (inner ? 0.7 : 1) * clamp(0.7 + r * 0.08, 0.8, 1.15), w: rand(2.4, 3.6), lean: rand(0.12, 0.35), hold: rand(0.22, 0.34), tb: this.dur * (1 - Math.sqrt(Math.max(0, 1 - d / r))), up: false });
+        this.sp.push({ f, d, h: rand(18, 28) * (inner ? 0.7 : 1) * clamp(0.7 + r * 0.08, 0.8, 1.15), w: rand(3, 4.4), lean: rand(0.12, 0.35), hold: rand(0.22, 0.34), tb: this.dur * (1 - Math.sqrt(Math.max(0, 1 - d / r))), up: false });
       }
       this.C = shardOf(this.el);
     }
@@ -948,7 +948,7 @@ const NADO = {
   arcane: { col: '#8ff5d8', ink: '#041210', add: true, dust: null, wisps: true },
   storm: { col: '#9aa6c0', ink: '#0a0e18', add: false, dust: ['#6a7080', '#585e6c', '#4a505c', '#3c424c'], bolts: true },
   blade: { col: '#e4eaee', ink: '#1a2024', add: false, dust: DUST, blades: true },
-  locust: { swarm: '#2a3010', wing: '#d8e090', dust: null },
+  locust: { swarm: '#3a4214', wing: '#e8f0a0', dust: null },
   crow: { crows: true, dust: null },
 };
 function nadoKind(ar) {
@@ -964,7 +964,7 @@ function nadoTick(ar, dt) {
   if (!kind) return false;
   if (!ar._gc) {
     ar._gc = { V: NADO[kind], kind, H: 62 + ar.r * 28, seed: rand(60), h: -1, bolts: [] };
-    if (kind === 'locust' || kind === 'crow') ar._gc.b = Array.from({ length: fxN(kind === 'crow' ? 7 : 46) }, () => ({ q: rand(TAU), h: Math.random(), sp: rand(3.5, 6.5) * (Math.random() < 0.15 ? -1 : 1), ph: rand(TAU), r: rand(0.5, 1.15) }));
+    if (kind === 'locust' || kind === 'crow') ar._gc.b = Array.from({ length: fxN(kind === 'crow' ? 8 : 60) }, () => ({ q: rand(TAU), h: Math.random(), sp: rand(3.5, 6.5) * (Math.random() < 0.15 ? -1 : 1), ph: rand(TAU), r: rand(0.5, 1.15) }));
     ar.fxDraw = nadoDraw;
   }
   const g = ar._gc, V = g.V, k = zk(ar);
@@ -1025,17 +1025,19 @@ function bladesDraw(ctx, ar, cx, cy, R, H, k, back) { // spears and blades whirl
 function swarmDraw(ctx, ar, cx, cy, R, H, k) { // a locust swarm (motes buzzing round a column) or crows wheeling
   const g = ar._gc, V = g.V, t = ar.t;
   ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) glow(ctx, cx + Math.sin(t * 2 + i * 2) * 4, cy - 14 - i * H * 0.28, R * (0.55 + 0.25 * i), V.crows ? '#1a1024' : '#20240c', 0.3 * k); // the swarm's own murk
   for (const b of g.b) {
     const q = b.q + t * b.sp, u = b.h, rr = R * (0.35 + 0.65 * u) * b.r * (1 + 0.15 * Math.sin(t * 3 + b.ph)), x = cx + Math.cos(q) * rr + Math.sin(t * 17 + b.ph) * 1.5, y = cy - 10 - u * H * 0.85 + Math.sin(q) * rr * 0.34 + Math.cos(t * 13 + b.ph) * 1.5;
     if (V.crows) { // a crow: two wings beating, a body
       const fl = Math.sin(t * 16 + b.ph), w = 6, dir = Math.sign(b.sp) * (Math.cos(q) > 0 ? 1 : -1);
-      ctx.globalAlpha = k; ctx.strokeStyle = '#0c0810'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(x - w, y - fl * 3); ctx.quadraticCurveTo(x - w * 0.4, y - 2 - fl, x, y); ctx.quadraticCurveTo(x + w * 0.4, y - 2 - fl, x + w, y - fl * 3); ctx.stroke();
-      ctx.fillStyle = '#0c0810'; ctx.beginPath(); ctx.ellipse(x + dir, y + 0.5, 2.4, 1.4, 0, 0, TAU); ctx.fill();
-      ctx.strokeStyle = '#4a3a5a'; ctx.globalAlpha = 0.6 * k; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - w * 0.8, y - fl * 2.6 - 0.6); ctx.quadraticCurveTo(x - w * 0.4, y - 2.6 - fl, x, y - 0.6); ctx.stroke();
+      const wing = () => { ctx.beginPath(); ctx.moveTo(x - w, y - fl * 3.5); ctx.quadraticCurveTo(x - w * 0.4, y - 2.5 - fl, x, y); ctx.quadraticCurveTo(x + w * 0.4, y - 2.5 - fl, x + w, y - fl * 3.5); };
+      ctx.globalAlpha = k; ctx.strokeStyle = '#a090c0'; ctx.lineWidth = 4; wing(); ctx.globalAlpha = 0.35 * k; ctx.stroke(); // a pale rim (they read on a dark floor)
+      ctx.globalAlpha = k; ctx.strokeStyle = '#0c0810'; ctx.lineWidth = 2.4; wing(); ctx.stroke();
+      ctx.fillStyle = '#0c0810'; ctx.beginPath(); ctx.ellipse(x + dir, y + 0.5, 2.8, 1.6, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ff5a40'; ctx.fillRect(Math.round(x + dir * 2.4), Math.round(y - 0.5), 1, 1); // an eye
     } else {
-      ctx.globalAlpha = 0.9 * k; ctx.fillStyle = V.swarm; ctx.fillRect(Math.round(x), Math.round(y), 2, 1.5);
-      if (Math.sin(t * 30 + b.ph) > 0.6) { ctx.fillStyle = V.wing; ctx.globalAlpha = 0.6 * k; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 1, 1); }
+      ctx.globalAlpha = 0.95 * k; ctx.fillStyle = V.swarm; ctx.fillRect(Math.round(x) - 1, Math.round(y), 3, 2);
+      ctx.fillStyle = V.wing; ctx.globalAlpha = (Math.sin(t * 30 + b.ph) > 0.2 ? 0.85 : 0.35) * k; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 1); // wings catching the light
     }
   }
   done(ctx);
@@ -1068,7 +1070,7 @@ const WALLS = {
     },
   },
   bone: {
-    init(ar, g) { g.b = [-6, 0, 6].map((dx, i) => ({ dx: dx + rand(-1, 1), h: rand(20, 30) * (i === 1 ? 1.15 : 1), c: (i - 1) * rand(4, 7) + rand(-2, 2), w: rand(2.6, 3.6) })); },
+    init(ar, g) { g.b = [-8, 0, 8].map((dx, i) => ({ dx: dx + rand(-1, 1), h: rand(28, 38) * (i === 1 ? 1.15 : 1), c: (i - 1) * rand(5, 9) + rand(-2, 2), w: rand(3.2, 4.4) })); },
     tick() {},
     draw(ctx, ar, g) { // curved tusks of bone rising like a ribcage
       const [x, y] = P(ar.x, ar.y), e = wk(ar);
@@ -1101,10 +1103,18 @@ const WALLS = {
   holy: {
     init(ar, g) { g.ph = rand(TAU); },
     tick(ar, dt) { if (Math.random() < dt * 4) mote(ar.x + rand(-0.3, 0.3), ar.y + rand(-0.3, 0.3), rand(2, 20), ['#fffbe6', '#ffe596', '#f0a830'], 30, 1); light(ar.x, ar.y, 1.6, 0.4 * wk(ar), 20, '#ffd860'); },
-    draw(ctx, ar, g) { // a panel of golden light standing on a glowing seam, a cross floating in it
-      const [x, y] = P(ar.x, ar.y), e = wk(ar, 0.22), fl = 0.8 + 0.2 * Math.sin(ar.t * 5 + g.ph), h = 54 * e, M = MAT.holy;
+    draw(ctx, ar, g) { // a sheet of golden light to the next segment, a brighter post at each, a cross floating in it
+      const [x, y] = P(ar.x, ar.y), e = wk(ar, 0.22), fl = 0.8 + 0.2 * Math.sin(ar.t * 5 + g.ph), h = 54 * e, M = MAT.holy, n = g.next;
       ctx.globalCompositeOperation = 'lighter';
-      floorGlow(ctx, x, y, 20, deep(M.body, 0.3), 0.4 * e);
+      floorGlow(ctx, x, y, 22, deep(M.body, 0.3), 0.5 * e);
+      if (n && ar.world.hazards.includes(n) && h > 2) {
+        const [nx, ny] = P(n.x, n.y), T = ctx.getTransform();
+        ctx.transform((nx - x) / 64, (ny - y) / 64, 0, h / 64, x, y - h); // the sprite's 64 x 64 square laid on the sheet between the posts
+        ctx.globalAlpha = 0.32 * e * fl * fxK(); ctx.drawImage(shaftSprite(deep(M.body, 0.3)), 0, 0, 64, 64);
+        ctx.setTransform(T);
+        ctx.strokeStyle = M.lit; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.8 * e; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nx, ny); ctx.stroke(); // its seam on the floor
+        ctx.globalAlpha = 0.35 * e * fl; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y - h * 0.62); ctx.lineTo(nx, ny - h * 0.62); ctx.stroke();
+      }
       ctx.globalAlpha = 0.42 * e * fl * fxK(); ctx.drawImage(shaftSprite(deep(M.body, 0.3)), x - 12, y - h, 24, h);
       ctx.globalAlpha = 0.5 * e * fl * fxK(); ctx.drawImage(shaftSprite(M.lit), x - 3, y - h, 6, h);
       const cyy = y - 30 * e + Math.sin(ar.t * 2 + g.ph) * 2;
@@ -1135,14 +1145,14 @@ const WALLS = {
     tick() {},
     draw(ctx, ar, g) { // pressure arcs radiating off both faces of the wall, a shimmer standing where it stands
       const [x, y] = P(ar.x, ar.y), e = wk(ar), M = SONIC, nx = -g.uy, ny = g.ux, sx = (nx - ny) * HW, sy = (nx + ny) * HH, l = Math.hypot(sx, sy) || 1, Nx = sx / l, Ny = sy / l, cy = y - 16;
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.16 * e * fxK(); ctx.drawImage(shaftSprite(deep(M.lit, 0.4)), x - 8, y - 38, 16, 38);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * e * fxK(); ctx.drawImage(shaftSprite(deep(M.lit, 0.4)), x - 10, y - 44, 20, 44);
       ctx.lineCap = 'round';
       for (const sd of [1, -1]) for (let j = 0; j < 3; j++) {
-        const u = (ar.t * 1.5 + j / 3 + g.ph) % 1, rho = 3 + u * 15, a = (1 - u) * 0.7 * e;
+        const u = (ar.t * 1.5 + j / 3 + g.ph) % 1, rho = 4 + u * 22, a = (1 - u) * 0.85 * e;
         ctx.beginPath();
         for (let i = 0; i <= 8; i++) { const al = -0.9 + (1.8 * i) / 8, px = x + sd * Nx * rho * Math.cos(al), py = cy + sd * Ny * rho * Math.cos(al) - rho * 1.3 * Math.sin(al); ctx[i ? 'lineTo' : 'moveTo'](px, py); }
         ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = M.ink; ctx.globalAlpha = a * 0.3; ctx.lineWidth = 2.5; ctx.stroke();
-        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(M.lit, 0.25); ctx.globalAlpha = a; ctx.lineWidth = u < 0.4 ? 2 : 1; ctx.stroke();
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(M.lit, 0.2); ctx.globalAlpha = a; ctx.lineWidth = u < 0.4 ? 3 : u < 0.7 ? 2 : 1; ctx.stroke();
       }
       done(ctx);
     },
@@ -1164,7 +1174,7 @@ const WALLS = {
     },
   },
   spike: {
-    init(ar, g) { g.s = [-8, 0, 8].map((dx, i) => ({ dx: dx + rand(-1.5, 1.5), side: i % 2 ? 1 : -1, l: rand(22, 30), lean: rand(0.25, 0.45) })); },
+    init(ar, g) { g.s = [-9, -3, 3, 9].map((dx, i) => ({ dx: dx + rand(-1.5, 1.5), side: i % 2 ? 1 : -1, l: rand(30, 40), lean: rand(0.3, 0.5) })); },
     tick() {},
     draw(ctx, ar, g) { // planted spears, points out
       const [x, y] = P(ar.x, ar.y), e = wk(ar, 0.15), nx = -g.uy, ny = g.ux, Nx = (nx - ny) * HW, Ny = (nx + ny) * HH, l = Math.hypot(Nx, Ny) || 1;
@@ -1637,6 +1647,12 @@ export const DEFS = {
       desc: 'Quiet enough to stand in: a jelly pool (a jiggling glossy edge, slow bulges, a sliding specular streak, a meniscus), a gold circle with turning crosses and motes, a crackle field, a caltrop field glinting, a spotlight cone, a gale spiral, defiled ink ground, a shield dome, a quake.',
       uses: 'Slime Pool, Primordial Flood (jelly); Shield Generator (dome); Eye of the Hurricane (crackle); Caltrops (Ranger); Spotlight; Gale Vortex; Defile; Earthquake; holy zones.',
       demo(w, p, foes) { cast(p, 'Slime Pool', foes[0].x, foes[0].y); },
+    },
+    ground_quake: {
+      name: 'Quake Zone', cat: 'zone', cls: 'barbarian', biome: 'catacombs', at: [10, 50, 110], focus: [3, -0.4],
+      desc: 'The floor breaks at once (slabs, cracks, rock chunks with shadows), then shudders: fresh breaks open every second, pebbles hop all over it, dust rises where it shakes; a dashed ring of rubble marks its edge.',
+      uses: 'Earthquake (Barbarian).',
+      demo(w, p, foes) { p.rage = 100; cast(p, 'Earthquake', foes[0].x, foes[0].y); },
     },
     ground_cyclone: {
       name: 'Wind Funnel', cat: 'zone', cls: 'boomerang_knight', biome: 'catacombs', at: [12, 40, 90], focus: [2.6, -0.8],
