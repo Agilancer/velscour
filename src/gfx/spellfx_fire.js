@@ -125,7 +125,7 @@ const HEATR_ICE = ['#10346a', '#1c58b0', '#3c90f0', '#88d0ff', '#d8f4ff'];
 class Crust {
   constructor(x, y, r, life = 3.2, pal = EMBER, o = {}) {
     const ice = pal === ICEFIRE, [cx, cy] = P(x, y), R = r * R2PX, o0 = rand(TAU);
-    Object.assign(this, { x, y, r, life, t: 0, add: false, cx, cy, R, heat: ice ? HEATR_ICE : HEATR, crackCol: ice ? '#060c14' : '#140806', pool: o.pool || 0 });
+    Object.assign(this, { x, y, r, life, t: 0, add: false, cx, cy, R, heat: ice ? HEATR_ICE : HEATR, crackCol: ice ? '#03060c' : '#070302', pool: o.pool || 0 });
     const J = (d, a) => [Math.cos(a) * d * R, Math.sin(a) * d * R * ISO], df = (q) => Math.hypot(q[0], q[1] / ISO) / R;
     const wj = clamp(R / 13, 2, 4);
     const line = (A, B, jit = 1) => { // an irregular run A -> B: jittered across it, one kink
@@ -137,7 +137,7 @@ class Crust {
     };
     this.cracks = new Path2D(); this.pieces = []; this.joints = []; this.plates = [];
     const seam = (A, B, w0, w1, jit) => { // its outline (full width: the dark crack) and its hot quads (narrower)
-      const q = line(A, B, jit), n = q.length - 1, Lf = [], Rf = [], Lh = [], Rh = [];
+      const q = line(A, B, jit), sk = rand(0.35, 1), n = q.length - 1, Lf = [], Rf = [], Lh = [], Rh = [];
       for (let i = 0; i <= n; i++) {
         const a = q[Math.max(0, i - 1)], b = q[Math.min(n, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, u = i / n;
         const w = (w0 * (1 - u) ** 3 + w1 * u ** 3 + 0.9 * (1 - (1 - u) ** 3 - u ** 3)) * rand(0.85, 1.15) / 2, ox = (-dy / l) * w, oy = (dx / l) * w;
@@ -146,19 +146,20 @@ class Crust {
       [...Lf, ...Rf.reverse()].forEach(([px, py], i) => this.cracks[i ? 'lineTo' : 'moveTo'](cx + px, cy + py)); this.cracks.closePath();
       for (let i = 0; i < n; i++) {
         const p = new Path2D(); p.moveTo(cx + Lh[i][0], cy + Lh[i][1]); p.lineTo(cx + Lh[i + 1][0], cy + Lh[i + 1][1]); p.lineTo(cx + Rh[i + 1][0], cy + Rh[i + 1][1]); p.lineTo(cx + Rh[i][0], cy + Rh[i][1]); p.closePath();
-        this.pieces.push({ p, d: df([(q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2]) });
+        this.pieces.push({ p, d: df([(q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2]), k: sk * (0.55 + 0.45 * Math.sin(Math.PI * (i + 0.5) / n)) }); // (hottest mid-run of its own heat)
       }
     };
     const joint = (q) => this.joints.push({ x: cx + q[0], y: cy + q[1], d: df(q), s: rand(0.8, 1.2) });
-    const plate = (q, s, a = 0.66) => this.plates.push({ x: cx + q[0], y: cy + q[1], s: s * R, a, v: randi(0, 3), c: ['#1a0d08', '#22120c', '#150a06'][randi(0, 2)] });
+    const plate = (q, s, a = 0.66) => this.plates.push({ x: cx + q[0], y: cy + q[1], s: s * R, a, v: randi(0, 3), c: ['#120804', '#1a0c07', '#0e0603'][randi(0, 2)] });
     const small = R < 26, K0 = small ? 3 : R > 44 ? 5 : 4, C = [rand(-2, 2), rand(-1, 1)];
     const V0 = Array.from({ length: K0 }, (_, k) => J(rand(0.28, 0.4), o0 + ((k + rand(-0.18, 0.18)) / K0) * TAU));
-    plate(C, 0.46, 0.7);
+    plate(C, 0.4, 0.4);
+    for (let i = 0; i < (small ? 1 : 2); i++) { const k = randi(0, K0 - 1); seam(V0[k], [C[0] + rand(-0.1, 0.1) * R, C[1] + rand(-0.05, 0.05) * R], wj * 0.9, 0, 1.4); } // cracks into the heart plate, open ended
     if (small) {
       for (let k = 0; k < K0; k++) {
         seam(V0[k], V0[(k + 1) % K0], wj, wj, 1); joint(V0[k]);
         const a = Math.atan2(V0[k][1] / ISO, V0[k][0]); seam(V0[k], J(rand(0.88, 1.02), a + rand(-0.2, 0.2)), wj, 0, 1);
-        plate(J(0.68, a + Math.PI / K0), 0.3, 0.5);
+        plate(J(0.62, a + Math.PI / K0), 0.28, 0.35);
       }
     } else {
       const K1 = K0 * 2, M = [];
@@ -173,7 +174,7 @@ class Crust {
         if (Math.random() < 0.75) seam(V1[j], V1[(j + 1) % K1], wj * 0.8, wj * 0.8, 1.2); // (some left out: plates merge)
         if (Math.random() < 0.8) seam(V1[j], J(rand(0.9, 1.04), a + rand(-0.15, 0.15)), wj * 0.75, 0, 1.3); // open cracks out to the edge
         const am = a + Math.PI / K1;
-        plate(J(0.5, am), 0.24, 0.62); plate(J(0.86, am + rand(-0.2, 0.2)), 0.2, 0.42);
+        plate(J(0.5, am), 0.22, 0.4); if (j % 2) plate(J(0.8, am + rand(-0.2, 0.2)), 0.2, 0.22);
       }
     }
   }
@@ -186,7 +187,9 @@ class Crust {
       const img = puffSprite(H[clamp(Math.round((1 - pk) * 4.4 - 0.2), 0, 4)], q.v);
       ctx.globalAlpha = 0.9 * (1 - pk) ** 0.7 * q.a; ctx.drawImage(img, q.x - q.s * 1.1, q.y - q.s * 1.1 * ISO, q.s * 2.2, q.s * 2.2 * ISO);
     }
-    for (const q of this.plates) { ctx.globalAlpha = q.a * fade * pk; ctx.drawImage(puffSprite(q.c, q.v), q.x - q.s, q.y - q.s * ISO, q.s * 2, q.s * 2 * ISO); } // the basalt slabs
+    if (!this.g) { this.g = ctx.createRadialGradient(0, 0, 0, 0, 0, this.R); this.g.addColorStop(0, 'rgba(25,12,8,1)'); this.g.addColorStop(0.72, 'rgba(25,12,8,0.92)'); this.g.addColorStop(1, 'rgba(25,12,8,0)'); }
+    { const T = ctx.getTransform(); ctx.translate(this.cx, this.cy); ctx.scale(1, ISO); ctx.globalAlpha = 0.7 * fade * pk; ctx.fillStyle = this.g; ctx.beginPath(); ctx.arc(0, 0, this.R, 0, TAU); ctx.fill(); ctx.setTransform(T); } // the basalt, its edge soft
+    for (const q of this.plates) { ctx.globalAlpha = q.a * fade * pk; ctx.drawImage(puffSprite(q.c, q.v), q.x - q.s, q.y - q.s * ISO, q.s * 2, q.s * 2 * ISO); } // the slabs' own darker cores
     ctx.globalAlpha = 0.8 * fade * Math.min(1, 0.3 + pk); ctx.fillStyle = this.crackCol; ctx.fill(this.cracks); // the seams, dark when cold
     const tc = (d) => 0.22 + 0.85 * clamp(1 - d / 0.45, 0, 1) ** 0.8, sp = (d) => clamp(1 - (d - 0.38) / 0.28, 0.1, 1); // cooling time; hot only inside ~40%
     if (t < 1.2) {
@@ -194,14 +197,14 @@ class Crust {
       for (const q of this.pieces) {
         const th = 1 - t / tc(q.d);
         if (th <= 0) continue;
-        ctx.globalAlpha = 0.6 * sp(q.d) * Math.min(1, th * 2.2); ctx.fillStyle = H[clamp(Math.round(th * 4.4 - 0.2), 0, 4)]; ctx.fill(q.p);
+        ctx.globalAlpha = 0.6 * sp(q.d) * q.k * Math.min(1, th * 2.2); ctx.fillStyle = H[clamp(Math.round(th * q.k * 4.4 - 0.2), 0, 4)]; ctx.fill(q.p);
       }
     }
     if (t < 2.2) { // brightest where the seams meet; dull red embers there after the heat has gone
       ctx.globalCompositeOperation = 'lighter';
       for (const j of this.joints) {
         const th = 1 - t / tc(j.d), s = sp(j.d);
-        if (th > 0.08) glow(ctx, j.x, j.y, (3 + 5 * th) * j.s, H[clamp(Math.round(th * 4.4 - 0.2), 0, 4)], 0.6 * s * Math.min(1, th * 2));
+        if (th > 0.08) { glow(ctx, j.x, j.y, (3 + 6 * th) * j.s, H[clamp(Math.round(th * 4.4 - 0.2), 0, 4)], 0.6 * s * Math.min(1, th * 2)); if (th > 0.5 && j.d < 0.45) hot(ctx, j.x, j.y, 1.6 * j.s, H[4], 0.55 * (th - 0.5) * 2); }
         else if (j.d < 0.5) glow(ctx, j.x, j.y, 3.5 * j.s, H[0], 0.45 * s * clamp((2.2 - t) / 1.2, 0, 1) * (0.75 + 0.25 * Math.sin(t * 9 + j.x)));
       }
     }
@@ -938,7 +941,7 @@ const RAMPS = new Map();
 function serpRamp(pal) { // the body's heat ramp, neck to tail: lit (dorsal) and shaded (belly) tones
   let r = RAMPS.get(pal);
   if (r) return r;
-  const keys = [pal[1], pal[2], pal[3], pal[4], pal[5], '#3a2c26', '#2a221e'], N = 24;
+  const keys = [mixHex(pal[1], pal[2], 0.6), pal[3], pal[4], pal[5], '#3a2c26', '#2a221e'], N = 24;
   const top = Array.from({ length: N }, (_, i) => { const u = (i / (N - 1)) * (keys.length - 1), j = Math.min(keys.length - 2, Math.floor(u)); return mixHex(keys[j], keys[j + 1], u - j); });
   r = { top, belly: top.map((c, i) => mixHex(c, '#1a0502', 0.55 + 0.2 * (i / N))) };
   RAMPS.set(pal, r);
@@ -1034,16 +1037,17 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
     ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
     for (let i = n - 2; i >= 0; i -= 2) glow(ctx, p[i * 2], p[i * 2 + 1] + 3, W(i / n) * 1.7 + 3, '#140502', 0.3 * Math.min(1, (1 - i / n) * 3)); // a soft shadow under it (no outline)
     for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.belly, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.8); } // the shaded belly, then the lit back
-    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.top, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 1.05, -W(f) * 0.34); }
+    for (let i = n - 2; i >= 0; i--) { const f = i / (n - 1); ctx.strokeStyle = col(RMP.top, f); ctx.globalAlpha = Math.min(1, (1 - f) * 3.5); seg(i, W(f) * 0.9, -W(f) * 0.4); }
     for (let i = 1; i < n - 1; i++) { // its plates: a dark seam across the body between each two, a bright centre on each
       const f = i / (n - 1);
       if (f > 0.8) break;
       let tx = p[i * 2 + 2] - p[i * 2 - 2], ty = p[i * 2 + 3] - p[i * 2 - 1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
       const w = W(f), cx = p[i * 2], cy = p[i * 2 + 1] - w * 0.3;
       if (i % 2) {
-        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#3a0c04'; ctx.globalAlpha = 0.6 * (1 - f * 0.6); ctx.lineWidth = Math.max(1, Math.round(w * 0.3));
-        ctx.beginPath(); ctx.moveTo(cx + ty * w * 0.95 - tx, cy - tx * w * 0.95 - ty); ctx.quadraticCurveTo(cx + tx * 1.5, cy + ty * 1.5, cx - ty * w * 0.8 - tx, cy + tx * w * 0.8 - ty); ctx.stroke();
-      } else { ctx.globalCompositeOperation = 'lighter'; glow(ctx, cx, cy - w * 0.15, w * 1.05, col(RMP.top, Math.max(0, f - 0.15)), 0.5 * (1 - f)); }
+        let nx = ty, ny = -tx; if (ny > 0) { nx = -nx; ny = -ny; } // (towards the lit back)
+        ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#4a1006'; ctx.globalAlpha = 0.42 * (1 - f * 0.6); ctx.lineWidth = Math.max(1, Math.round(w * 0.24));
+        ctx.beginPath(); ctx.moveTo(cx + nx * w * 0.85 + tx * 1.5, cy + ny * w * 0.85 + ty * 1.5); ctx.quadraticCurveTo(cx + nx * w * 0.2 - tx, cy + ny * w * 0.2 - ty, cx - nx * w * 0.35 + tx * 1.2, cy - ny * w * 0.35 + ty * 1.2); ctx.stroke();
+      } else { ctx.globalCompositeOperation = 'lighter'; glow(ctx, cx, cy - w * 0.15, w * 1.1, f < 0.35 ? pal[1] : pal[2], 0.6 * (1 - f)); }
     }
     // the dorsal ridge: a dark plate every other point; flame tongues stream back off every plate and between them (~0.25 s
     // licks, each on its own clock), smaller ones off the belly: the silhouette is flame, not a tube
@@ -1055,7 +1059,7 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
       let nx = ty, ny = -tx; if (ny > 0 || (Math.abs(ny) < 0.2 && nx > 0)) { nx = -nx; ny = -ny; } // the side facing up the screen
       const w = W(f), plate = i % 2 === 0, bx = p[i * 2] + nx * w * 0.6, by = p[i * 2 + 1] + ny * w * 0.6 - w * 0.2;
       const hx = bx + nx * (2.5 + 2.5 * (1 - f)) * s + tx * 2.5 * s, hy = by + ny * (2.5 + 2.5 * (1 - f)) * s + ty * 2.5 * s;
-      const T = ctx.getTransform(), lick = (ox, oy, L, dx, dy, c, v, al) => { if (L < 2) return; ctx.globalAlpha = al; ctx.translate(ox, oy); ctx.rotate(Math.atan2(dx, -dy)); ctx.drawImage(tongueSprite(c, v), -L * 0.4, -L, L * 0.8, L); ctx.setTransform(T); };
+      const T = ctx.getTransform(), lick = (ox, oy, L, dx, dy, c, v, al) => { if (L < 2) return; ctx.globalAlpha = al; ctx.translate(ox, oy); ctx.rotate(Math.atan2(dx, -dy)); ctx.drawImage(tongueSprite(c, v), -L * 0.45, -L, L * 0.9, L); ctx.setTransform(T); };
       const u = (t * 4 + i * 0.37) % 1, cyc = 0.4 + 0.6 * Math.sin(Math.PI * Math.min(1, u * 1.25));
       if (plate) {
         ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.95; ctx.fillStyle = '#2a0a04';
@@ -1080,8 +1084,8 @@ function serpentDraw(ctx, x, y, a, s, E, t, extra) {
   glow(ctx, hx0, hy0, 22 * s, pal[4], 0.4); // the fire behind the horns: they stand dark against it on any floor
   { const T = ctx.getTransform(); // flames licking back off the crown, behind the skull: the silhouette is fire
     for (let j = 0; j < 4; j++) {
-      const [fx, fy] = pt(-0.4 + j * 0.2, -0.36 - 0.08 * Math.sin(j * 2.1)), L = (12 + 6 * Math.sin(t * (13 + j * 3) + j * 1.9)) * s * (j === 3 ? 0.6 : 1);
-      ctx.translate(fx, fy); ctx.rotate(Math.atan2(-c * (0.5 + 0.12 * j), sn * 0.5 + 0.75)); // (back along it and up) ctx.globalAlpha = 0.8; ctx.drawImage(tongueSprite(j % 2 ? pal[3] : pal[2], j % 3), -L * 0.32, -L, L * 0.64, L); ctx.setTransform(T);
+      const [fx, fy] = pt(-0.42 + j * 0.2, -0.4 - 0.06 * Math.sin(j * 2.1)), L = (16 + 6 * Math.sin(t * (13 + j * 3) + j * 1.9)) * s * (j === 3 ? 0.6 : 1);
+      ctx.translate(fx, fy); ctx.rotate(Math.atan2(-c * (0.5 + 0.12 * j), sn * 0.5 + 0.75)); /* back along it and up */ ctx.globalAlpha = 0.8; ctx.drawImage(tongueSprite(j % 2 ? pal[3] : pal[2], j % 3), -L * 0.32, -L, L * 0.64, L); ctx.setTransform(T);
     }
   }
   ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.fillStyle = '#160602';
@@ -1226,11 +1230,11 @@ const LAVA_CRUST = ['#24090a', '#1c0803', '#140602'];
 const gTop = (g, t) => g.H * easeOut3(Math.min(1, t / 0.16)) * (1 - clamp((t - 0.32) / 0.6, 0, 1) ** 2);
 class Geyser {
   constructor(x, y, r) {
-    Object.assign(this, { x, y, r, t: 0, dur: 1.1, add: false, H: 40 + r * 30, W: clamp(9 + r * 4, 9, 16), ph: rand(9), globs: [], made: 0, nGlob: fxN(Math.round(Math.min(16, 7 + r * 6))) });
-    const nb = 12;
-    this.blobs = Array.from({ length: nb }, (_, i) => ({ f: i / (nb - 1), v: i % 4, j: rand(-1, 1), s: rand(0.72, 1.22) * (i > nb - 4 ? rand(0.6, 0.9) : 1), dx: i > nb - 4 ? rand(-0.5, 0.5) : 0 }));
+    Object.assign(this, { x, y, r, t: 0, dur: 1.1, add: false, H: 40 + r * 30, W: clamp(9 + r * 4, 9, 16), ph: rand(9), globs: [], made: 0, nGlob: fxN(Math.round(Math.min(12, 5 + r * 4))) });
+    const nb = 16;
+    this.blobs = Array.from({ length: nb }, (_, i) => ({ f: i / (nb - 1), v: randi(0, 3), j: rand(-1, 1), s: rand(0.65, 1.35) * (i > nb - 4 ? rand(0.55, 0.85) : 1), dx: i > nb - 4 ? rand(-0.6, 0.6) : 0, c: Math.random() < 0.3 ? 1 : 0 }));
     this.floes = Array.from({ length: 5 }, (_, i) => ({ f: rand(0.2, 0.9), x: rand(-0.5, 0.5), v: i % 4, s: rand(0.16, 0.26) }));
-    this.foot = Array.from({ length: 11 }, (_, i) => ({ a: (i / 11) * TAU + rand(-0.25, 0.25), d: rand(0.75, 1.25), s: rand(0.22, 0.48) }));
+    this.foot = Array.from({ length: 15 }, (_, i) => ({ a: (i / 15) * TAU + rand(-0.2, 0.2), d: rand(0.6, 1.15), s: rand(0.3, 0.55) }));
   }
   update(dt) {
     const t = (this.t += dt), k = Math.max(0, 1 - t / this.dur);
@@ -1259,24 +1263,26 @@ class Geyser {
       ctx.globalCompositeOperation = 'lighter';
       floorGlow(ctx, x, y, W * 2.6, LAVA[3], 0.35 * heat);
       // lumps: [x, y, w, h, variant, core colour, alpha]; each drawn as a dark crust (offset down-right) and its hot core
-      const lump = (px, py, w, h, v, ci, al) => {
-        if (w < 0.6 || al <= 0.01) return;
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.globalAlpha = 0.95 * al; ctx.drawImage(puffSprite(LAVA_CRUST[v % 3], v), px - w * 1.12 + 0.8, py - h * 1.12 + 1, w * 2.24, h * 2.24);
-        ctx.globalAlpha = al; ctx.drawImage(puffSprite(LAVA[ci], (v + 1) % 4), px - w * 0.78 - 0.6, py - h * 0.78 - 0.8, w * 1.56, h * 1.56);
-      };
+      // lumps [x, y, w, h, variant, core colour, alpha]: all the crust shells first (a lumpy dark silhouette, its rim heavier
+      // on the shadowed lower right), then the molten bodies inside them, each its own value: one mass of overlapping blobs
+      const L = [];
       const foot = (near) => { // the flat splash: low lumps sliding out over the floor and settling
         for (const q of this.foot) if ((Math.sin(q.a) >= 0) === near) {
-          const d = W * (0.5 + 1.4 * sk) * q.d, w = W * q.s * (1 - fall * 0.5);
-          lump(x + Math.cos(q.a) * d, y + Math.sin(q.a) * d * ISO - 1, w, w * 0.5, (q.a * 3) | 0, Math.min(5, 2 + cool + (q.d > 1 ? 1 : 0)), sa);
+          const d = W * (0.4 + 1.1 * sk) * q.d, w = W * q.s * (1 - fall * 0.5);
+          L.push([x + Math.cos(q.a) * d, y + Math.sin(q.a) * d * ISO - 1, w, w * 0.5, (q.a * 3) & 3, Math.min(5, 3 + cool + (q.d > 1 ? 1 : 0)), sa]);
         }
       };
       foot(false);
-      if (top > 3) for (const b of this.blobs) { // the column: lumps up a wobbling spine, narrowing and cooling up it, the top ones ragged
-        const z = top * b.f, w = W * (1 - 0.32 * b.f) * (0.85 + 0.2 * noise2(t * 6 + b.f * 3, this.ph)) * b.s * 0.62;
-        lump(x + Math.sin(t * 7 + b.f * 4 + this.ph) * 4 * b.f + b.j * 1.5 + b.dx * W, y - 3 - z, w, w, b.v, Math.min(5, 1 + cool + Math.floor(b.f * 2.2)), a);
+      if (top > 3) for (let bi = this.blobs.length - 1; bi >= 0; bi--) { // the column: lumps up a wobbling spine, narrowing and cooling up it, the top ones ragged
+        const b = this.blobs[bi], z = top * b.f, w = W * (1 - 0.3 * b.f) * (0.85 + 0.2 * noise2(t * 6 + b.f * 3, this.ph)) * b.s * 0.78;
+        L.push([x + Math.sin(t * 7 + b.f * 4 + this.ph) * 4 * b.f + b.j * W * 0.2 + b.dx * W, y - 3 - z, w, w * 0.95, b.v, Math.min(5, 2 + cool + Math.floor(b.f * 2.2) + b.c), a]);
       }
       foot(true);
+      ctx.globalCompositeOperation = 'source-over';
+      for (const [px, py, w, h, v, , al] of L) { ctx.globalAlpha = al; ctx.drawImage(puffSprite(LAVA_CRUST[v % 3], v), px - w * 1.12 + 1, py - h * 1.12 + 1.2, w * 2.24, h * 2.24); }
+      for (const [px, py, w, h, v, ci, al] of L) { ctx.globalAlpha = al; ctx.drawImage(puffSprite(LAVA[ci], (v + 1) % 4), px - w * 0.72 - 0.6, py - h * 0.72 - 0.8, w * 1.44, h * 1.44); }
+      ctx.globalCompositeOperation = 'lighter';
+      for (const [px, py, w, , , ci, al] of L) if (ci < 4) glow(ctx, px - 0.6, py - 1, w * 0.75, LAVA[ci], 0.28 * al);
       ctx.globalCompositeOperation = 'source-over';
       if (top > 3) for (const q of this.floes) { // crust floes riding its surface
         const z = top * q.f, w = W * (1 - 0.32 * q.f) * 0.62;
@@ -1291,6 +1297,7 @@ class Geyser {
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.3; ctx.fillStyle = '#0a0402'; ctx.beginPath(); ctx.ellipse(fx, fy, q.s + 1, (q.s + 1) * ISO, 0, 0, TAU); ctx.fill();
       ctx.globalAlpha = 0.95; ctx.fillStyle = LAVA_CRUST[1]; ctx.beginPath(); ctx.ellipse(gx, gy, q.s * st + 0.7, q.s + 0.7, ang, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.7 * h; ctx.fillStyle = LAVA[3]; ctx.beginPath(); ctx.moveTo(gx - uy * q.s * 0.5, gy + ux * q.s * 0.5); ctx.lineTo(gx - ux * q.s * st * 2.6, gy - uy * q.s * st * 2.6); ctx.lineTo(gx + uy * q.s * 0.5, gy - ux * q.s * 0.5); ctx.closePath(); ctx.fill(); // its trail
       ctx.globalAlpha = 1; ctx.fillStyle = LAVA[Math.min(5, 2 + Math.round((1 - h) * 3))]; ctx.beginPath(); ctx.ellipse(gx + ux * q.s * 0.3, gy + uy * q.s * 0.3, q.s * st * 0.68, q.s * 0.58, ang, 0, TAU); ctx.fill();
       if (q.s > 2.4 && h > 0.3) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * h; ctx.fillStyle = LAVA[1]; ctx.beginPath(); ctx.ellipse(gx + ux * q.s * 0.45, gy + uy * q.s * 0.45, q.s * st * 0.32, q.s * 0.28, ang, 0, TAU); ctx.fill(); }
     }
@@ -1553,3 +1560,4 @@ export const DEFS = {
   },
   hooks: { blast: [blastHook], area: [areaHook], status: [burningStatus] },
 };
+export const __dbg = { Crust: (...a) => new Crust(...a), Geyser: (...a) => new Geyser(...a) }; // DBG

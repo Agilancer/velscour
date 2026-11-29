@@ -98,7 +98,7 @@ function strokeProf(ctx, p, wf, N = 6) {
 // width profiles: a strike's trunk (thick where it leaves and where it lands), one leaving the hero's weapon (thin at
 // the hand, no white knot over the caster; thickest where it strikes), a branch thinning to its tip, a web's link
 const SYM = (f) => 0.8 + 0.95 * Math.pow(Math.abs(f - 0.5) * 2, 2), HAND = (f) => 0.3 + 1.45 * f * f, TIP = (f) => 1 - 0.75 * f;
-const LINK = (f) => 0.25 + 0.75 * Math.sin(Math.PI * f);
+const LINK = (f) => 0.25 + 0.75 * Math.sin(Math.PI * f), SKY = (f) => 0.4 + 0.6 * f * f; // (SKY: a cloud's bolt, thin at the belly)
 /** drawBolt (fxkit) with the trunk's own width profile */
 function drawBoltP(ctx, segs, col, a, w, core, halo, body, prof = SYM) {
   const K = fxK();
@@ -203,7 +203,7 @@ class SkyStrike {
   constructor(x, y, o = {}) {
     Object.assign(this, { x, y, t: 0, lead: o.lead ?? 0.12, dur: (o.lead ?? 0.12) + 0.42, r: o.r || 1, col: o.color || LIGHT, w: o.w || 4, big: o.big || 1, add: true, hold: 0, hi: 0 });
     this.disc = Math.min(46 * this.big, o.disc || 1e9); // the impact bloom's radius (Thunderhead caps it at 0.6 of its radius)
-    this.halo = o.halo ?? 0.8;
+    Object.assign(this, { halo: o.halo ?? 0.8, prof: o.prof || null, discCol: o.discCol || '#ffffff', bloom: o.bloom ?? 0.5, bloomT: o.bloomT || 0, spider: o.spider || 0, rough: o.rough || 0.26, lightI: o.light ?? 1.6, hotR: o.hotR || [7 * this.big, 4] });
     this.body = deep(this.col);
     const [gx, gy] = wp(x, y), top = o.from ? gy - o.from : gy - 300 * this.big, sx = o.from ? gx + rand(-5, 5) : gx - 50 * this.big + rand(-20, 20); // (from: out of a cloud's belly o.from px up)
     this.g = [gx, gy];
@@ -211,7 +211,11 @@ class SkyStrike {
     this.top = [sx, top];
     this.build();
   }
-  build() { this.segs = forkBolt(this.top[0], this.top[1], this.g[0], this.g[1], 3 + Math.round(this.big * 2), 0.26, 0.9); }
+  build() {
+    const [tx, ty] = this.top;
+    this.segs = forkBolt(tx, ty, this.g[0], this.g[1], 3 + Math.round(this.big * 2), this.rough, 0.9);
+    for (let i = 0; i < this.spider; i++) { const s = i % 2 ? 1 : -1, l = rand(40, 80); this.segs.push({ p: jagPts(tx, ty, tx + s * l, ty + rand(-6, 10), 0.34, 5), w: 0.5 }); } // (feelers spread along the cloud's belly)
+  }
   update(dt) {
     const was = this.t;
     this.t += dt;
@@ -222,7 +226,7 @@ class SkyStrike {
       flash(0.05 * this.big); camera.shake(3 + 3 * this.big);
     }
     if (this.t >= this.lead) {
-      light(this.x, this.y, 4 * this.big, Math.max(0, 1.6 - (this.t - this.lead) * 5), 30, this.col);
+      light(this.x, this.y, 4 * this.big, Math.max(0, this.lightI - (this.t - this.lead) * 5), 30, this.col);
       if ((this.hold -= dt * 60) <= 0 && this.t < this.dur - 0.15) { this.hold = HOLDS[this.hi++ % HOLDS.length]; this.build(); }
     }
     return this.t < this.dur;
@@ -243,12 +247,13 @@ class SkyStrike {
     if (this.t >= this.lead) {
       const u = this.t - this.lead, k = u / (this.dur - this.lead), a = u < 0.05 ? 1 : (1 - k) * (0.7 + 0.3 * Math.sin(u * 80));
       const branchA = Math.max(0, 1 - k * 2.4);
-      underlay(ctx, [this.segs[0]], this.w, a);
-      drawBolt(ctx, [this.segs[0]], this.col, a, this.w, '#ffffff', 1, this.halo, this.body);
+      underlay(ctx, [this.segs[0]], this.w, a, this.prof);
+      if (this.prof) drawBoltP(ctx, [this.segs[0]], this.col, a, this.w, '#ffffff', this.halo, this.body, this.prof);
+      else drawBolt(ctx, [this.segs[0]], this.col, a, this.w, '#ffffff', 1, this.halo, this.body);
       if (branchA > 0) drawBolt(ctx, this.segs.slice(1), this.col, a * branchA, this.w, '#ffffff', 1, 1, this.body);
       onFloor(ctx, this.x, this.y, this.r + 0.3, () => { // the flash disc on the floor, then the shock ring a beat later
-        if (u < 0.034) floorGlow(ctx, gx, gy, this.disc, '#ffffff', 0.6); // two frames of white, no more
-        floorGlow(ctx, gx, gy, this.disc * 0.85, this.body, 0.5 * (1 - k));
+        if (u < 0.034) floorGlow(ctx, gx, gy, this.disc, this.discCol, 0.6); // two frames of white, no more
+        floorGlow(ctx, gx, gy, this.disc * 0.85, this.body, this.bloom * (this.bloomT ? Math.max(0, 1 - u / this.bloomT) : 1 - k));
         if (u > 0.08) { const q = Math.min(1, (u - 0.08) / 0.3), e = 1 - (1 - q) * (1 - q); crackle(ctx, gx, gy, this.r * R2PX * (0.2 + 0.8 * e), 1 - q, this.col, u, 3); }
       });
     }
@@ -257,8 +262,8 @@ class SkyStrike {
   drawCore(ctx) {
     if (this.t < this.lead) return;
     const u = this.t - this.lead, a = Math.max(0, 1 - u / (this.dur - this.lead));
-    coreLine(ctx, this.segs[0].p, Math.round(this.w * 0.55), a);
-    hot(ctx, this.g[0], this.g[1] - 3, u < 0.05 ? 7 * this.big : 4, '#ffffff', a);
+    coreLine(ctx, this.segs[0].p, this.prof ? Math.max(1, Math.round(this.w * 0.3)) : Math.round(this.w * 0.55), a, this.prof || SYM);
+    hot(ctx, this.g[0], this.g[1] - 3, u < 0.034 ? this.hotR[0] : this.hotR[1], '#ffffff', a);
     ctx.globalAlpha = 1;
   }
 }
@@ -294,7 +299,7 @@ class Lichtenberg {
     Object.assign(this, { t: 0, step: 0.2, growT: 0.3, cool: 2, col: LIGHT, segs: [], acc: 0, hitSet: new Set(), add: false, marks: 0 }, o);
     const mk = (a, l) => ({ x: this.x, y: this.y, a, aim: a, left: l, l0: l, g: 0, run: 0 });
     this.tips = this.radial ? Array.from({ length: this.radial }, (_, i) => mk((i / this.radial) * TAU + rand(-0.3, 0.3), this.len * rand(0.75, 1))) : [mk(this.ang, this.len)];
-    this.bk = Array.from({ length: 21 }, () => []); // segments sorted per frame into (age band x width) buckets
+    this.bk = Array.from({ length: 24 }, () => []); // segments sorted per frame into (age band x width) buckets
     this.rate = (this.len / this.step) / this.growT; // rounds of growth a second
   }
   grow() {
@@ -310,7 +315,7 @@ class Lichtenberg {
       if (!ok) { tp.left = 0; continue; }
       const [ax, ay] = wp(tp.x, tp.y), [bx, by] = wp(nx, ny), L = Math.hypot(bx - ax, by - ay) || 1, off = rand(-0.3, 0.3) * L;
       const lw = clamp(Math.round([3, 2, 1][Math.min(2, tp.g)] * (0.45 + 0.75 * tp.left / tp.l0)), 1, 3);
-      this.segs.push({ ax, ay, mx: (ax + bx) / 2 - ((by - ay) / L) * off, my: (ay + by) / 2 + ((bx - ax) / L) * off, bx, by, b: this.t, lw });
+      this.segs.push({ ax, ay, mx: (ax + bx) / 2 - ((by - ay) / L) * off, my: (ay + by) / 2 + ((bx - ax) / L) * off, bx, by, b: this.t, lw, g: tp.g });
       tp.x = nx; tp.y = ny; tp.a = a; tp.left -= this.step; tp.run += this.step;
       this.reach(nx, ny);
       const fork = tp.run < 0.4 ? 0 : tp.g === 0 ? 0.32 : tp.g === 1 ? 0.2 : 0.06;
@@ -340,17 +345,23 @@ class Lichtenberg {
       if (!this.tips.length) this.end = this.t;
     }
     if (this.end == null && this.t > this.growT * 3) this.end = this.t;
-    if (this.end != null && this.t < this.end + 0.25) light(this.x + Math.cos(this.ang || 0) * this.len * 0.4, this.y + Math.sin(this.ang || 0) * this.len * 0.4, this.len * 0.6, 0.8 * (1 - (this.t - this.end) / 0.25), 4, this.col);
+    if (this.end != null && this.t < this.end + 0.25) light(this.x + Math.cos(this.ang || 0) * this.len * 0.4, this.y + Math.sin(this.ang || 0) * this.len * 0.4, this.len * 0.6, (this.t < this.end + 0.05 ? 1.3 : 0.8) * (1 - (this.t - this.end) / 0.25), 4, this.col);
     return this.end == null || this.t < this.end + this.cool;
   }
   draw(ctx) {
     const fade = this.end == null ? 1 : clamp(1 - (this.t - this.end) / this.cool, 0, 1), bk = this.bk;
     for (const b of bk) b.length = 0;
-    for (const sg of this.segs) { const age = this.t - sg.b, band = age < 0.05 ? 0 : age < 0.2 ? 1 : age < 0.38 ? 2 : age < 0.55 ? 3 : age < 0.7 ? 4 : age < 0.85 ? 5 : 6; bk[band * 3 + sg.lw - 1].push(sg); }
+    // while it grows the trunk stays lit end to end (its branches a step cooler); when it is done the whole figure is struck
+    // for three frames (the return stroke), then all of it cools together into threads
+    const E = this.end, strike = E != null && this.t - E < 0.06, band = (age) => (age < 0.05 ? 0 : age < 0.2 ? 1 : age < 0.38 ? 2 : age < 0.55 ? 3 : age < 0.7 ? 4 : age < 0.85 ? 5 : 6);
+    for (const sg of this.segs) {
+      const b = strike ? (sg.g === 0 ? 7 : sg.g === 1 ? 0 : 1) : E != null ? band(this.t - Math.max(sg.b, E)) : Math.min(band(this.t - sg.b), [1, 2, 6][Math.min(2, sg.g)]);
+      bk[b * 3 + sg.lw - 1].push(sg);
+    }
     const stroke = (list, w) => { if (!list.length) return; ctx.lineWidth = w; ctx.beginPath(); for (const sg of list) { ctx.moveTo(sg.ax, sg.ay); ctx.lineTo(sg.mx, sg.my); ctx.lineTo(sg.bx, sg.by); } ctx.stroke(); };
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#05060f'; // the burn left in the stone (and the bed under the bright strands)
-    for (let w = 1; w <= 3; w++) { const all = []; for (let b = 0; b < 7; b++) all.push(...bk[b * 3 + w - 1]); ctx.globalAlpha = 0.42 * fade; stroke(all, w + 2); }
+    for (let w = 1; w <= 3; w++) { const all = []; for (let b = 0; b < 8; b++) all.push(...bk[b * 3 + w - 1]); ctx.globalAlpha = 0.42 * fade; stroke(all, w + 2); }
     ctx.globalCompositeOperation = 'lighter';
     const K = fxK(), BANDS = [[BLUE, 0.5, 2.6, '#e4f0ff', 1, 0.7], [deep(BLUE, 0.3), 0.45, 2.4, '#86d4ff', 0.95, 0.8], [deep('#7a5cff', 0.35), 0.3, 2, '#9a80ff', 0.8, 0.6], [null, 0, 0, '#6a86b8', 0.45, 0], [null, 0, 0, '#5a72a8', 0.25, 0], [null, 0, 0, '#4a5c88', 0.12, 0]];
     BANDS.forEach(([hc, ha, hw, cc, ca, cw], b) => {
@@ -361,6 +372,13 @@ class Lichtenberg {
         ctx.strokeStyle = cc; ctx.globalAlpha = ca; stroke(list, cw ? Math.max(1, Math.round(w * cw)) : 1);
       }
     });
+    for (let w = 1; w <= 3; w++) { // the return stroke: one continuous trunk, blue-white, a thin white core
+      const list = bk[21 + w - 1];
+      if (!list.length) continue;
+      ctx.strokeStyle = BLUE; ctx.globalAlpha = 0.55 * K; stroke(list, w * 3.4 + 2);
+      ctx.strokeStyle = '#9fd4ff'; ctx.globalAlpha = 0.95; stroke(list, Math.max(2, Math.round(w * 1.4)));
+      ctx.strokeStyle = '#f2f8ff'; ctx.globalAlpha = 1; stroke(list, Math.max(1, Math.round(w * 0.6)));
+    }
     ctx.fillStyle = '#eef6ff';
     for (const tp of this.tips) { const [x, y] = wp(tp.x, tp.y); glow(ctx, x, y, tp.g ? 5 : 7, BLUE, 0.5); ctx.globalAlpha = 0.9; ctx.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2); } // the crawling heads
     ctx.globalAlpha = 1;
@@ -512,6 +530,7 @@ class StormCloud {
   draw(ctx) {
     const d = this.d, k = clamp(d.t / d.delay, 0, 1), st = this.st, grow = Math.min(1, d.t / 0.45), pos = this.pos;
     const fade = st < 0 ? Math.min(1, d.t / 0.2) : Math.max(0, 1 - st / 0.7), sp = st < 0 ? 1.12 - 0.12 * k : 1 + st * 0.9, I = this.flashI(), S = st < 0 ? 0 : Math.max(0, 1 - st / 0.35);
+    const Z = st < 0 ? 0 : Math.max(0, 1 - st / 0.1); // the strike frames: the whole underside lit from below
     const [cx, cy] = wp(d.x, d.y, CLOUD_Z), R = this.R * sp, size = (p) => p.s * (0.55 + 0.45 * grow);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 0.7 * fade * grow; ctx.drawImage(puffSprite('#1a2034', 0), cx - R * 1.02, cy - R * ISO - 16, R * 2.04, R * ISO * 2 + 18); // the heavy mass the billows sit on
@@ -527,7 +546,7 @@ class StormCloud {
     this.puffs.forEach((p, i) => {
       const x = pos[i * 2], y = pos[i * 2 + 1], s = size(p), h = s * p.sq;
       if (p.belly) {
-        const near = clamp((y - cy) / (R * ISO) + 0.35, 0, 1), L = near * ((0.1 + 0.25 * k) + S * 0.9 * Math.max(0.3, 1 - Math.abs(x - cx) / (R * 1.1)));
+        const near = clamp((y - cy) / (R * ISO) + 0.35, 0, 1), L = near * ((0.1 + 0.25 * k) + S * 0.9 * Math.max(0.3, 1 - Math.abs(x - cx) / (R * 1.1))) + Z * 0.55 * Math.max(0, 1 - Math.abs(x - cx) / (R * 1.2));
         if (L > 0.02) { ctx.globalAlpha = Math.min(0.85, L) * fade * K; ctx.drawImage(puffSprite('#4466d0', (p.v + 3) % 4), x - s * 0.85, y + h * 0.25, s * 1.7, h * 0.85); }
       }
       if (fc) {
@@ -535,6 +554,7 @@ class StormCloud {
         if (L > 0.02) { ctx.globalAlpha = L * fade * K; ctx.drawImage(puffSprite('#3450b8', p.v), x - s * 0.9, y - h * 0.9, s * 1.8, h * 1.8); }
       }
     });
+    if (Z > 0) { ctx.globalAlpha = 0.45 * Z * fade * K; ctx.drawImage(puffSprite('#5878e0', 1), cx - R * 0.85, cy - R * ISO * 0.25, R * 1.7, R * ISO * 1.05); }
     if (fc) {
       glow(ctx, fc[0], fc[1] + 4, 40, '#2a40a8', 0.35 * I * fade);
       if (this.bolt) drawBoltP(ctx, [{ p: this.bolt, w: 0.6 }], LIGHT, I * fade, 2, '#e8f0ff', 0.6, deep(BLUE, 0.3));
@@ -572,12 +592,12 @@ class Refract { // the shock ring bending the scene round it
   }
 }
 function thunderheadBlast(x, y, r, el, fx, opts) {
-  skyStrike(x, y, { lead: 0.03, from: CLOUD_Z - 8, r, w: 5.5, big: 1.2 + r * 0.06, color: LIGHT, disc: r * R2PX * 0.6, halo: 0.55 }); // out of the cloud's belly
+  skyStrike(x, y, { lead: 0.03, from: CLOUD_Z - 8, r, w: 4.6, big: 1.2 + r * 0.06, color: LIGHT, disc: Math.min(34, r * R2PX * 0.4), discCol: '#bcd4ff', bloom: 0.3, bloomT: 0.1, halo: 0.5, prof: SKY, spider: 4, rough: 0.32, light: 1, hotR: [4.5, 2] }); // out of the cloud's belly
   addFx(new Lichtenberg({ w: G.world, x, y, len: r * 0.95, radial: 6, growT: 0.16, cool: 1.6 }), 'ground');
   setTimeout0(() => addFx(new Refract(x, y, r, 0.42, 0.1)), 0.06);
-  sparks(x, y, 4, 22, LIGHT, 1.2, 1.1);
+  sparks(x, y, 4, 14, LIGHT, 1.2, 1.1);
   puffs(x, y, 2, 6, '#262838', 14, 0.5);
-  flash(0.08); light(x, y, r * 2.2, 1.6, 30, LIGHT); hitStop(0.04);
+  flash(0.08); light(x, y, r * 2.2, 0.6, 30, LIGHT); hitStop(0.04);
   if (opts.shake !== false) camera.shake(10);
   if (opts.sound !== false) { sfx('light'); sfx('explode', 0.8); }
   return true;
@@ -686,34 +706,52 @@ function arcHit(src, tgt, dmg, el) {
 // ---------------------------------------------------------------- L8 Static Field dome
 // A faint shell at the field's exact radius (a low hemisphere: a whisper of fill, its edge brighter on the near side than
 // the far), a crisp ring on the floor at that radius, and 3-6 short jagged arcs at any moment climbing the shell's curve
-// toward its crown, where a small star flares as they arrive. The shell and its arcs are clipped to the air over the
-// room's floor (a column over every floor tile, as high as the dome there): nothing shows over a wall or the void.
-function domeClip(x, y, r, H) {
-  const m = G.world && G.world.map, cx = Math.floor(x), cy = Math.floor(y);
-  if (!m || !m.isFloor(cx + 0.5, cy + 0.5)) return null;
-  const p = new Path2D(), seen = new Set(), q = [[cx, cy]], lim = (r + 0.9) ** 2;
-  while (q.length) {
-    const [tx, ty] = q.pop(), k = ty * 100003 + tx;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const d2 = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
-    if (d2 > lim || !m.isFloor(tx + 0.5, ty + 0.5)) continue;
-    const d = Math.max(0, Math.sqrt(d2) - 0.75), h = H * Math.sqrt(Math.max(0, 1 - (d / r) ** 2)) + 6, px = isoX(tx, ty), py = isoY(tx, ty);
-    p.moveTo(px, py - h - 0.6); p.lineTo(px + HW + 0.6, py + HH - h); p.lineTo(px + HW + 0.6, py + HH); p.lineTo(px, py + 2 * HH + 0.6); p.lineTo(px - HW - 0.6, py + HH); p.lineTo(px - HW - 0.6, py + HH - h); p.closePath();
-    q.push([tx + 1, ty], [tx - 1, ty], [tx, ty + 1], [tx, ty - 1]);
-  }
-  return p;
+// toward its crown, where a small star flares as they arrive. The dome stands only over the room: in each direction it
+// is cut where the floor ends (a wall, the void), so nothing of it shows over a wall's face or top.
+const DOME_N = 48;
+function domeReach(x, y, r) { // how far the floor runs from the centre in each direction (shares of r)
+  const m = G.world && G.world.map;
+  return Float32Array.from({ length: DOME_N }, (_, i) => {
+    if (!m) return 1;
+    const c = Math.cos((i / DOME_N) * TAU), s = Math.sin((i / DOME_N) * TAU);
+    for (let d = 0.15; d <= r; d += 0.15) if (!m.isFloor(x + c * d, y + s * d)) return Math.max(0.05, (d - 0.15) / r);
+    return 1;
+  });
 }
 class StaticDome {
   constructor(x, y, r) {
     Object.assign(this, { x, y, r, t: 0, dur: 0.6, add: true, arcs: [], crown: -1 });
     this.R = r * R2PX; this.H = clamp(this.R * 0.5, 36, 92);
-    this.clip = domeClip(x, y, r, this.H);
+    this.reach = domeReach(x, y, r);
     const dome = this;
     addFx({ add: true, update: () => dome.t < dome.dur, draw: (ctx) => dome.floorRing(ctx) }, 'ground'); // bodies stand on it
   }
   e() { const q = Math.min(1, this.t / 0.3); return 1 - (1 - q) * (1 - q); } // the shell spreads with the damage
   a() { const t = this.t; return t < 0.05 ? t / 0.05 : t < 0.36 ? 1 : Math.max(0, 1 - (t - 0.36) / 0.24); }
+  rf(th) { return this.reach[Math.round((((th % TAU) + TAU) % TAU) / TAU * DOME_N) % DOME_N]; }
+  clip(e) { // the cut dome's footprint on screen: per sector its floor wedge, its cut face and its shell, all wound alike
+    if (e >= 1 && this.full) return this.full;
+    const p = new Path2D(), [x0, y0] = wp(this.x, this.y), R = this.R, H = this.H * e, mer = [];
+    for (let i = 0; i < DOME_N; i++) {
+      const th = (i / DOME_N) * TAU, c = Math.cos(th) * R, s = Math.sin(th) * R * ISO, dm = Math.min(e, this.reach[i]), pts = [x0 + c * dm, y0 + s * dm];
+      for (let k = 0; k <= 5; k++) { const d = dm * (1 - k / 5); pts.push(x0 + c * d, y0 + s * d - H * Math.sqrt(Math.max(0, 1 - (d / e) ** 2))); }
+      mer.push(pts);
+    }
+    const poly = (q) => {
+      const n = q.length / 2;
+      let A = 0; for (let j = 0; j < n; j++) { const k = ((j + 1) % n) * 2; A += q[j * 2] * q[k + 1] - q[k] * q[j * 2 + 1]; }
+      for (let j = 0; j < n; j++) { const i = A >= 0 ? j : n - 1 - j; if (j) p.lineTo(q[i * 2], q[i * 2 + 1]); else p.moveTo(q[i * 2], q[i * 2 + 1]); }
+      p.closePath();
+    };
+    for (let i = 0; i < DOME_N; i++) {
+      const a = mer[i], b = mer[(i + 1) % DOME_N], q = a.slice();
+      poly([x0, y0, a[0], a[1], b[0], b[1]]);
+      for (let j = b.length - 2; j >= 0; j -= 2) q.push(b[j], b[j + 1]);
+      poly(q);
+    }
+    if (e >= 1) this.full = p;
+    return p;
+  }
   at(th, ph) { const [x, y] = wp(this.x, this.y), e = this.e(), q = this.R * e * Math.cos(ph); return [x + Math.cos(th) * q, y + Math.sin(th) * q * ISO - this.H * e * Math.sin(ph)]; }
   floorRing(ctx) { // the exact radius on the floor: bright on the near half, dimmer behind
     const [x, y] = wp(this.x, this.y), R = this.R * this.e(), a = this.a(), K = fxK();
@@ -751,7 +789,7 @@ class StaticDome {
     if (this.t < 0.42) { // keep 3-6 arcs alive on the shell
       const want = 3 + Math.round(3 * Math.min(1, this.t / 0.1) * (0.5 + 0.5 * Math.sin(this.t * 37)));
       while (this.arcs.length < want) {
-        const th = rand(TAU), top = Math.random() < 0.4, ph0 = top ? rand(0.5, 0.9) : rand(0, 0.8);
+        const th = rand(TAU), top = Math.random() < 0.4, ph0 = Math.max(Math.acos(Math.min(1, this.rf(th))), top ? rand(0.5, 0.9) : rand(0, 0.8)); // (it starts over the floor)
         const arc = { th, ph0, ph1: top ? Math.PI / 2 : Math.min(Math.PI / 2, ph0 + rand(0.4, 0.7)), tw: rand(-0.3, 0.3), t: 0, life: rand(0.06, 0.12), hold: 0, fork: Math.random() < 0.7, top };
         arc.far = Math.sin(th) < -0.15; // behind the caster, seen through the shell: dimmer
         this.arcs.push(arc);
@@ -768,7 +806,7 @@ class StaticDome {
     const a = this.a(), e = this.e(), [x, y] = wp(this.x, this.y), R = this.R * e, V = Math.hypot(R * ISO, this.H * e), K = fxK();
     if (R < 4) return;
     ctx.save();
-    if (this.clip) ctx.clip(this.clip);
+    ctx.clip(this.clip(e));
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = deep(BLUE, 0.4); ctx.globalAlpha = 0.08 * a * K; // the shell: a whisper of fill
     ctx.beginPath(); ctx.ellipse(x, y, R, R * ISO, 0, 0, Math.PI); ctx.ellipse(x, y, R, V, 0, Math.PI, TAU); ctx.fill();
@@ -1127,8 +1165,8 @@ export const DEFS = {
       demo(w, p, foes) { skyStrike(foes[0].x, foes[0].y, { r: 1 }); skyStrike(foes[3].x, foes[3].y, { r: 1, lead: 0.2 }); },
     },
     lichtenberg: {
-      name: 'Thunderroot (Lichtenberg Figure)', cat: 'lightning', biome: 'storm', cls: 'totem_master', at: [8, 18, 60],
-      desc: 'NEW ABILITY. One thin arc drops from the staff to the floor (the only vertical part), then a discharge tree crawls ALONG the floor from his feet: a trunk down the aim shedding side branches aimed ever further out (a widening fan) and twigs, a thin near-white head in a blue halo cooling cyan -> violet -> a steel thread, a dark burn left under it; foes it reaches are struck (the crawling arc runs up their bodies).',
+      name: 'Thunderroot (Lichtenberg Figure)', cat: 'lightning', biome: 'storm', cls: 'totem_master', at: [6, 13, 60],
+      desc: 'NEW ABILITY. One thin arc drops from the staff to the floor (the only vertical part), then a discharge tree crawls ALONG the floor from his feet: a trunk down the aim shedding side branches aimed ever further out (a widening fan) and twigs, the trunk stays lit end to end while it grows (its branches a step cooler); when the figure is done it is all struck at once for three frames (one continuous blue-white trunk, branches forking off it), then it cools cyan -> violet -> a steel thread over a dark burn; foes it reaches are struck (the crawling arc runs up their bodies).',
       uses: 'Thunderroot (Totem Master, replaces his Lightning Bolt).',
       demo(w, p, foes) { cast(p, 'totem_master', 'Thunderroot', foes[1].x, foes[1].y); },
     },
@@ -1140,7 +1178,7 @@ export const DEFS = {
     },
     thunderhead: {
       name: 'Thunderhead', cat: 'lightning', biome: 'storm', cls: 'totem_master', at: [42, 73, 92], focus: [0.9, -3.1],
-      desc: 'NEW ABILITY. A cool slate cumulus masses 150 px up (above the life bars): a flat belly of wide billows under a dome of varied ones, sky-lit tops, self-shadowed undersides; three sheet-lightning flashes light regions of it from inside (an intra-cloud bolt, the floor lit below) while drizzle falls and its shadow and a ring of the radius fill toward the strike. The bolt leaves the belly, the underside blazes, the cloud breaks up; Lichtenberg spread, refracting crackle ring, sparks, smoke, a beat of hit-stop.',
+      desc: 'NEW ABILITY. A cool slate cumulus masses 150 px up (above the life bars): a flat belly of wide billows under a dome of varied ones, sky-lit tops, self-shadowed undersides; three sheet-lightning flashes light regions of it from inside (an intra-cloud bolt, the floor lit below) while drizzle falls and its shadow and a ring of the radius fill toward the strike. The bolt leaves the belly (the canonical forked bolt, thin at the cloud, feelers spreading along its base, thickest at the ground), the whole underside blazes on the strike frames, the cloud breaks up; a blue-white bloom of two frames, Lichtenberg spread, refracting crackle ring, sparks, smoke, a beat of hit-stop.',
       uses: 'Thunderhead (Totem Master, replaces his Earthquake).',
       demo(w, p, foes) { const [x, y] = mid(foes); cast(p, 'totem_master', 'Thunderhead', x, y); },
     },
@@ -1158,7 +1196,7 @@ export const DEFS = {
     },
     staticdome: {
       name: 'Static Field Dome', cat: 'lightning', biome: 'storm', cls: 'wizard', at: [6, 14, 26], focus: [0.8, -0.6],
-      desc: 'A low hemisphere of tight crackle, no shell and no fog: its rim follows the room (it stops short of any wall standing in front of the floor) and its crown is capped low, so arcs never cross a wall; jagged arcs jump from a crackling floor rim up to the crown, re-struck on frame holds, where a small star flares.',
+      desc: 'A faint shell at the exact radius (fill <= 0.08, a thin skyline, a fresnel band) over a crisp floor ring at that radius, bright on its near half and dim behind; 3-6 short jagged arcs at any moment (each with a fork) climb the shell toward the crown, re-struck on frame holds, where a small star flares as they arrive. The dome is cut where the floor ends in each direction, so nothing of it shows over a wall.',
       uses: 'Static Field (Wizard).',
       demo(w, p, foes) { cast(p, 'wizard', 'Static Field', foes[0].x, foes[0].y); },
     },
@@ -1170,7 +1208,7 @@ export const DEFS = {
     },
     braidbeam: {
       name: 'Braided Arc Beam', cat: 'lightning', biome: 'storm', cls: 'lancer', at: [6, 16, 30],
-      desc: 'A channelled lightning beam as three coloured bolts (cyan, blue, violet) braiding round its line on noisy turns, tapering to both ends over dark hairlines (crisp over the Lancer\'s lance), coloured pulses riding the strands, a small star capping the far end and nothing at the hand; arcs leap off it to the floor.',
+      desc: 'A channelled lightning beam as three strands of the canonical jagged bolt (cyan, blue, violet) wound round its line, each re-jagged on its own 2-1-3 frame hold with 2-3 short side forks, tapering to both ends over dark hairlines (crisp over the Lancer\'s lance), coloured pulses riding the strands, a small star capping the far end and nothing at the hand; arcs leap off it to the floor.',
       uses: 'Storm Lance (Lancer).',
       demo(w, p, foes) { cast(p, 'lancer', 'Storm Lance', foes[0].x, foes[0].y); },
     },
