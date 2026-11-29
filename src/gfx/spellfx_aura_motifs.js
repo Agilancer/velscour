@@ -1,7 +1,7 @@
 // Transformation motifs (spellfx_aura.js): the emblem a transformation inscribes on the floor, one per class or element,
 // so no two kinds of hero share one sigil: a holy knight's cross rosette inside a halo (and a halo over his head), a
-// monk's lotus, a dragon's ring of scales raked by three claws (with flame wings and a fire vortex), a lich's hexagonal
-// frost, a storm avatar's crackling spokes, a berserker's blood cracks, an ink splash, a thorn wreath, ooze rings, a
+// monk's lotus, a dragon's ring of scales raked by three claws (with flame tongues licking up round her), a Dragoon's
+// sky emblem (a spear of light rising, wind streaks, steel-blue and gold), a lich's snowflake, a storm avatar's crackling spokes, a berserker's blood cracks, an ink splash, a thorn wreath, ooze rings, a
 // mech's cog, and the arcane circle of runes for the arcane. Paths are built in floor units (the caller scales y by ISO).
 import { spawn } from './vfx.js';
 import { glow, hot, fxK, deep, runePath, jagPts, clamp, rand, TAU, ISO, HW, noise1, easeOut, easeOut3 } from './fxkit.js';
@@ -12,7 +12,8 @@ const BY_EL = { holy: 'cross', cold: 'frost', light: 'storm', blood: 'rage', sha
 /** the motif of a hero's transformation: by class first (dragons, the monk), else by element */
 export function motifOf(p, el) {
   const c = p && p.classId;
-  if (c === 'dragon_knight' || c === 'dragoon') return 'dragon';
+  if (c === 'dragon_knight') return 'dragon';
+  if (c === 'dragoon') return 'lance';
   if (c === 'monk') return 'lotus';
   return BY_EL[el] || 'rune';
 }
@@ -59,6 +60,10 @@ function splash(c, R, sw, g) { // an ink splat: spikes of different reach, round
     c.quadraticCurveTo(Math.cos(q + h * 0.5) * rv * 1.15, Math.sin(q + h * 0.5) * rv * 1.15, Math.cos(q + h) * rv, Math.sin(q + h) * rv);
   }
   c.closePath();
+}
+function star4(c, R, sw) { // long points back and front (the spear), short ones to the sides
+  const k = easeOut(sw), w = R * 0.11;
+  c.moveTo(0, -R * 0.98 * k); c.lineTo(w, -w); c.lineTo(R * 0.55 * k, 0); c.lineTo(w, w); c.lineTo(0, R * 0.98 * k); c.lineTo(-w, w); c.lineTo(-R * 0.55 * k, 0); c.lineTo(-w, -w); c.closePath();
 }
 function gear(c, R, rot, n, sw) {
   const s = TAU / n, r0 = R * 0.84, m = Math.ceil(sw * n);
@@ -169,6 +174,14 @@ const MOTIFS = {
     fill(c, R, sw) { scales(c, R, sw); },
     path(c, R, sw) { scales(c, R, sw); arcSweep(c, R * 0.56, sw); },
   },
+  lance: { // the Dragoon's sky emblem: a four-point star, its long points spear heads; gold wing chevrons (accent)
+    fill(c, R, sw) { star4(c, R, sw); },
+    path(c, R, sw) { arcSweep(c, R, sw); circ(c, 0, 0, R * 0.2); star4(c, R, sw); },
+    fine(c, R, sw) { arcSweep(c, R * 0.88, sw); },
+    accent(c, R, sw) {
+      for (const sg of [-1, 1]) for (const o of [0.3, 0.48]) { const k = Math.min(1, sw * 1.4); c.moveTo(sg * R * o, -R * 0.1 * k); c.lineTo(sg * R * (o + 0.14), 0); c.lineTo(sg * R * o, R * 0.1 * k); }
+    },
+  },
   rune: { // the arcane circle: two rings, an eight-point star, runes round the band
     path(c, R, sw, t) {
       arcSweep(c, R, sw); arcSweep(c, R * 0.8, sw);
@@ -215,6 +228,7 @@ export function drawMotif(ctx, kind, g, x, y, R, C, sw, a, t, fl) {
   ctx.strokeStyle = C.col; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.85 * a; ctx.stroke();
   if (fl > 0.05) { ctx.strokeStyle = C.hot; ctx.lineWidth = 0.7; ctx.globalAlpha = fl * a; ctx.stroke(); }
   if (M.fine) { ctx.beginPath(); M.fine(ctx, R, sw, t, g); ctx.strokeStyle = C.col; ctx.lineWidth = 0.9; ctx.globalAlpha = (0.45 + 0.4 * fl) * a; ctx.stroke(); }
+  if (M.accent && C.alt) { ctx.beginPath(); M.accent(ctx, R, sw, t, g); ctx.strokeStyle = deep(C.alt, 0.2); ctx.lineWidth = 3; ctx.globalAlpha = Math.min(1, 0.45 * a * fxK()); ctx.stroke(); ctx.strokeStyle = C.alt; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.9 * a; ctx.stroke(); }
   ctx.restore();
 }
 
@@ -238,7 +252,8 @@ export function drawClaws(ctx, x, y, R, C, rk, a, fl) {
   ctx.restore();
 }
 
-// a dragon's flame wings: shoulder, elbow, wrist, tip; the membrane's trailing edge scalloped between three fingers
+// a dragon's flame wings (only for a dragon without wings of its own): shoulder, elbow, wrist, tip; the membrane's
+// trailing edge scalloped between three fingers, dark red at the body going to flame at the edge, licks along it
 const WS = [5, -48], WE = [30, -78], WW = [54, -96], WT = [90, -88], WF = [[80, -52], [62, -34], [36, -28]], WB = [8, -30];
 function wingPts(x, y, s, k, flap) {
   const m = ([u, v]) => { const fu = (u - WS[0]) / 90; return [x + s * (WS[0] + (u - WS[0]) * k), y + WS[1] + (v - WS[1]) * k * (0.75 + 0.25 * k) + flap * fu * fu * 14]; };
@@ -247,55 +262,98 @@ function wingPts(x, y, s, k, flap) {
 /** the wings, behind him: k 0..1 unfolding, a their fade */
 export function drawWings(ctx, x, y, C, k, a, t) {
   if (k <= 0.02 || a <= 0.01) return;
-  const fk = 0.75 + 0.25 * noise1(t * 7, 5), flap = Math.sin(t * 6) * (1 - k * 0.6);
+  const flap = Math.sin(t * 6) * (1 - k * 0.6);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const s of [-1, 1]) {
-    const P = wingPts(x, y, s, k, flap), F = P.F, W = P.W;
-    const mem = () => {
-      ctx.beginPath(); ctx.moveTo(P.S[0], P.S[1]);
-      ctx.quadraticCurveTo(P.E[0], P.E[1] - 4, P.W[0], P.W[1]); ctx.lineTo(P.T[0], P.T[1]);
-      let prev = P.T;
-      for (const f of [...F, P.B]) { const cx = (prev[0] + f[0]) / 2 + (W[0] - (prev[0] + f[0]) / 2) * 0.32, cy = (prev[1] + f[1]) / 2 + (W[1] - (prev[1] + f[1]) / 2) * 0.32; ctx.quadraticCurveTo(cx, cy, f[0], f[1]); prev = f; }
-      ctx.closePath();
-    };
-    mem();
-    ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = C.ink; ctx.globalAlpha = 0.5 * a; ctx.fill();
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = deep(C.col, 0.2); ctx.globalAlpha = Math.min(1, 0.38 * a * fk * fxK()); ctx.fill();
-    ctx.beginPath(); // the fingers
+    const P = wingPts(x, y, s, k, flap), F = P.F, W = P.W, edge = [P.T, ...F, P.B];
+    ctx.beginPath(); ctx.moveTo(P.S[0], P.S[1]); ctx.quadraticCurveTo(P.E[0], P.E[1] - 4, P.W[0], P.W[1]); ctx.lineTo(P.T[0], P.T[1]);
+    for (let i = 1; i < edge.length; i++) { const p0 = edge[i - 1], f = edge[i], mx = (p0[0] + f[0]) / 2, my = (p0[1] + f[1]) / 2; ctx.quadraticCurveTo(mx + (W[0] - mx) * 0.32, my + (W[1] - my) * 0.32, f[0], f[1]); }
+    ctx.closePath();
+    const gr = ctx.createLinearGradient(P.S[0], P.S[1], (P.T[0] + F[1][0]) / 2, (P.T[1] + F[1][1]) / 2); // the membrane: dark at the body, flame at the edge
+    gr.addColorStop(0, '#5a1004'); gr.addColorStop(0.55, '#a8300a'); gr.addColorStop(1, C.col);
+    ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = gr; ctx.globalAlpha = 0.45 * a; ctx.fill();
+    ctx.strokeStyle = deep(C.col, 0.1); ctx.lineWidth = 2; ctx.globalAlpha = 0.6 * a; ctx.stroke(); // its edge
+    ctx.globalCompositeOperation = 'lighter'; ctx.beginPath(); // the bones, rim-lit
+    ctx.moveTo(P.S[0], P.S[1]); ctx.quadraticCurveTo(P.E[0], P.E[1] - 4, P.W[0], P.W[1]); ctx.lineTo(P.T[0], P.T[1]);
     for (const [f, o] of [[F[0], W], [F[1], W], [F[2], P.E]]) { ctx.moveTo(o[0], o[1]); ctx.lineTo(f[0], f[1]); }
-    ctx.strokeStyle = C.col; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.55 * a; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(P.S[0], P.S[1]); ctx.quadraticCurveTo(P.E[0], P.E[1] - 4, P.W[0], P.W[1]); ctx.lineTo(P.T[0], P.T[1]); // the leading edge
-    ctx.strokeStyle = deep(C.col, 0.15); ctx.lineWidth = 3.4; ctx.globalAlpha = Math.min(1, 0.55 * a * fxK()); ctx.stroke();
-    ctx.strokeStyle = C.hot; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.85 * a; ctx.stroke();
-    hot(ctx, P.T[0], P.T[1], 4, C.hot, 0.6 * a * fk);
+    ctx.strokeStyle = C.col; ctx.lineWidth = 2; ctx.globalAlpha = 0.5 * a; ctx.stroke();
+    ctx.strokeStyle = C.hot; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.7 * a; ctx.stroke();
+    ctx.beginPath(); // flame licks flickering off the trailing edge
+    for (let i = 1; i < edge.length; i++) for (let j = 0; j < 3; j++) {
+      const p0 = edge[i - 1], f = edge[i], u = (j + 0.5) / 3, bx = p0[0] + (f[0] - p0[0]) * u, by = p0[1] + (f[1] - p0[1]) * u, h = 4 + 7 * Math.max(0, noise1(i * 3.1 + j * 1.7 + t * 9, 4) + 0.3), lean = s * 2;
+      ctx.moveTo(bx - 2, by); ctx.quadraticCurveTo(bx - 1, by - h * 0.5, bx + lean, by - h); ctx.quadraticCurveTo(bx + 1, by - h * 0.5, bx + 2, by);
+    }
+    ctx.fillStyle = C.col; ctx.globalAlpha = 0.55 * a; ctx.fill();
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
-/** flame tongues off the wings' trailing edges (tiles; the wings are drawn in px round the hero's feet) */
-export function wingTongues(p, C, k, ramp) {
-  const s = Math.random() < 0.5 ? -1 : 1, P = wingPts(0, 0, s, k, 0), f = P.F[Math.floor(Math.random() * 3)], g = Math.random();
-  const dx = P.T[0] + (f[0] - P.T[0]) * g, dz = -(P.T[1] + (f[1] - P.T[1]) * g), d = dx / (2 * HW);
-  spawn({ type: 'tongue', x: p.x + d, y: p.y - d, z: dz, vz: rand(14, 30), life: rand(0.25, 0.45), size: rand(2, 3.2), ramp, v: Math.floor(rand(3)), alpha: 0.6, add: true, seed: rand(9) });
+
+/** flame tongues for a dragon's moment: 6-10 tapered licks round her, swaying on noise, rising and dying within 0.6 s */
+export function flameTongues(n) {
+  return Array.from({ length: n }, (_, i) => ({ q: (i / n) * TAU + rand(-0.3, 0.3), r: rand(9, 20), d: rand(0, 0.14), life: rand(0.36, 0.46), h: rand(55, 110), w: rand(5, 8.5), s: rand(9) }));
+}
+const TX = new Float32Array(12), TY = new Float32Array(12), TW = new Float32Array(12);
+export function drawTongues(ctx, x, y, C, k, front, list) {
+  ctx.globalCompositeOperation = 'lighter';
+  const n = 10;
+  for (const g of list) {
+    const kt = (k - g.d) / g.life;
+    if (kt <= 0 || kt >= 1 || (Math.sin(g.q) > 0) !== front) continue;
+    const grow = easeOut3(Math.min(1, kt * 2.5)), H = g.h * (0.35 + 0.65 * grow), zb = g.h * 0.45 * kt * kt, W = g.w * (1 - 0.55 * kt), al = Math.sqrt(Math.sin(Math.PI * kt));
+    const bx = x + Math.cos(g.q) * g.r, by = y + Math.sin(g.q) * g.r * ISO;
+    for (let j = 0; j <= n; j++) { // the spine, swaying more toward the tip
+      const f = j / n;
+      TX[j] = bx + (noise1(f * 2.2 - k * 6, g.s) * 7 + noise1(f * 4.5 - k * 11, g.s + 3) * 2.5) * f;
+      TY[j] = by - zb - H * f;
+      TW[j] = W * (f < 0.28 ? 0.55 + 1.6 * f : (1 - f) * 1.4);
+    }
+    for (const [col, ws, a0] of [[deep(C.col, 0.15), 1, 0.5], [C.col, 0.62, 0.6], [C.hot, 0.28, 0.55]]) {
+      ctx.beginPath(); ctx.moveTo(TX[0] - TW[0] * ws, TY[0]);
+      for (let j = 1; j <= n; j++) ctx.lineTo(TX[j] - TW[j] * ws, TY[j]);
+      for (let j = n; j >= 0; j--) ctx.lineTo(TX[j] + TW[j] * ws, TY[j]);
+      ctx.fillStyle = col; ctx.globalAlpha = Math.min(1, a0 * al * (ws < 0.5 ? 1 - kt : 1) * fxK()); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
-/** a fire vortex: three tapered ribbons of flame spiralling up round him, k the time since the moment */
-export function drawVortex(ctx, x, y, C, k, front, H = 190) {
-  const zt = H * easeOut3(K(k, -0.05, 0.3)), zb = H * easeOut(K(k, 0.35, 1.2));
-  if (zt - zb < 4) return;
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
-  const n = 22, cols = [C.hot, C.col, deep(C.col, 0.15)];
-  for (let i = 0; i < 3; i++) {
-    let px0 = 0, py0 = 0, q0 = 0;
+/** the Dragoon's spear of light rising behind him: a lance head, gold wings at its guard, a shaft to the floor */
+export function drawLance(ctx, x, y, C, k, a) {
+  if (k <= 0 || a <= 0.01) return;
+  const ty = y - 40 - 115 * easeOut3(k), hw = 7, L = 50;
+  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  glow(ctx, x, ty + L * 0.6, 34, deep(C.col, 0.25), 0.5 * a);
+  ctx.strokeStyle = deep(C.col, 0.2); ctx.lineWidth = 5; ctx.globalAlpha = Math.min(1, 0.5 * a * fxK()); ctx.beginPath(); ctx.moveTo(x, ty + L); ctx.lineTo(x, y); ctx.stroke(); // the shaft
+  ctx.strokeStyle = C.col; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.7 * a; ctx.stroke();
+  const head = () => { ctx.beginPath(); ctx.moveTo(x, ty); ctx.lineTo(x + hw, ty + L * 0.66); ctx.lineTo(x, ty + L); ctx.lineTo(x - hw, ty + L * 0.66); ctx.closePath(); };
+  head(); ctx.fillStyle = deep(C.col, 0.2); ctx.globalAlpha = Math.min(1, 0.55 * a * fxK()); ctx.fill();
+  ctx.strokeStyle = C.col; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.85 * a; ctx.stroke();
+  ctx.strokeStyle = C.alt; ctx.lineWidth = 0.8; ctx.globalAlpha = 0.8 * a; ctx.stroke();
+  ctx.strokeStyle = C.hot; ctx.lineWidth = 1; ctx.globalAlpha = 0.8 * a; ctx.beginPath(); ctx.moveTo(x, ty + 4); ctx.lineTo(x, ty + L - 4); ctx.stroke(); // the ridge
+  ctx.beginPath(); // gold wings at the guard
+  for (const s of [-1, 1]) { ctx.moveTo(x + s * 3, ty + L + 1); ctx.quadraticCurveTo(x + s * 14, ty + L - 2, x + s * 26, ty + L - 12); ctx.quadraticCurveTo(x + s * 18, ty + L + 2, x + s * 10, ty + L + 8); }
+  ctx.strokeStyle = deep(C.alt, 0.2); ctx.lineWidth = 3.4; ctx.globalAlpha = Math.min(1, 0.5 * a * fxK()); ctx.stroke();
+  ctx.strokeStyle = C.alt; ctx.lineWidth = 1.4; ctx.globalAlpha = 0.9 * a; ctx.stroke();
+  hot(ctx, x, ty + 2, 3, C.hot, 0.8 * a);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+/** wind streaks swept round him: tapered arcs at several heights, the near ones over him */
+export function windStreaks(n) { return Array.from({ length: n }, (_, i) => ({ z: 8 + (i / n) * 80 + rand(-4, 4), q0: rand(TAU), A: rand(1.3, 2.2), r: rand(22, 34), d: rand(0, 0.25), life: rand(0.35, 0.5), spin: rand(7, 10) * (i % 2 ? 1 : -1) })); }
+export function drawStreaks(ctx, x, y, C, k, front, list) {
+  ctx.lineCap = 'round';
+  for (const g of list) {
+    const kt = (k - g.d) / g.life;
+    if (kt <= 0 || kt >= 1) continue;
+    const env = Math.sin(Math.PI * kt), qh = g.q0 + g.spin * (k - g.d), n = 9;
+    let x0 = 0, y0 = 0, q0 = 0;
     for (let j = 0; j <= n; j++) {
-      const f = j / n, z = zb + (zt - zb) * f, q = (i * TAU) / 3 + z * 0.05 - k * 10, r = 22 - 9 * (z / H) + 3 * noise1(z * 0.04 + i * 5, 7);
-      const px = x + Math.cos(q) * r, py = y - z + Math.sin(q) * r * ISO;
+      const f = j / n, q = qh - Math.sign(g.spin) * (1 - f) * g.A, px = x + Math.cos(q) * g.r, py = y - g.z - 4 * kt + Math.sin(q) * g.r * ISO;
       if (j && (Math.sin((q + q0) / 2) > 0) === front) {
-        const w = (0.8 + 3 * Math.pow(Math.sin(PI * f), 0.7)) * (front ? 0.85 : 1), ci = f < 0.6 ? 1 : 2, al = front ? 0.5 : 0.75;
-        ctx.strokeStyle = cols[2]; ctx.lineWidth = w + 2.5; ctx.globalAlpha = Math.min(1, al * 0.6 * fxK()); ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px, py); ctx.stroke();
-        ctx.strokeStyle = cols[ci]; ctx.lineWidth = w; ctx.globalAlpha = al; ctx.stroke();
-        if (ci < 2 && w > 2.4) { ctx.strokeStyle = C.hot; ctx.lineWidth = 0.8; ctx.globalAlpha = al * 0.8; ctx.stroke(); }
+        const w = (0.5 + 2 * Math.sin(Math.PI * f)) * env;
+        ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = deep(C.col, 0.2); ctx.lineWidth = w + 1.4; ctx.globalAlpha = Math.min(1, 0.4 * env * fxK()); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(px, py); ctx.stroke();
+        ctx.strokeStyle = f > 0.7 ? C.hot : C.col; ctx.lineWidth = Math.max(0.6, w * 0.6); ctx.globalAlpha = 0.85 * env * (0.4 + 0.6 * f); ctx.stroke();
       }
-      px0 = px; py0 = py; q0 = q;
+      x0 = px; y0 = py; q0 = q;
     }
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';

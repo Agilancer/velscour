@@ -10,10 +10,11 @@ import { CLASS_SKILLS } from '../data/skills.js';
 import { colourSprites } from '../core/util.js';
 import { AuraFx } from '../game/hazards.js';
 import {
-  glow, hot, streak, star, floorGlow, addFx, forkBolt, drawBolt, light, flash, fxN, fxK, deep, onFloor, refractRing, shimmer, glowSprite,
+  glow, hot, streak, star, floorGlow, addFx, forkBolt, drawBolt, lowFx, curl, light, flash, fxN, fxK, deep, onFloor, refractRing, shimmer, glowSprite,
   easeOut, easeOut3, clamp, rand, randi, TAU, isoX, isoY, ISO, R2PX, HW, HH, noise1, mixHex, puffSprite, runePath, jagPts, strokePts,
 } from './fxkit.js';
-import { motifOf, motifGeo, drawMotif, drawClaws, drawWings, wingTongues, drawVortex, drawHalo } from './spellfx_aura_motifs.js';
+import { motifOf, motifGeo, drawMotif, drawClaws, drawWings, drawHalo, flameTongues, drawTongues, drawLance, windStreaks, drawStreaks } from './spellfx_aura_motifs.js';
+import { G } from '../state.js';
 
 const PI = Math.PI;
 const P = (x, y, z = 0) => [isoX(x, y), isoY(x, y) - z];
@@ -341,8 +342,8 @@ function drawPanes(ctx, au, part) {
 // opaque plates in a ring at his knees: a Lancer's kite shields dropping in and slamming down, then circling him slowly;
 // a dragon's scales fanning up out of the floor round his legs. Painted metal, a rim light along the top, a dark edge.
 const PLATE = {
-  kite: { n: 6, R: 33, w: 9.5, h: 25, z0: 2, lit: '#ac9e86', shade: '#5c5448', back: '#4e463c', field: '#6a1c1c', fieldLit: '#8a2a24', rim: '#f4ecd8', edge: '#14100c', boss: '#ffd070', spin: 0.35 },
-  scale: { n: 8, R: 22, w: 6.5, h: 14, z0: 7, lit: '#a8482a', shade: '#521c0e', back: '#3a140a', rim: '#ffb060', edge: '#140402', spin: -0.5 },
+  kite: { n: 8, R: 31, w: 11.5, h: 24, z0: 2, side: '#241e16', lit: '#ac9e86', shade: '#5c5448', back: '#4e463c', field: '#6a1c1c', fieldLit: '#8a2a24', rim: '#f4ecd8', edge: '#14100c', boss: '#ffd070', spin: 0.35 },
+  scale: { n: 8, R: 22, w: 6.5, h: 14, z0: 7, side: '#1c0804', lit: '#a8482a', shade: '#521c0e', back: '#3a140a', rim: '#ffb060', edge: '#140402', spin: -0.5 },
 };
 const plateShape = (mat, M) => (mat === 'kite' // (u -1..1 across, v 0 at the bottom tip .. 1 at the top), to M(u, v) -> [x, y]
   ? (c, f = 1, o = 0) => { const m = (u, v) => M(u * f, v * f + o); c.moveTo(...m(-1, 0.95)); c.quadraticCurveTo(...m(0, 1.1), ...m(1, 0.95)); c.lineTo(...m(1, 0.62)); c.quadraticCurveTo(...m(0.86, 0.16), ...m(0, 0)); c.quadraticCurveTo(...m(-0.86, 0.16), ...m(-1, 0.62)); c.closePath(); }
@@ -372,9 +373,12 @@ function drawPlates(ctx, au, part) {
     const lit = clamp(0.5 - 0.55 * Math.cos(q) + 0.25 * sn, 0, 1), face = sn > 0; // the faces turned to the top-left light are lit
     if (mat === 'kite' && z > D.z0 + 8) { ctx.globalCompositeOperation = 'lighter'; streak(ctx, cx, cy - z - h - 14, 30, 1.2, D.rim, 0.35 * A, PI / 2); } // falling
     ctx.globalCompositeOperation = 'source-over';
+    const th = 2.6, ox = -Math.cos(q) * th, oy = -Math.sin(q) * th * ISO; // its thickness: the same outline a little toward him, dark (a side rim)
+    ctx.beginPath(); plateShape(mat, (u, v) => { const m = M(u, v); return [m[0] + ox, m[1] + oy]; })(ctx); ctx.fillStyle = D.side; ctx.globalAlpha = A; ctx.fill();
     ctx.beginPath(); shape(ctx); ctx.fillStyle = face ? mixHex(D.shade, D.lit, lit) : D.back; ctx.globalAlpha = A; ctx.fill();
     ctx.strokeStyle = D.edge; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.85 * A; ctx.stroke();
     if (face && D.field) { ctx.beginPath(); shape(ctx, 0.66, 0.16); ctx.fillStyle = mixHex(D.field, D.fieldLit, lit); ctx.globalAlpha = A; ctx.fill(); }
+    if (face) { ctx.globalCompositeOperation = 'lighter'; ctx.beginPath(); ctx.moveTo(...M(-0.62, 0.86)); ctx.lineTo(...M(-0.5, 0.4)); ctx.strokeStyle = D.rim; ctx.lineWidth = 1; ctx.globalAlpha = 0.3 * lit * A; ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; } // a glint down its lit side
     if (face && mat === 'scale') { ctx.beginPath(); ctx.moveTo(...M(0, 0.12)); ctx.lineTo(...M(0, 0.9)); ctx.strokeStyle = D.edge; ctx.lineWidth = 1; ctx.globalAlpha = 0.6 * A; ctx.stroke(); } // the scale's keel
     const gl = Math.max(0, 1 - Math.abs(wrap(q - au.t * 1.6)) / 0.7); // a glint running round them
     ctx.globalCompositeOperation = 'lighter'; ctx.beginPath();
@@ -537,12 +541,16 @@ class AuraPulse {
 // column rising round him (a fire vortex and flame wings for a dragon, a halo for the holy), the motif flaring, a
 // shockwave out along the floor (bending what it passes) and the element bursting out of the ring
 const VORTEX = ['#fff0b0', '#ffb030', '#f05a08', '#7a1a04'];
+const STEEL = { col: '#8ab8f0', alt: '#ffd070', hot: '#eef6ff', deep: '#24448a', ink: '#040a1a', mote: ['#eef6ff', '#9ac0f0', '#ffd070'] }; // the Dragoon's sky
 class Transform {
   constructor(p, el, C, big, motif) {
-    Object.assign(this, { p, el, C, motif, t: 0, dur: motif === 'dragon' ? 1.6 : 1.4, T0: 0.2, R: big ? 2.8 : 2.3, hit: false, x: p.x, y: p.y, sk: [], spun: 0 });
+    if (motif === 'lance') { C = STEEL; el = 'sky'; }
+    Object.assign(this, { p, el, C, motif, t: 0, dur: 1.4, T0: 0.2, R: big ? 2.8 : 2.3, hit: false, x: p.x, y: p.y, sk: [], spun: 0 });
     this.geo = motifGeo(motif, 1.3 * R2PX);
     this.ramp = motif === 'dragon' ? (el === 'fire' ? VORTEX : [C.hot, C.col, C.deep, C.ink]) : null;
-    if (motif !== 'dragon') for (let i = 0; i < 16; i++) this.sk.push({ q: (i / 16) * TAU + rand(-0.2, 0.2), r: rand(14, 28), d: rand(0, 0.22), h: rand(90, 170), w: rand(1.4, 2.8) });
+    if (motif === 'dragon') { this.tongues = flameTongues(lowFx() ? 6 : 9); this.wings = G.settings && G.settings.signatures === false; } // (her signature wears dragon wings of its own)
+    if (motif === 'lance') this.streaks = windStreaks(lowFx() ? 5 : 8);
+    if (motif !== 'dragon' && motif !== 'lance') for (let i = 0; i < 16; i++) this.sk.push({ q: (i / 16) * TAU + rand(-0.2, 0.2), r: rand(14, 28), d: rand(0, 0.22), h: rand(90, 170), w: rand(1.4, 2.8) });
     for (let i = 0; i < fxN(24); i++) { // anticipation: motes sucked in off the floor
       const q = rand(TAU), d = rand(1, 1.8);
       spawn({ type: 'ember', x: p.x + Math.cos(q) * d, y: p.y + Math.sin(q) * d, z: rand(2, 24), vx: (-Math.cos(q) * d) / 0.22, vy: (-Math.sin(q) * d) / 0.22, vz: rand(20, 60), life: 0.22, size: rand(0.7, 1.2), ramp: C.mote, add: true });
@@ -552,14 +560,14 @@ class Transform {
   update(dt) {
     this.t += dt;
     const p = this.p, t = this.t; this.x = p.x; this.y = p.y;
-    if (!this.hit && t >= this.T0) { this.hit = true; flash(0.08); light(this.x, this.y, this.R + 2.5, 1.7, 40, this.C.col); burstOf(this.el, this.C, this.x, this.y, this.R); }
-    else if (this.hit && t < 1) { const f = 1 - t; light(this.x, this.y, this.R + 1, 1.1 * f, 40, this.C.col); light(this.x, this.y, 2, 1.1 * f, 140, this.C.col); }
-    if (this.ramp && t > this.T0 - 0.05 && t < this.T0 + 0.7) { // the vortex: tongues swirling up round him; flames off the wings
-      for (let want = Math.floor(K(t, this.T0 - 0.05, this.T0 + 0.7) * fxN(46)); this.spun < want; this.spun++) {
+    const lc = this.motif === 'lance' ? '#4a7ad0' : this.C.col, li = this.motif === 'lance' ? 0.6 : 1; // (a pale sky light would wash the floor white)
+    if (!this.hit && t >= this.T0) { this.hit = true; flash(0.08); light(this.x, this.y, this.R + 2.5, 1.7 * li, 40, lc); burstOf(this.el, this.C, this.x, this.y, this.R); }
+    else if (this.hit && t < 1) { const f = 1 - t; light(this.x, this.y, this.R + 1, 1.1 * f * li, 40, lc); light(this.x, this.y, 2, 1.1 * f * li, 140, lc); }
+    if (this.ramp && t > this.T0 - 0.05 && t < this.T0 + 0.5) { // sparks of flame swirling up round her
+      for (let want = Math.floor(K(t, this.T0 - 0.05, this.T0 + 0.5) * fxN(26)); this.spun < want; this.spun++) {
         const q0 = rand(TAU), r0 = rand(0.3, 0.5), x = p.x, y = p.y;
         spawn({ type: 'tongue', x: x + Math.cos(q0) * r0, y: y + Math.sin(q0) * r0, z: rand(0, 30), vz: rand(70, 130), life: rand(0.4, 0.6), size: rand(2.6, 4), ramp: this.ramp, v: randi(0, 2), alpha: 0.75, add: true, seed: q0, q: q0, rr: r0,
           upd: (pp, d) => { pp.q += 7 * d; pp.rr = Math.max(0.08, pp.rr - 0.35 * d); pp.x = p.x + Math.cos(pp.q) * pp.rr; pp.y = p.y + Math.sin(pp.q) * pp.rr; return true; } });
-        if (this.spun % 3 === 0) wingTongues(p, this.C, easeOut3(K(t, this.T0, this.T0 + 0.25)), this.ramp);
       }
     }
     return t < this.dur;
@@ -578,12 +586,17 @@ class Transform {
       return;
     }
     const kt = t - this.T0;
+    const lance = this.motif === 'lance';
     if (!front) {
-      if (dragon) drawWings(ctx, x, y, C, easeOut3(K(t, this.T0 - 0.02, this.T0 + 0.26)), 1 - K(t, 0.85, 1.35), t);
-      const ch = 230 * easeOut3(K(t, this.T0 - 0.05, this.T0 + 0.22)); // the column, behind him: he stands dark against it
-      ctx.globalCompositeOperation = 'lighter'; shaft(ctx, x, y + 3, dragon ? 50 : 62, ch, deep(C.col, 0.25), (dragon ? 0.65 : 0.55) * col); shaft(ctx, x, y + 2, dragon ? 22 : 26, ch * 0.9, C.col, (dragon ? 0.55 : 0.5) * col);
+      if (this.wings) drawWings(ctx, x, y, C, easeOut3(K(t, this.T0 - 0.02, this.T0 + 0.22)), 1 - K(t, this.T0 + 0.3, this.T0 + 0.55), t);
+      if (lance) drawLance(ctx, x, y, C, K(t, this.T0 - 0.06, this.T0 + 0.3), 1 - K(t, 0.6, 1.1)); // a spear of light rising behind him
+      else { // the column, behind him: he stands dark against it
+        const ch = 230 * easeOut3(K(t, this.T0 - 0.05, this.T0 + 0.22));
+        ctx.globalCompositeOperation = 'lighter'; shaft(ctx, x, y + 3, dragon ? 50 : 62, ch, deep(C.col, 0.25), (dragon ? 0.6 : 0.55) * col); shaft(ctx, x, y + 2, dragon ? 22 : 26, ch * 0.9, C.col, 0.5 * col);
+      }
     } else if (k1 > 0.04 && k1 < 0.7) refractRing(ctx, x, y, this.R * R2PX * easeOut3(k1), 9, 0.07 * (1 - k1));
-    if (dragon) drawVortex(ctx, x, y, C, kt, front);
+    if (dragon) drawTongues(ctx, x, y, C, kt + 0.12, front, this.tongues); // (licking up from just before the moment)
+    if (lance) drawStreaks(ctx, x, y, C, kt + 0.08, front, this.streaks);
     // (the Paladin wears his own Halo of Judgement: no second one)
     if ((this.motif === 'cross' || this.motif === 'lotus') && this.p.classId !== 'paladin') drawHalo(ctx, x, y, C, K(t, this.T0 - 0.04, this.T0 + 0.08) * (1 - K(t, 0.95, this.dur)), K(t, this.T0, this.T0 + 0.5), front);
     for (const s of this.sk) { // the streaks of the column round him, the near ones over him
@@ -701,11 +714,11 @@ class Swirl {
   constructor(p, fx) {
     const dark = fx === 'feather';
     Object.assign(this, { p, dark, t: 0, g: [] });
-    for (let i = 0; i < 3; i++) this.g.push({ q0: (i / 3) * TAU + rand(-0.3, 0.3), d: i * 0.1 + rand(0, 0.03), spin: rand(5.5, 6.5), dur: rand(0.85, 1), H: rand(78, 92), L: rand(50, 62), seed: rand(9) });
+    for (let i = 0; i < 3; i++) this.g.push({ q0: (i / 3) * TAU + rand(-0.3, 0.3), d: i * 0.09 + rand(0, 0.03), spin: rand(6, 7.5), dur: rand(0.9, 1.05), A: rand(4, 5), Hs: rand(20, 28), z0: rand(4, 10), z1: rand(50, 60), seed: rand(9) });
     const n = fxN(dark ? 12 : 3), px = p.x, py = p.y;
     for (let i = 0; i < n; i++) { // carried up on the wind: leaves (feathers)
       const q0 = rand(TAU), r0 = rand(0.3, 0.42);
-      spawn({ type: 'flake', x: px, y: py, z: rand(2, 14), vz: rand(55, 85), g: 20, life: rand(0.7, 1), size: rand(1.4, 2), long: dark ? 3.2 : 2.2, rot: rand(TAU), vr: rand(-8, 8), ramp: dark ? ['#2a2632', '#141018', '#08060a'] : ['#b8d070', '#6a9a30', '#3a5a18'], alpha: 0.95, q: q0, rr: r0,
+      spawn({ type: 'flake', x: px, y: py, z: rand(4, 16), vz: rand(25, 42), g: 0, life: rand(0.8, 1), size: rand(1.4, 2), long: dark ? 3.2 : 2.2, rot: rand(TAU), vr: rand(-8, 8), ramp: dark ? ['#2a2632', '#141018', '#08060a'] : ['#b8d070', '#6a9a30', '#3a5a18'], alpha: 0.95, q: q0, rr: r0,
         upd: (pp, dt) => { pp.q += 7 * dt; pp.rr += 0.3 * dt; pp.x = p.x + Math.cos(pp.q) * pp.rr; pp.y = p.y + Math.sin(pp.q) * pp.rr; return true; } });
     }
   }
@@ -718,10 +731,11 @@ class Swirl {
     for (const g of this.g) {
       const k = K(t, g.d, g.d + g.dur);
       if (k <= 0 || k >= 1) continue;
-      const zh = 6 + g.H * easeOut3(k), L = g.L * Math.min(1, k * 4), env = Math.sin(PI * Math.min(1, k * 1.15)), qh = g.q0 + g.spin * (t - g.d);
+      // a helix wrapped round her body: most of a turn over a short rise, climbing from her feet to her shoulders and fading
+      const zc = g.z0 + (g.z1 - g.z0) * easeOut(k), hs = g.Hs * Math.min(1, k * 3), env = Math.sin(PI * k), qh = g.q0 + g.spin * (t - g.d);
       let x0 = 0, y0 = 0, q0 = 0;
       for (let j = 0; j <= n; j++) {
-        const f = j / n, z = Math.max(1, zh - L * (1 - f)), q = qh - (1 - f) * 2.1, r = 18 + 2.5 * noise1(z * 0.06 + g.seed, 7) - 4 * (z / 90);
+        const f = j / n, z = Math.min(68, Math.max(1, zc + (f - 0.5) * hs)), q = qh - (1 - f) * g.A, r = 17 + 2 * noise1(z * 0.06 + g.seed, 7) - 2 * (z / 70);
         const x = px + Math.cos(q) * r, y = gy - z + Math.sin(q) * r * ISO;
         if (j && (Math.sin((q + q0) / 2) > 0) === front) {
           const w = (0.6 + 2.4 * Math.pow(Math.sin(PI * Math.pow(f, 0.8)), 0.9)) * env, a = Math.min(1, env * 1.3) * (0.4 + 0.6 * f);
@@ -754,17 +768,23 @@ function smokeBomb(x, y, r, n = 40, bang = true) {
     addFx(new FlashPop(x, y, r));
     for (let i = 0; i < fxN(10); i++) { const q = rand(TAU), sp = rand(2, 4.5); spawn({ type: 'spark', x, y, z: 6, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(30, 110), g: 320, drag: 1.2, life: rand(0.2, 0.4), size: rand(0.8, 1.2), ramp: ['#ffe0a0', '#ff8a30', '#a03008'], hot: '#fff4d0', add: true }); }
   }
-  n = fxN(n);
+  // the cloud is lumpy: puffs gather round a few clumps, sizes vary three to one, the big ones thinner, all curling
+  n = fxN(Math.round(n * 1.15));
+  const cl = Array.from({ length: randi(4, 6) }, () => { const q = rand(TAU), d = r * Math.sqrt(rand(0.05, 1)) * 0.72; return [x + Math.cos(q) * d, y + Math.sin(q) * d]; });
+  const curly = (seed) => (pp, dt) => { const [cx, cy] = curl(pp.x * 0.8 + seed, pp.y * 0.8 + pp.life * 0.15, 0.4); pp.vx += cx * 0.5 * dt; pp.vy += cy * 0.5 * dt; return true; };
+  const puff = (tx, ty, z, D, life, s, al, vz) => {
+    const k = Math.random() < 0.3 ? rand(1.8, 3) : rand(0.7, 1.25);
+    spawn({ type: 'puff', x, y, z, vx: (tx - x) * D, vy: (ty - y) * D, drag: D, vz, life: life * (0.85 + 0.15 * k), size: s * k * rand(0.8, 1.1), size1: s * k * rand(2.4, 3.2), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.9, 0.9), ramp: SMOKE, alpha: al * (k > 1.6 ? rand(0.7, 0.82) : 1), upd: curly(rand(9)) });
+  };
   for (let i = 0; i < n; i++) { // a rolling front, coasting to rest across the cloud (drag D: it travels v / D)
-    const q = rand(TAU), d = r * Math.sqrt(rand(0.04, 1)) * 0.85, D = 2.8;
-    spawn({ type: 'puff', x, y, z: rand(2, 8), vx: Math.cos(q) * d * D, vy: Math.sin(q) * d * D, drag: D, vz: rand(2, 9), life: rand(1.6, 2.6), size: rand(6, 9), size1: rand(18, 28), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.5, 0.5), ramp: SMOKE, alpha: rand(0.55, 0.72) });
+    let tx, ty;
+    if (Math.random() < 0.7) { const c = cl[i % cl.length], q = rand(TAU), d = r * rand(0, 0.32); tx = c[0] + Math.cos(q) * d; ty = c[1] + Math.sin(q) * d; }
+    else { const q = rand(TAU), d = r * Math.sqrt(rand(0.02, 1)) * 0.85; tx = x + Math.cos(q) * d; ty = y + Math.sin(q) * d; }
+    puff(tx, ty, rand(2, 10), 2.8, rand(1.6, 2.6), rand(5, 8), rand(0.5, 0.66), rand(2, 9));
   }
-  const ne = bang ? Math.round(n / 2) : 0;
-  for (let i = 0; i < ne; i++) { // the rolling edge: the cloud's rim is the zone's
-    const q = (i / ne) * TAU + rand(-0.1, 0.1), d = r * rand(0.82, 0.95), D = 3.2;
-    spawn({ type: 'puff', x, y, z: rand(1, 5), vx: Math.cos(q) * d * D, vy: Math.sin(q) * d * D, drag: D, vz: rand(1, 5), life: rand(1.4, 2.2), size: rand(5, 7), size1: rand(14, 20), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.6, 0.6), ramp: SMOKE, alpha: rand(0.5, 0.65) });
-  }
-  for (let i = 0; i < fxN(Math.round(n / 5)); i++) { const q = rand(TAU), d = rand(0, r * 0.4); spawn({ type: 'puff', x: x + Math.cos(q) * d, y: y + Math.sin(q) * d, z: rand(8, 20), vz: rand(8, 18), life: rand(1.6, 2.4), size: rand(9, 12), size1: rand(24, 32), v: randi(0, 3), rot: rand(TAU), vr: rand(-0.3, 0.3), ramp: SMOKE, alpha: 0.55 }); } // the billow
+  const ne = bang ? Math.round(n / 3) : 0;
+  for (let i = 0; i < ne; i++) { const q = rand(TAU), d = r * rand(0.78, 0.95); puff(x + Math.cos(q) * d, y + Math.sin(q) * d, rand(1, 5), 3.2, rand(1.4, 2.2), rand(4.5, 7), rand(0.46, 0.58), rand(1, 5)); } // the rolling edge: the cloud's rim is the zone's
+  for (let i = 0; i < fxN(Math.round(n / 5)); i++) { const q = rand(TAU), d = rand(0, r * 0.45); puff(x + Math.cos(q) * d, y + Math.sin(q) * d, rand(8, 22), 3, rand(1.6, 2.4), rand(7, 10), 0.5, rand(8, 18)); } // the billow
 }
 
 // ================================================================ heals
@@ -779,7 +799,7 @@ const HEALS = {
   shadow: { col: '#5af0c0', top: '#a8b8ff', mote: ['#e8fff6', '#7affd0', '#1a8a6a'], tok: 'bone', tc: '#e6dcc2' },
   gunner: { col: '#ffb840', top: '#a8f070', mote: ['#ffffff', '#ffd070', '#ff8a20'], tok: 'cog', tc: '#ffd070' },
 };
-for (const k in HEALS) { const H = HEALS[k]; H.hot = mixHex(H.col, '#ffffff', 0.65); H.ink = mixHex(H.col, '#000000', 0.88); }
+for (const k in HEALS) { const H = HEALS[k]; H.hot = mixHex(H.col, '#ffffff', 0.65); H.ink = mixHex(H.col, '#000000', 0.88); H.veil = k === 'holy' || k === 'phys' ? '#b8ffd0' : mixHex(H.top, '#ffffff', 0.25); } // (veil: the column over his body)
 // an even column (a soft top, soft sides): the heal's upper colour over the shaft's bright foot
 const beamSprite = colourSprites(24, 64, (x, r, g, b) => {
   for (let i = 0; i < 64; i++) {
@@ -789,7 +809,7 @@ const beamSprite = colourSprites(24, 64, (x, r, g, b) => {
   }
 });
 function beam(ctx, x, y, w, h, col, a) { if (a <= 0.01) return; ctx.globalAlpha = Math.min(1, a * fxK()); ctx.drawImage(beamSprite(col), x - w / 2, y - h, w, h); }
-const HD = 0.07; // the drop: four frames
+const HD = 0.07, HEAD = 78; // the drop: four frames; his head, px over his feet
 class HealColumn {
   constructor(p, H) {
     Object.assign(this, { p, H, t: 0, dur: 1.25, q0: rand(TAU), hit: false, rose: 0 });
@@ -800,12 +820,12 @@ class HealColumn {
     const p = this.p, H = this.H, t = this.t;
     if (!this.hit && t >= HD) { // the shaft lands: a flare, a ring of light out along the floor, a burst of motes
       this.hit = true;
-      light(p.x, p.y, 3, 1.4, 30, H.col);
+      light(p.x, p.y, 3, 0.8, 30, H.col);
       spawn({ type: 'pop', x: p.x, y: p.y, z: 0, life: 0.4, size: 4, size1: 30, ramp: [H.col, deep(H.col, 0.3)], alpha: 0.5, w: 2 });
       if (H.tok === 'cog') for (let i = 0; i < fxN(8); i++) { const q = rand(TAU), sp = rand(1, 2.4); spawn({ type: 'spark', x: p.x, y: p.y, z: 26, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(20, 80), g: 300, drag: 1, life: rand(0.25, 0.45), size: 1, ramp: ['#ffe0a0', '#ff8a30'], hot: '#fff4d0', add: true }); }
       for (let i = 0; i < fxN(12); i++) { const q = rand(TAU), sp = rand(0.8, 2); spawn({ type: 'ember', x: p.x + Math.cos(q) * 0.15, y: p.y + Math.sin(q) * 0.15, z: 2, vx: Math.cos(q) * sp, vy: Math.sin(q) * sp, vz: rand(30, 70), drag: 2.2, life: rand(0.5, 0.8), size: rand(0.7, 1.1), ramp: H.mote, add: true, seed: q }); }
     }
-    if (t < 0.9) { const f = 1 - t / 0.9; light(p.x, p.y, 2.2, 0.75 * f, 34, H.col); light(p.x, p.y, 1.7, 0.9 * f, 120, H.top); }
+    if (t < 0.9) { const f = 1 - t / 0.9; light(p.x, p.y, 2.2, 0.45 * f, 34, H.col); light(p.x, p.y, 1.7, 0.6 * f, 120, H.top); }
     if (this.hit && t < 0.75) for (let want = Math.floor(K(t, HD, 0.75) * fxN(34)); this.rose < want; this.rose++) { // motes rising in the column
       const q = rand(TAU), d = Math.sqrt(Math.random()) * 0.32, leaf = H.tok === 'leaf' && this.rose % 5 === 0;
       if (leaf) spawn({ type: 'flake', x: p.x + Math.cos(q) * 0.4, y: p.y + Math.sin(q) * 0.4, z: rand(2, 12), vz: rand(30, 50), drag: 0.5, life: rand(0.8, 1.1), size: rand(1.4, 1.9), long: 2, rot: rand(TAU), vr: rand(-6, 6), ramp: [H.tc, '#5a9a28'], alpha: 0.95, q, rr: 0.4,
@@ -832,15 +852,19 @@ class HealColumn {
     if (drop < 1) { // the shaft dropping onto him: its head races down, a hot core in it
       const top = gy - 250, head = top + (gy - top) * drop * drop, len = head - top;
       if (!front) beam(ctx, px, head, 30, len, H.top, 0.85);
-      else { streak(ctx, px, top + len / 2, len, 1.6, H.hot, 0.95, PI / 2); glow(ctx, px, head, 16, H.col, 0.7); }
+      else { // its white core only above his head (never over his body), a hot flash at his feet as it lands
+        const hy = Math.min(head, gy - HEAD), cl = hy - top;
+        if (cl > 2) streak(ctx, px, top + cl / 2, cl, 1.6, H.hot, 0.95, PI / 2);
+        if (head < gy - HEAD) glow(ctx, px, head, 16, H.col, 0.7); else if (drop > 0.8) { floorGlow(ctx, px, gy, 30, H.col, 0.6); hot(ctx, px, gy - 1, 4, H.hot, 0.9); }
+      }
     } else if (!front) { // behind him: the column, the upper colour over the bright foot of the floor colour
       beam(ctx, px, gy + 3, 40, 240, H.top, 0.8 * body);
       shaft(ctx, px, gy + 3, 46, 160, H.col, 0.72 * body);
       shaft(ctx, px, gy + 2, 14, 210, H.hot, 0.25 * body);
     } else { // over him, a little: lit, not hidden; a fine hot core for the first beats
-      beam(ctx, px, gy + 2, 34, 240, deep(H.top, 0.2), 0.3 * body); shaft(ctx, px, gy + 2, 30, 120, deep(H.col, 0.2), 0.22 * body);
-      if (core > 0.01) streak(ctx, px, gy - 115, 230, 1.6 * core + 0.6, H.hot, 0.75 * core * body, PI / 2);
-      if (fl > 0.01) { glow(ctx, px, gy - 6, 26, H.col, 0.45 * fl); hot(ctx, px, gy - 4, 4, H.hot, 0.8 * fl); }
+      beam(ctx, px, gy + 2, 32, 240, H.veil, 0.32 * body); // a single tinted veil over his body (<= 0.3): lit, never whited out
+      if (core > 0.01) streak(ctx, px, gy - HEAD - 85, 170, 1.6 * core + 0.6, H.hot, 0.75 * core * body, PI / 2); // the white core: above his head only
+      if (fl > 0.01) { floorGlow(ctx, px, gy, 30, H.col, 0.4 * fl); hot(ctx, px, gy - 1, 3.5, H.hot, 0.85 * fl); } // white at his feet
     }
     if (H.tok !== 'leaf') { // the element's tokens spiralling up round him (a few)
       const n = 6;
