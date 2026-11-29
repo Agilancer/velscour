@@ -3,6 +3,7 @@
 //   node tools/tests/spellfx.js fx [ids|all] [noshots]   # the 60 effects of gfx/spellfx.js by id (FX registry), on a pack
 //   node tools/tests/spellfx.js skills [class:Skill Name,...]   # real casts of named skills (default: the showcase list)
 //   node tools/tests/spellfx.js soak [secs]              # every effect fired over and over in a fight: errors, particle and effect counts
+//   node tools/tests/spellfx.js clip [ids] [frames=48]       # every 2nd frame for a clip (timing: holds, hit-stop, swirl)
 //   node tools/tests/spellfx.js stress [ids|all] [biome=void] [mobile]  # several effects at once, a monster telegraph among them (add 'mobile': phone layout)
 // Shots: tools/tests/out/spellfx/<id>_<n>.png, sheets out/spellfx/sheet_<n>.png and out/spellfx/index.html.
 const fs = require('fs');
@@ -135,6 +136,24 @@ const fail = (m) => { console.log('FAIL ' + m); bad++; };
       }
       shots.push({ id, name: `${name} (${cls})`, cat: 'skill', desc: `${info.kind}/${info.el}/${info.fx}`, files });
       console.log(`${id}: ${JSON.stringify(info)}`);
+    }
+  } else if (MODE === 'clip') {
+    // short clips for timing (the lightning's holds, hit-stop, the swirl of smoke): every 2nd frame at 60 fps for N frames;
+    // tools/tests/out/spellfx/<id>_c00.png .. (assemble into a GIF / animated WebP: see docs/SPELL_FX.md)
+    const N = +(process.argv.find((a) => a.startsWith('frames='))?.slice(7) || 48), every = 2;
+    const reg = await page.evaluate(async () => { const { FX } = await import('/src/gfx/spellfx.js'); return Object.entries(FX).map(([id, f]) => ({ id, cls: f.cls || 'wizard', biome: f.biome || 'catacombs', focus: f.focus || null, name: f.name })); });
+    let cur = null;
+    for (const f of reg.filter((r) => ARG === 'all' || ARG.split(',').includes(r.id))) {
+      const key = f.cls + '/' + f.biome;
+      if (key !== cur) { const e = await setup(f.cls, f.biome); if (e) { fail(e); continue; } cur = key; }
+      await pack(); await clean();
+      const fp = await page.evaluate(async () => { const { G } = window.VELSCOUR; const { camera } = await import('/src/core/view.js'); const f = G.world.creatures.find((c) => c.team === 'enemy' && !c.dead) || G.player; return camera.tileToScreen(f.x, f.y, 20); });
+      await page.mouse.move(fp[0], fp[1]);
+      const err = await page.evaluate(async (id) => { const { G } = window.VELSCOUR, p = G.player, w = G.world; const { FX } = await import('/src/gfx/spellfx.js'); w.rebuildGrid(); try { FX[id].demo(w, p, w.creatures.filter((c) => c.team === 'enemy' && !c.dead)); } catch (e) { return e.message; } return null; }, f.id);
+      if (err) { fail(`${f.id}: ${err}`); continue; }
+      const c = await clip(f.focus);
+      for (let i = 0; i < N / every; i++) { await step(every); await page.screenshot({ path: path.join(DIR, `${f.id}_c${String(i).padStart(2, '0')}.png`), clip: c }); }
+      console.log(`clip ${f.id} ${N / every} frames`);
     }
   } else if (MODE === 'stress') {
     // a busy fight: several effects at once, a monster's telegraph among them (is the hostile one still readable?)
