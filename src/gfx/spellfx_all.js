@@ -11,5 +11,8 @@ import { DEFS as MELEE } from './spellfx_melee.js';
 import { DEFS as AURA } from './spellfx_aura.js';
 import { DEFS as MISSILE } from './spellfx_missile.js';
 import { DEFS as GROUND } from './spellfx_ground.js';
+// phase 2b: orbits, blinks and chains; traps, corpses, breath cones and channelled beams
+import { DEFS as ORBIT } from './spellfx_orbit.js';
+import { DEFS as TRAP } from './spellfx_trap.js';
 
-for (const d of [STORM, FIRE, BEAM, ARCANE, FOE, MELEE, AURA, MISSILE, GROUND]) register(d);
+for (const d of [STORM, FIRE, BEAM, ARCANE, FOE, MELEE, AURA, MISSILE, GROUND, ORBIT, TRAP]) register(d);

@@ -22,6 +22,14 @@
 //      blink(p, x0, y0, x1, y1) a blink: true = default puffs skipped
 //      curse(x, y, r, E, p)     a curse landed: true = default ring and sigil skipped
 //      auraDraw(ctx, au)        a buff's aura each frame: true = default ring skipped
+//  - phase 2b family hooks (fxGen: a skill's own handler of the same name first, then HOOKS[name]):
+//      orbit(ctx, ob)           an Orbit's pieces each frame (ob.pos [[x, y, a]], ob.fx, ob.E, ob.t, ob.rad, ob.size): true = default pieces skipped
+//      trap(ctx, tr)            a Trap each frame (tr.x/y/t/arm/fx/E/r): true = default look skipped
+//      trapSpring(tr, tgt)      a Trap went off (its damage and explosion follow): true = the spike trap's default shards skipped
+//      corpse(p, c, el, fx, area) a corpse is blown up (its damage / projectiles follow): true = default blood spray, gibs and pool skipped
+//      beamTick(bm, dt) / beamDraw(ctx, bm, ax, ay, bx, by, ex, ey)  a channelled line beam's particles / its line (per end)
+//      coneDraw(ctx, bm)        a channelled breath cone each frame (bm.ends [[ex, ey, a]], bm.len, bm.el, bm.fx); its particles go through beamTick
+//      beamHit(bm, ox, oy, ex, ey, oz)  an instant line beam: true = drawn here
 //  - HOOKS: lists the generic effects join: blast (by element / fx), death, status, foe (monster moves), elite.
 import { G } from '../state.js';
 import { SKILLS } from '../data/skills.js';
@@ -32,7 +40,9 @@ export const SHAPES = {}; // projectile looks by fx name: { draw(ctx, x, y, a, s
 export const HOOKS = { blast: [], death: [], status: [], foe: [], elite: [], area: [], delayed: [], chain: [], hit: [],
   // the families every class shares (phase 2: docs/SPELL_FX.md "Every ability"): a skill's own handler of the same name
   // is asked first (fxGen), then these, then the game's default look
-  melee: [], buffCast: [], aura: [], heal: [], summonCast: [], leapTick: [], dashTick: [], dashHit: [], nova: [], erupt: [], rainStart: [], rainDraw: [], strike: [], curse: [], blink: [] };
+  melee: [], buffCast: [], aura: [], heal: [], summonCast: [], leapTick: [], dashTick: [], dashHit: [], nova: [], erupt: [], rainStart: [], rainDraw: [], strike: [], curse: [], blink: [],
+  // phase 2b: orbits, traps, corpses, channelled beams and breath cones (see the header for their arguments)
+  orbit: [], trap: [], trapSpring: [], corpse: [], beamTick: [], beamDraw: [], coneDraw: [], beamHit: [] };
 
 /** the handlers of a skill (object or id), or null */
 export function spellOf(sk) {

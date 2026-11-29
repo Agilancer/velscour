@@ -533,6 +533,7 @@ export class Orbit {
     if (this.fx === 'dragon' && drawCoilWyrms(ctx, this)) return; // Wyrm Coil: small 3D wyrms wheel round her
     if (this.fx === 'shuriken') for (const [x, y] of this.pos) drawStarShadow(ctx, isoX(x, y), isoY(x, y), 24, this.size, this.t);
     const each = this.fx === 'planet' || this.fx === 'zodiac' || this.fx === 'accretion'; // the Astronomer's orbiters differ one by one
+    if (!each && fxGen('orbit', this.o.sk, ctx, this)) return;
     this.pos.forEach(([x, y, a], i) => drawShape(ctx, this.fx, isoX(x, y), isoY(x, y) - 24, screenAngle(a + Math.PI / 2), this.size, this.E, this.t, each ? { i } : this.o));
   }
 }
@@ -840,6 +841,7 @@ export class BeamCh {
         const [ox, oy, oz] = s.isPlayer ? castOrigin(s, a) : [s.x, s.y, 26]; // from the weapon (gfx/heldart.js)
         if (this.instant && s.isPlayer && first) castFlare(ox, oy, oz, this.E.glow, 1.2);
         if (this.instant && this.H && this.H.beamHit && this.H.beamHit(this, ox, oy, ex, ey, oz)) { /* drawn by its spell effect */ }
+        else if (this.instant && fxGen('beamHit', null, this, ox, oy, ex, ey, oz)) { /* a family's look */ }
         else if (this.instant) {
           if (this.fx === 'lightning') addEffect(new Bolt(ox, oy, oz, ex, ey, 20, this.E.glow, 0.3, 3));
           else addEffect(new Beam(ox, oy, ex, ey, this.E.glow, this.fx === 'laser' ? 9 : 6, 0.32, { core: this.E.core, z: oz, z1: 14 }));
@@ -859,7 +861,7 @@ export class BeamCh {
       else { const a = this.aimAngle(); this.ang = a; }
       if (s.face) s.face(this.ang);
       // visuals
-      if (!(this.H && this.H.beamTick && this.H.beamTick(this, dt))) for (const [ex, ey, a] of this.ends) {
+      if (!(this.H && this.H.beamTick && this.H.beamTick(this, dt)) && !fxGen('beamTick', null, this, dt)) for (const [ex, ey, a] of this.ends) {
         if (this.cone) {
           for (let i = 0; i < 3; i++) {
             const aa = a + rand(-0.45, 0.45), sp = rand(5, 9);
@@ -874,6 +876,7 @@ export class BeamCh {
     return true;
   }
   draw(ctx) {
+    if (this.cone && !this.instant && !(this.H && this.H.beamTick)) fxGen('coneDraw', null, ctx, this);
     if (this.instant || this.cone) return;
     const s = this.src;
     const [ox, oy, oz] = s.isPlayer ? castOrigin(s, this.ang) : [s.x, s.y, 26]; // the beam leaves the weapon (gfx/heldart.js)
@@ -883,6 +886,7 @@ export class BeamCh {
       if (this.fx?.startsWith('n_')) { bardBeamDraw(ctx, this, ax, ay, bx, by); continue; }
       if (this.H && this.H.beamDraw && this.H.beamDraw(ctx, this, ax, ay, bx, by, ex, ey)) continue;
       if (drawCosmicBeam(ctx, this.fx, ax, ay, bx, by, this.t)) continue;
+      if (fxGen('beamDraw', null, ctx, this, ax, ay, bx, by, ex, ey)) continue;
       ctx.globalCompositeOperation = 'lighter';
       ctx.lineCap = 'round';
       if (this.fx === 'lightning' || this.fx === 'storm') {
@@ -922,11 +926,12 @@ export class Trap {
     const w = this.world;
     const t = w.hostiles(this.team, this.x, this.y, this.trig)[0];
     if (!t) return true;
+    const sprung = fxGen('trapSpring', this.o.sk, this, t);
     if (this.pull) for (const c of w.hostiles(this.team, this.x, this.y, 3.5)) { if (!c.static) { const a = angleTo(c.x, c.y, this.x, this.y); c.kbx += Math.cos(a) * 7; c.kby += Math.sin(a) * 7; } }
     switch (this.fx) {
       case 'spike': case 'bear':
         hit(this.src, t, roll(this.dmg) * 1.3, this.el, { ...this.o, bleed: true, stun: this.fx === 'bear' });
-        for (let i = 0; i < 6; i++) spawn({ type: 'shard', x: t.x + rand(-0.3, 0.3), y: t.y + rand(-0.3, 0.3), z: 0, vz: 90, g: 300, life: 0.4, size: 3, color: '#b0b0b8', rot: rand(-0.4, 0.4) });
+        if (!sprung) for (let i = 0; i < 6; i++) spawn({ type: 'shard', x: t.x + rand(-0.3, 0.3), y: t.y + rand(-0.3, 0.3), z: 0, vz: 90, g: 300, life: 0.4, size: 3, color: '#b0b0b8', rot: rand(-0.4, 0.4) });
         sfx('hit');
         break;
       case 'frost':
@@ -945,6 +950,7 @@ export class Trap {
     return false;
   }
   draw(ctx) {
+    if (fxGen('trap', this.o.sk, ctx, this)) return;
     const px = isoX(this.x, this.y), py = isoY(this.x, this.y);
     const armed = this.t >= this.arm;
     ctx.globalAlpha = armed ? 1 : 0.5;
