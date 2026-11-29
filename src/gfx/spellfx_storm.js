@@ -1110,7 +1110,7 @@ export const DEFS = {
     },
     braidbeam: {
       name: 'Braided Arc Beam', cat: 'lightning', biome: 'storm', cls: 'lancer', at: [6, 16, 30],
-      desc: 'A channelled lightning beam as three coloured bolts (cyan, blue, violet) braiding round its line on noisy turns, tapering to both ends over dark hairlines (crisp over the Lancer's lance), coloured pulses riding the strands, a small star capping the far end and nothing at the hand; arcs leap off it to the floor.',
+      desc: 'A channelled lightning beam as three coloured bolts (cyan, blue, violet) braiding round its line on noisy turns, tapering to both ends over dark hairlines (crisp over the Lancer\'s lance), coloured pulses riding the strands, a small star capping the far end and nothing at the hand; arcs leap off it to the floor.',
       uses: 'Storm Lance (Lancer).',
       demo(w, p, foes) { cast(p, 'lancer', 'Storm Lance', foes[0].x, foes[0].y); },
     },

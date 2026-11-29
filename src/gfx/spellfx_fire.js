@@ -152,11 +152,11 @@ class Crust {
   update(dt) { this.t += dt; return this.t < this.life; }
   draw(ctx) {
     const k = this.t / this.life, fade = Math.min(1, (1 - k) * 3), h = clamp(1 - (this.t - 0.5) / this.cool, 0, 1), S = this.seam;
-    const beat = 0.85 + 0.15 * Math.sin(this.t * 6 + this.x * 3), i = Math.round(h * (S.length - 1) * beat);
+    const beat = 0.85 + 0.15 * Math.sin(this.t * 6 + this.x * 3), i = Math.round(h * (S.length - 2) * beat); // (orange at most: a yellow net reads as lines)
     ctx.globalCompositeOperation = 'source-over';
     floorGlow(ctx, this.cx, this.cy, this.R * 1.25, '#0a0503', 0.6 * fade); // a feathered burn round it
     ctx.globalAlpha = fade; ctx.fillStyle = S[i]; ctx.fill(this.base); // the molten floor: shows only in the seams
-    if (h > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * h * beat; ctx.fillStyle = S[Math.min(S.length - 1, i + 1)]; ctx.fill(this.base); }
+    if (h > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 * h * beat; ctx.fillStyle = S[Math.max(0, i - 1)]; ctx.fill(this.base); }
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 0.97 * fade; ctx.fillStyle = '#16100d'; ctx.fill(this.plates); // the basalt plates
     ctx.globalAlpha = 0.6 * fade; ctx.fillStyle = '#0a0605'; ctx.fill(this.dark);

@@ -198,9 +198,12 @@ const sunSkill = (wide = 1) => ({
 
 // ================================================================ shared strokes and edges
 // The seen floor: the walls stand on the floor's edges and rise ~94 world px (the packs' slices), so a front wall (on
-// a floor tile's +x / +y edge) hides the floor up to ~3 tiles behind it on screen; a front, a ring or a beam's end drawn
-// there would show on the wall's face. Each tile's two screen halves are tested once per level (bit 1 left, 2 right).
-const WALL_H = 92;
+// a floor tile's +x / +y edge) stands over the floor behind it on screen; a front, a ring or a splat drawn at its foot
+// shows on its face. The renderer fades a front wall over anyone behind it, so the ground marks only keep off the floor
+// right at a front wall's foot (OCC: the tiles whose wall stands over a floor tile there, and the half of its diamond
+// each covers: 1 the left, 2 the right, 3 both); a monster's beam end keeps off all of it (hiddenAt) unless someone
+// stands there.
+const WALL_H = 92, OCC = [[0, 1, 1], [1, 0, 2], [1, 1, 3], [1, 2, 1], [2, 1, 2], [2, 2, 3]];
 function hiddenAt(m, x, y, z = 0) { // is the floor point (x, y), z px up, behind a front wall on screen?
   const sx = x - y, sy = (x + y) * HH, tx = Math.floor(x), ty = Math.floor(y);
   for (let a = 0; a <= 6; a++) for (let b = 0; a + b <= 6; b++) {
@@ -218,7 +221,7 @@ function tileMask(m, tx, ty) { // 3: not seen at all; bit 1 its left half hidden
   if (G.world !== visW || m !== visMap) { visW = G.world; visMap = m; visM = new Uint8Array(m.w * m.h); visCache.clear(); }
   if (tx < 0 || ty < 0 || tx >= m.w || ty >= m.h) return 3;
   const k = ty * m.w + tx;
-  if (!visM[k]) visM[k] = 1 + (!m.isFloor(tx + 0.5, ty + 0.5) ? 3 : (hiddenAt(m, tx + 1 / 3, ty + 2 / 3) ? 1 : 0) | (hiddenAt(m, tx + 2 / 3, ty + 1 / 3) ? 2 : 0));
+  if (!visM[k]) { let h = m.isFloor(tx + 0.5, ty + 0.5) ? 0 : 3; for (const [a, b, q] of OCC) if (!(h & q) && !m.isFloor(tx + a + 0.5, ty + b + 0.5)) h |= q; visM[k] = 1 + h; }
   return visM[k] - 1;
 }
 function visFloor(x, y) {
@@ -259,10 +262,12 @@ function onVis(ctx, x, y, r, fn) {
 }
 /** how far a beam from (x, y) along ang shows before its end goes behind a front wall (L: its reach to the wall) */
 function visLen(x, y, ang, L) {
-  const c = Math.cos(ang), s = Math.sin(ang), p = G.player;
-  if (p && Math.hypot(p.x - x - c * L, p.y - y - s * L) < 2.2) return L; // the walls before the hero are cut away
+  const c = Math.cos(ang), s = Math.sin(ang), w = G.world, m = w && w.map;
+  if (!m) return L;
+  const cut = (d) => { const ex = x + c * d, ey = y + s * d; return w.creatures.some((q) => !q.dead && Math.hypot(q.x - ex, q.y - ey) < (q.isPlayer ? 2.2 : 1.3)); }; // a wall over someone is cut away
+  if (cut(L)) return L;
   let d = L;
-  while (d > 1 && !visFloor(x + c * d, y + s * d)) d -= 0.1;
+  while (d > 1 && (!visFloor(x + c * d, y + s * d) || hiddenAt(m, x + c * d, y + s * d, 6))) d -= 0.15;
   return d;
 }
 /** a polyline (flat px list) stroked in runs of whole-pixel widths: wf(u) is the width at u (0..1 along it) */
@@ -359,7 +364,7 @@ export function drawRail(ctx, ax, ay, bx, by, t, a = 1) {
   }
   // the muzzle: a flash cone thrown forward, and rings standing across the barrel, running out along it
   const fl = 22 + 8 * noise2(t * 30, 1.3), g = ctx.createLinearGradient(ax, ay, ax + nx * fl, ay + ny * fl);
-  g.addColorStop(0, 'rgba(200,244,255,0.85)'); g.addColorStop(0.4, 'rgba(64,180,255,0.5)'); g.addColorStop(1, 'rgba(24,100,255,0)');
+  g.addColorStop(0, 'rgba(110,200,255,0.55)'); g.addColorStop(0.4, 'rgba(40,140,255,0.35)'); g.addColorStop(1, 'rgba(24,100,255,0)'); // (cool, never white over the gunner)
   ctx.globalAlpha = a; ctx.fillStyle = g;
   ctx.beginPath(); ctx.moveTo(ax - nx * 2 + qx * 2, ay - ny * 2 + qy * 2); ctx.lineTo(ax + nx * fl + qx * 9, ay + ny * fl + qy * 9); ctx.lineTo(ax + nx * fl * 1.2, ay + ny * fl * 1.2);
   ctx.lineTo(ax + nx * fl - qx * 9, ay + ny * fl - qy * 9); ctx.lineTo(ax - nx * 2 - qx * 2, ay - ny * 2 - qy * 2); ctx.closePath(); ctx.fill();
@@ -368,7 +373,7 @@ export function drawRail(ctx, ax, ay, bx, by, t, a = 1) {
     ctx.globalAlpha = (1 - k) * 0.9 * a; ctx.strokeStyle = '#7ad8ff'; ctx.lineWidth = k < 0.5 ? 2 : 1;
     ctx.beginPath(); ctx.ellipse(ax + nx * d, ay + ny * d, R * 0.32, R, ang, 0, TAU); ctx.stroke();
   }
-  glow(ctx, ax, ay, 12, '#40b0ff', 0.8 * a);
+  glow(ctx, ax, ay, 8, '#1a70e0', 0.5 * a);
   streak(ctx, bx, by, 64, 1.6, '#a8ecff', 0.8 * a, ang + Math.PI / 2); // the punch-through
   glow(ctx, bx, by, 24, '#2a90ff', a); star(ctx, bx, by, 16, '#ffffff', 0.9 * a, t * 6);
   done(ctx);
@@ -1101,7 +1106,7 @@ class IceShards {
     const m = G.world && G.world.map;
     for (const s of this.sh) {
       const a = clamp((s.life - this.t) / 0.3, 0, 1);
-      if (a <= 0 || (m && !visFloor(s.x, s.y) && (s.z < 8 || hiddenAt(m, s.x, s.y, s.z)))) continue; // (behind a front wall)
+      if (a <= 0 || (m && s.z < 30 && !visFloor(s.x, s.y))) continue; // (at a front wall's foot)
       const x = isoX(s.x, s.y), y = isoY(s.x, s.y), p = s.p, L = p[0];
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 0.3 * a * clamp(1 - s.z / 120, 0.2, 1); ctx.fillStyle = '#06101c'; // its shadow on the floor
