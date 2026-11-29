@@ -3,7 +3,7 @@
 // and one edge per element; what you stand in all fight stays quiet (a low ring at the feet with its element's own edge:
 // gold motes, embers, frost crystals, a toxic lip, a heartbeat, a crackle, a banner's dusty hem), the casts are the
 // moments: a pulse rolling out along the floor, a column and its class's motif and a shockwave for a transformation,
-// a shell of panes (or a ring of kite shields, of dragon scales) for a shield, wind ribbons wrapping the hero, a shout
+// a shell of panes (or a ring of dragon scales) for a shield, wind ribbons wrapping the hero, a shout
 // made visible, a smoke bomb rolling out, an arrival per summon.
 import { spawn, addDecal } from './vfx.js';
 import { CLASS_SKILLS } from '../data/skills.js';
@@ -129,9 +129,10 @@ function companion(au, draw, tick, back) {
     } }, 'top');
   if (back) au._back = behindOf(au.src, (c) => back(c, au), () => on);
 }
-const auraKind = (fx, el, s, b) => (b.transform || fx === 'transform' ? 'transform' : fx === 'bone' ? 'bone' : fx === 'shield' ? (s.classId === 'boomerang_knight' ? 'blades' : 'shield')
+// (a Lancer's shield buffs draw nothing here: his gold spinning shields, gfx/lancershields.js, are the look)
+const auraKind = (fx, el, s, b) => (b.transform || fx === 'transform' ? 'transform' : fx === 'bone' ? 'bone' : fx === 'shield' ? (s.classId === 'boomerang_knight' ? 'blades' : s.classId === 'lancer' ? 'none' : 'shield')
   : fx === 'wind' || fx === 'feather' ? 'wind' : fx === 'smoke' ? 'smoke' : 'ring');
-const shieldMat = (el, cls) => (cls === 'lancer' ? 'kite' : el === 'cold' ? 'ice' : el === 'fire' ? 'scale' : el === 'phys' ? 'stone' : 'glass');
+const shieldMat = (el) => (el === 'cold' ? 'ice' : el === 'fire' ? 'scale' : el === 'phys' ? 'stone' : 'glass');
 
 // the quiet ring at the feet, one edge per element (clipped to the room)
 const CRYST = Array.from({ length: 14 }, (_, i) => ({ q: ((i + 0.3 * Math.sin(i * 7.1)) / 14) * TAU, h: 4 + ((i * 5) % 7), w: 1.6 + ((i * 3) % 3) * 0.45, lean: Math.sin(i * 3.7) * 0.25 }));
@@ -280,8 +281,8 @@ const PORD = PQ.map((q, i) => i).sort((i, j) => Math.sin(PQ[i]) - Math.sin(PQ[j]
 function drawPanes(ctx, au, part) {
   const s = au.src, C = au._C, mat = au._mat, t = au.t, a = auA(au), [px, gy] = P(s.x, s.y);
   if (a <= 0.01) return;
-  const settle = easeOut(K(t, 0.6, 1.15)), H0 = mat === 'stone' ? 42 : 58, Hc = mat === 'stone' ? 12 : mat === 'kite' ? 18 : 15, R = mat === 'kite' ? 25 : 23, boost = 1 - settle, sw = t * 1.4;
-  const front = part === 'front', dq = (PI / PN) * (mat === 'scale' ? 1.06 : mat === 'kite' ? 0.78 : 0.84), fk = front ? 0.65 : 1;
+  const settle = easeOut(K(t, 0.6, 1.15)), H0 = mat === 'stone' ? 42 : 58, Hc = mat === 'stone' ? 12 : 15, R = 23, boost = 1 - settle, sw = t * 1.4;
+  const front = part === 'front', dq = (PI / PN) * (mat === 'scale' ? 1.06 : 0.84), fk = front ? 0.65 : 1;
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   if (part === 'floor') { // the foot of the shell on the floor
     ctx.globalCompositeOperation = 'lighter'; floorGlow(ctx, px, gy, R * 1.25, deep(C.col, 0.3), (0.12 + 0.2 * boost) * a);
@@ -300,26 +301,24 @@ function drawPanes(ctx, au, part) {
     const outline = () => {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h);
       if (mat === 'ice') ctx.lineTo(tipX, tipY);
-      else if (mat === 'scale' || mat === 'kite') ctx.quadraticCurveTo(mx, my - h - (mat === 'kite' ? 6 : 8), x1, y1 - h);
+      else if (mat === 'scale') ctx.quadraticCurveTo(mx, my - h - 8, x1, y1 - h);
       else if (mat === 'stone') ctx.lineTo(mx, my - h + 3);
       ctx.lineTo(x1, y1 - h); ctx.lineTo(x1, y1);
-      if (mat === 'kite') ctx.lineTo(mx, my + 4);
       ctx.closePath();
     };
     const topEdge = () => {
       ctx.beginPath(); ctx.moveTo(x0, y0 - h);
       if (mat === 'ice') ctx.lineTo(tipX, tipY);
-      else if (mat === 'scale' || mat === 'kite') ctx.quadraticCurveTo(mx, my - h - (mat === 'kite' ? 6 : 8), x1, y1 - h);
+      else if (mat === 'scale') ctx.quadraticCurveTo(mx, my - h - 8, x1, y1 - h);
       else if (mat === 'stone') ctx.lineTo(mx, my - h + 3);
       ctx.lineTo(x1, y1 - h);
     };
-    if (mat === 'stone' || mat === 'kite') { // solid stuff: normal blend, lit from the top-left
+    if (mat === 'stone') { // solid stuff: normal blend, lit from the top-left
       const lit = Math.cos(q) < 0; // the left-hand faces catch the light
-      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = mat === 'stone' ? (lit ? '#8a7e68' : '#5a5040') : (lit ? '#a0aabc' : '#6a7486'); ctx.globalAlpha = Math.min(1, (0.5 + 0.25 * settle) * a * (front ? 0.6 : 1)); outline(); ctx.fill();
-      ctx.strokeStyle = mat === 'stone' ? '#1c1610' : '#10141c'; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.6 * a * fk; ctx.stroke();
-      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = mat === 'stone' ? '#e0d0b0' : '#f0f6ff'; ctx.lineWidth = 1.3 + 0.4 * boost; ctx.globalAlpha = Math.min(1, (0.5 + 0.4 * gl + 0.3 * boost) * a * top); topEdge(); ctx.stroke();
-      if (mat === 'stone') { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#140e08'; ctx.lineWidth = 1; ctx.globalAlpha = 0.7 * a * fk; ctx.beginPath(); ctx.moveTo(mx - 1, my - h + 3); ctx.lineTo(mx + 1.5, my - h * 0.6); ctx.lineTo(mx - 0.5, my - h * 0.3); ctx.stroke(); }
-      if (mat === 'kite') { ctx.globalCompositeOperation = 'lighter'; hot(ctx, mx, my - h * 0.5, 2.4, '#fff0c0', (0.4 + 0.5 * gl) * a); }
+      ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = lit ? '#8a7e68' : '#5a5040'; ctx.globalAlpha = Math.min(1, (0.5 + 0.25 * settle) * a * (front ? 0.6 : 1)); outline(); ctx.fill();
+      ctx.strokeStyle = '#1c1610'; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.6 * a * fk; ctx.stroke();
+      ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#e0d0b0'; ctx.lineWidth = 1.3 + 0.4 * boost; ctx.globalAlpha = Math.min(1, (0.5 + 0.4 * gl + 0.3 * boost) * a * top); topEdge(); ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = '#140e08'; ctx.lineWidth = 1; ctx.globalAlpha = 0.7 * a * fk; ctx.beginPath(); ctx.moveTo(mx - 1, my - h + 3); ctx.lineTo(mx + 1.5, my - h * 0.6); ctx.lineTo(mx - 0.5, my - h * 0.3); ctx.stroke();
     } else if (mat === 'ice') { // two facets each, a cold glint on the tip
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#cdeeff'; ctx.globalAlpha = (0.2 + 0.2 * boost) * a * fk; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y0 - h); ctx.lineTo(tipX, tipY); ctx.lineTo(mx, my); ctx.fill();
@@ -339,19 +338,13 @@ function drawPanes(ctx, au, part) {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
-// opaque plates in a ring at his knees: a Lancer's kite shields dropping in and slamming down, then circling him slowly;
-// a dragon's scales fanning up out of the floor round his legs. Painted metal, a rim light along the top, a dark edge.
+// opaque plates in a ring at his knees: a dragon's scales fanning up out of the floor round his legs. Painted metal, a rim light along the top, a dark edge.
 const PLATE = {
-  kite: { n: 8, R: 31, w: 11.5, h: 24, z0: 2, side: '#241e16', lit: '#ac9e86', shade: '#5c5448', back: '#4e463c', field: '#6a1c1c', fieldLit: '#8a2a24', rim: '#f4ecd8', edge: '#14100c', boss: '#ffd070', spin: 0.35 },
   scale: { n: 8, R: 22, w: 6.5, h: 14, z0: 7, side: '#1c0804', lit: '#a8482a', shade: '#521c0e', back: '#3a140a', rim: '#ffb060', edge: '#140402', spin: -0.5 },
 };
-const plateShape = (mat, M) => (mat === 'kite' // (u -1..1 across, v 0 at the bottom tip .. 1 at the top), to M(u, v) -> [x, y]
-  ? (c, f = 1, o = 0) => { const m = (u, v) => M(u * f, v * f + o); c.moveTo(...m(-1, 0.95)); c.quadraticCurveTo(...m(0, 1.1), ...m(1, 0.95)); c.lineTo(...m(1, 0.62)); c.quadraticCurveTo(...m(0.86, 0.16), ...m(0, 0)); c.quadraticCurveTo(...m(-0.86, 0.16), ...m(-1, 0.62)); c.closePath(); }
-  : (c, f = 1, o = 0) => { const m = (u, v) => M(u * f, v * f + o); c.moveTo(...m(-0.72, 1)); c.lineTo(...m(0.72, 1)); c.quadraticCurveTo(...m(1.1, 0.62), ...m(0.7, 0.22)); c.quadraticCurveTo(...m(0.3, -0.04), ...m(0, 0)); c.quadraticCurveTo(...m(-0.3, -0.04), ...m(-0.7, 0.22)); c.quadraticCurveTo(...m(-1.1, 0.62), ...m(-0.72, 1)); c.closePath(); });
-const plateLand = (i, D) => 0.07 + 0.045 * D.ord[i];
+const plateShape = (mat, M) => (c, f = 1, o = 0) => { const m = (u, v) => M(u * f, v * f + o); c.moveTo(...m(-0.72, 1)); c.lineTo(...m(0.72, 1)); c.quadraticCurveTo(...m(1.1, 0.62), ...m(0.7, 0.22)); c.quadraticCurveTo(...m(0.3, -0.04), ...m(0, 0)); c.quadraticCurveTo(...m(-0.3, -0.04), ...m(-0.7, 0.22)); c.quadraticCurveTo(...m(-1.1, 0.62), ...m(-0.72, 1)); c.closePath(); }; // (u -1..1 across, v 0 at the bottom tip .. 1 at the top), to M(u, v) -> [x, y]
 function plateAt(au, i, D) { // where plate i is: its angle round him, how high it floats, how far it has dropped / risen
   const t = au.t, n = D.n, q = ((i + 0.5) / n) * TAU + 0.25 + D.spin * Math.max(0, t - 0.6);
-  if (au._mat === 'kite') { const tl = plateLand(i, D), k = K(t, 0, tl), bounce = t > tl ? 3.5 * Math.exp(-(t - tl) * 9) * Math.abs(Math.sin((t - tl) * 18)) : 0; return [q, D.z0 + (k < 1 ? 95 * (1 - k * k) : bounce + 1.5 * Math.sin(t * 2 + i) * K(t, 0.5, 1.2)), 1, K(t, 0, 0.05)]; }
   const rise = easeOut3(K(t, 0.03 * D.ord[i], 0.03 * D.ord[i] + 0.25));
   return [q, D.z0 + 1.2 * Math.sin(t * 2.4 + i * 1.3), rise, rise];
 }
@@ -368,47 +361,27 @@ function drawPlates(ctx, au, part) {
   L.sort((u, v) => u[0] - v[0]);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   for (const [sn, q, z, rise, al, i] of L) {
-    const r = D.R * (mat === 'scale' ? 0.7 + 0.3 * rise : 1), cx = px + Math.cos(q) * r, cy = gy + sn * r * ISO, tx = -Math.sin(q) * D.w, ty = Math.cos(q) * D.w * ISO, h = D.h * rise;
+    const r = D.R * (0.7 + 0.3 * rise), cx = px + Math.cos(q) * r, cy = gy + sn * r * ISO, tx = -Math.sin(q) * D.w, ty = Math.cos(q) * D.w * ISO, h = D.h * rise;
     const M = (u, v) => [cx + tx * u, cy + ty * u - z - v * h], shape = plateShape(mat, M), A = a * al;
     const lit = clamp(0.5 - 0.55 * Math.cos(q) + 0.25 * sn, 0, 1), face = sn > 0; // the faces turned to the top-left light are lit
-    if (mat === 'kite' && z > D.z0 + 8) { ctx.globalCompositeOperation = 'lighter'; streak(ctx, cx, cy - z - h - 14, 30, 1.2, D.rim, 0.35 * A, PI / 2); } // falling
     ctx.globalCompositeOperation = 'source-over';
     const th = 2.6, ox = -Math.cos(q) * th, oy = -Math.sin(q) * th * ISO; // its thickness: the same outline a little toward him, dark (a side rim)
     ctx.beginPath(); plateShape(mat, (u, v) => { const m = M(u, v); return [m[0] + ox, m[1] + oy]; })(ctx); ctx.fillStyle = D.side; ctx.globalAlpha = A; ctx.fill();
     ctx.beginPath(); shape(ctx); ctx.fillStyle = face ? mixHex(D.shade, D.lit, lit) : D.back; ctx.globalAlpha = A; ctx.fill();
     ctx.strokeStyle = D.edge; ctx.lineWidth = 1.3; ctx.globalAlpha = 0.85 * A; ctx.stroke();
-    if (face && D.field) { ctx.beginPath(); shape(ctx, 0.66, 0.16); ctx.fillStyle = mixHex(D.field, D.fieldLit, lit); ctx.globalAlpha = A; ctx.fill(); }
     if (face) { ctx.globalCompositeOperation = 'lighter'; ctx.beginPath(); ctx.moveTo(...M(-0.62, 0.86)); ctx.lineTo(...M(-0.5, 0.4)); ctx.strokeStyle = D.rim; ctx.lineWidth = 1; ctx.globalAlpha = 0.3 * lit * A; ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; } // a glint down its lit side
-    if (face && mat === 'scale') { ctx.beginPath(); ctx.moveTo(...M(0, 0.12)); ctx.lineTo(...M(0, 0.9)); ctx.strokeStyle = D.edge; ctx.lineWidth = 1; ctx.globalAlpha = 0.6 * A; ctx.stroke(); } // the scale's keel
+    if (face) { ctx.beginPath(); ctx.moveTo(...M(0, 0.12)); ctx.lineTo(...M(0, 0.9)); ctx.strokeStyle = D.edge; ctx.lineWidth = 1; ctx.globalAlpha = 0.6 * A; ctx.stroke(); } // the scale's keel
     const gl = Math.max(0, 1 - Math.abs(wrap(q - au.t * 1.6)) / 0.7); // a glint running round them
     ctx.globalCompositeOperation = 'lighter'; ctx.beginPath();
-    if (mat === 'kite') { ctx.moveTo(...M(-1, 0.95)); ctx.quadraticCurveTo(...M(0, 1.1), ...M(1, 0.95)); } else { ctx.moveTo(...M(-0.72, 1)); ctx.lineTo(...M(0.72, 1)); }
+    ctx.moveTo(...M(-0.72, 1)); ctx.lineTo(...M(0.72, 1));
     ctx.strokeStyle = D.rim; ctx.lineWidth = 1.2; ctx.globalAlpha = Math.min(1, (face ? 0.5 + 0.3 * lit : 0.3) * A + 0.4 * gl * A); ctx.stroke(); // the rim light along the top
-    if (face && mat === 'kite') hot(ctx, ...M(0, 0.62), 2.2, D.boss, (0.5 + 0.5 * gl) * A); // the boss
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
-// tiles from a px offset on the floor
-const S2T = (dx, dy) => [(dx / HW + dy / HH) / 2, (dy / HH - dx / HW) / 2];
-function plateTick(au) { // each kite shield slams down: dust, a few sparks, a thump of light
-  if (au._mat !== 'kite' || au.t > 0.5) return;
-  const s = au.src, D = PLATE.kite;
-  au._land = au._land || 0;
-  for (let i = 0; i < D.n; i++) {
-    if (au._land & (1 << i) || !D.ord || au.t < plateLand(i, D)) continue;
-    au._land |= 1 << i;
-    const q = ((i + 0.5) / D.n) * TAU + 0.25, [dx, dy] = S2T(Math.cos(q) * D.R, Math.sin(q) * D.R * ISO), x = s.x + dx, y = s.y + dy;
-    for (let j = 0; j < fxN(3); j++) { const qq = rand(TAU), sp = rand(0.4, 0.9); spawn({ type: 'puff', x, y, z: 1, vx: Math.cos(qq) * sp, vy: Math.sin(qq) * sp, drag: 2.5, vz: rand(2, 6), life: rand(0.5, 0.8), size: rand(2.5, 3.5), size1: rand(8, 11), v: randi(0, 3), rot: rand(TAU), ramp: DUST, alpha: 0.3 }); }
-    for (let j = 0; j < fxN(3); j++) { const qq = q + rand(-1, 1), sp = rand(1, 2.2); spawn({ type: 'spark', x, y, z: 3, vx: Math.cos(qq) * sp, vy: Math.sin(qq) * sp, vz: rand(30, 70), g: 300, drag: 1, life: rand(0.15, 0.3), size: 0.8, ramp: ['#fff2d4', '#e8cc90'], hot: '#ffffff', add: true }); }
-    light(x, y, 1.2, 0.6, 10, '#fff2d4');
-    if (!i) spawn({ type: 'pop', x: s.x, y: s.y, z: 0, life: 0.35, size: 6, size1: 36, ramp: ['#b8a890', '#6a5a40'], alpha: 0.4, w: 2 });
-  }
-}
-
 function shellTick(au, dt) { // light (frost, embers, grit) shed off the shell's top while it stands tall
   const s = au.src, t = au.t;
   if (t > 0.9 || Math.random() > dt * 40) return;
-  const q = rand(TAU), H = 58 * (1 - easeOut(K(t, 0.6, 1.15))), el = au._mat === 'stone' || au._mat === 'kite' ? 'phys' : au.el;
+  const q = rand(TAU), H = 58 * (1 - easeOut(K(t, 0.6, 1.15))), el = au._mat === 'stone' ? 'phys' : au.el;
   const C = au._C;
   if (au._mat === 'stone') spawn({ type: 'flake', x: s.x + Math.cos(q) * 0.36, y: s.y + Math.sin(q) * 0.36, z: H, vx: Math.cos(q) * 0.6, vy: Math.sin(q) * 0.6, vz: rand(10, 40), g: 260, life: rand(0.35, 0.6), size: rand(1, 1.6), long: 1.1, rot: rand(TAU), vr: rand(-9, 9), ramp: ['#9a8c74', '#5a4e3e'], alpha: 1 });
   else spawn({ type: 'ember', x: s.x + Math.cos(q) * 0.36, y: s.y + Math.sin(q) * 0.36, z: H, vz: rand(-10, 20), drag: 1, life: rand(0.3, 0.6), size: rand(0.6, 1), ramp: el === 'phys' ? ['#fff2d4', '#c8b898'] : C.mote, add: true, seed: q });
@@ -485,7 +458,8 @@ function auraHook(ctx, au) {
   if (!newest(au)) return true;
   const fx = b.fx || 'aura';
   if (!au._kind) {
-    au._kind = auraKind(fx, au.el, s, b); au._C = palOf(au.el, s); au._mat = shieldMat(au.el, s.classId);
+    au._kind = auraKind(fx, au.el, s, b); au._C = palOf(au.el, s); au._mat = shieldMat(au.el);
+    if (au._kind === 'none') return true;
     if (au._kind === 'ring') { // auras stacked on one hero: each its own ring
       const L = (s._auRings = (s._auRings || []).filter((o) => o !== au && o.buff && o.buff.t > 0 && o.world && o.world.hazards.includes(o)));
       au._R = 25 + 5 * Math.min(2, L.length); L.push(au);
@@ -493,14 +467,14 @@ function auraHook(ctx, au) {
     const k = au._kind;
     const part = (fn, p) => (c, a) => fn(c, a, p);
     if (k === 'transform') companion(au, part(hugDraw, 'front'), hugTick, part(hugDraw, 'back'));
-    else if (k === 'shield' && PLATE[au._mat]) companion(au, part(drawPlates, 'front'), plateTick, part(drawPlates, 'back'));
+    else if (k === 'shield' && PLATE[au._mat]) companion(au, part(drawPlates, 'front'), null, part(drawPlates, 'back'));
     else if (k === 'shield') companion(au, part(drawPanes, 'front'), shellTick, part(drawPanes, 'back'));
     else if (k === 'bone' || k === 'blades') companion(au, part(drawOrbit, 'front'), null, part(drawOrbit, 'back'));
     else if (k === 'wind') companion(au, part(drawGusts, 'front'), gustTick, part(drawGusts, 'back'));
     else companion(au, null, ringTick);
   }
   const k = au._kind, C = au._C, a = auA(au), t = au.t, [px, gy] = P(s.x, s.y);
-  if (a <= 0.01) return true;
+  if (k === 'none' || a <= 0.01) return true;
   if (k === 'shield' && PLATE[au._mat]) { drawPlates(ctx, au, 'floor'); if (!au._back) drawPlates(ctx, au, 'back'); }
   else if (k === 'shield') { drawPanes(ctx, au, 'floor'); if (!au._back) drawPanes(ctx, au, 'back'); }
   else if (k === 'bone' || k === 'blades') { drawOrbit(ctx, au, 'floor'); if (!au._back) drawOrbit(ctx, au, 'back'); }
@@ -1102,7 +1076,7 @@ function buffCast(p, sk, E, el, fx, buff) {
   const C = palOf(el, p), m = (sk && sk.m) || {};
   switch (fx) {
     case 'transform': layered(new Transform(p, C === PAL.astral ? 'astral' : el, C, (m.cd || 0) >= 45, motifOf(p, el)), p); return true;
-    case 'shield': case 'bone': if (!PLATE[shieldMat(el, p.classId)] || fx === 'bone') addFx(new AuraPulse(p.x, p.y, el, C, 1.3, 0.5), 'ground'); return true; // (the aura raises the shell / the plates itself)
+    case 'shield': case 'bone': if (p.classId !== 'lancer' && (!PLATE[shieldMat(el)] || fx === 'bone')) addFx(new AuraPulse(p.x, p.y, el, C, 1.3, 0.5), 'ground'); return true; // (the aura raises the shell / the plates itself)
     case 'wind': case 'feather': layered(new Swirl(p, fx), p); return true;
     case 'shout': layered(new SoundWave(p, p.x, p.y, 2.4, el, el === 'phys' ? PAL.phys : C, null), null); addFx(new AuraPulse(p.x, p.y, el, C, 1.6, 0.6), 'ground'); return true;
     case 'smoke': smokeBomb(p.x, p.y, 0.8, 12, false); return true;
