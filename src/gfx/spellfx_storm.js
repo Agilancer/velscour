@@ -709,12 +709,12 @@ function arcHit(src, tgt, dmg, el) {
 // toward its crown, where a small star flares as they arrive. The dome stands only over the room: in each direction it
 // is cut where the floor ends (a wall, the void), so nothing of it shows over a wall's face or top.
 const DOME_N = 48;
-function domeReach(x, y, r) { // how far the floor runs from the centre in each direction (shares of r)
+function domeReach(x, y, r) { // how far open floor runs from the centre in each direction (shares of r; a doorway stops it)
   const m = G.world && G.world.map;
   return Float32Array.from({ length: DOME_N }, (_, i) => {
     if (!m) return 1;
-    const c = Math.cos((i / DOME_N) * TAU), s = Math.sin((i / DOME_N) * TAU);
-    for (let d = 0.15; d <= r; d += 0.15) if (!m.isFloor(x + c * d, y + s * d)) return Math.max(0.05, (d - 0.15) / r);
+    const c = Math.cos((i / DOME_N) * TAU), s = Math.sin((i / DOME_N) * TAU), ox = -s * 0.5, oy = c * 0.5;
+    for (let d = 0.15; d <= r; d += 0.15) { const px = x + c * d, py = y + s * d; if (!m.isFloor(px, py) || !m.isFloor(px + ox, py + oy) || !m.isFloor(px - ox, py - oy)) return Math.max(0.05, (d - 0.15) / r); }
     return 1;
   });
 }
@@ -793,7 +793,9 @@ class StaticDome {
     if (this.t < 0.42) { // keep 3-6 arcs alive on the shell
       const want = 3 + Math.round(3 * Math.min(1, this.t / 0.1) * (0.5 + 0.5 * Math.sin(this.t * 37)));
       while (this.arcs.length < want) {
-        const th = rand(TAU), top = Math.random() < 0.4, ph0 = Math.max(Math.acos(Math.min(1, this.rf(th))), top ? rand(1, 1.25) : rand(0, 0.9)); // (it starts over the floor)
+        let th = rand(TAU);
+        for (let k = 0; k < 6 && this.rf(th) < 0.6; k++) th = rand(TAU); // (on the open side: none crowd the caster where a wall cuts the dome)
+        const top = Math.random() < 0.4, ph0 = Math.max(Math.acos(Math.min(1, this.rf(th))), top ? rand(1, 1.25) : rand(0, 0.9)); // (it starts over the floor)
         const arc = { th, ph0, ph1: top ? Math.PI / 2 : Math.min(Math.PI / 2, ph0 + rand(0.25, 0.45)), tw: rand(-0.3, 0.3), t: 0, life: rand(0.06, 0.12), hold: 0, fork: Math.random() < 0.7, top };
         arc.far = Math.sin(th) < -0.15; // behind the caster, seen through the shell: dimmer
         this.arcs.push(arc);
