@@ -182,7 +182,7 @@ function tracePts(ctx, p, frac = 1) {
 const TAPER_N = 5;
 const trunkW = (f) => 0.8 + 0.95 * Math.pow(Math.abs(f - 0.5) * 2, 2), branchW = (f) => 1 - 0.75 * f;
 export function drawBolt(ctx, segs, col, a = 1, w = 3, core = '#ffffff', frac = 1, halo = 1, body = col) {
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.lineJoin = 'round'; ctx.lineCap = 'square';
   const passes = [[col, 0.34 * halo * addK, 4.2], [body, 0.9 * addK, 1.5], [core, 1, 0.45]];
   for (const [c, al, ww] of passes) {
     if (al <= 0) continue;
@@ -213,7 +213,7 @@ export class Ribbon {
   draw(ctx, passes) {
     const p = this.p, n = p.length / 2;
     if (n < 2) return;
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'square';
     for (const [c, w, a] of passes) {
       ctx.strokeStyle = c;
       for (let i = 0; i < n - 1; i++) {
@@ -268,19 +268,43 @@ function take(ctx, x0, y0, w, h) {
   grabCtx.globalCompositeOperation = 'source-over';
   return { T, sx, sy, sw, sh };
 }
-/** a refracting ring round (x, y) world px: radius r (long axis), band width bw, strength k (0.04 subtle .. 0.15 strong) */
+/** a refracting ring round (x, y) world px: radius r (long axis), band width bw, strength k (0.04 subtle .. 0.15 strong).
+ *  It is only noted here: flushDistort bends them all from one copy of the scene (a copy each broke the frame's batch up
+ *  to six times). */
+const rings = [];
 export function refractRing(ctx, x, y, r, bw, k) {
-  const R = r + bw;
-  const g = take(ctx, x - R * (1 + k), y - R * ISO * (1 + k), R * 2 * (1 + k), R * 2 * ISO * (1 + k));
-  if (!g) return false;
-  const { T } = g, cx = T.a * x + T.e, cy = T.d * y + T.f, s = T.a;
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingQuality = 'low';
-  ctx.beginPath(); ctx.ellipse(cx, cy, R * s, R * s * ISO, 0, 0, TAU); ctx.ellipse(cx, cy, Math.max(1, (r - bw) * s), Math.max(1, (r - bw) * s * ISO), 0, 0, TAU, true); ctx.clip();
-  const m = 1 + k, ox = cx - (cx - g.sx) * m, oy = cy - (cy - g.sy) * m;
-  ctx.drawImage(grab, 0, 0, g.sw, g.sh, ox, oy, g.sw * m, g.sh * m);
-  ctx.restore();
+  if (G.settings && G.settings.distort === false) return false;
+  const T = ctx.getTransform();
+  if (Math.abs(T.b) > 1e-6 || Math.abs(T.c) > 1e-6 || T.a <= 0 || rings.length >= (G.touch ? 2 : 6)) return false;
+  rings.push({ cx: T.a * x + T.e, cy: T.d * y + T.f, r: r * T.a, bw: bw * T.a, k });
   return true;
+}
+/** the frame's refracting rings, after the effects (render.js) */
+export function flushDistort(ctx) {
+  if (!rings.length) return;
+  const cv = ctx.canvas;
+  let x0 = cv.width, y0 = cv.height, x1 = 0, y1 = 0;
+  for (const g of rings) { const R = (g.r + g.bw) * (1 + g.k); x0 = Math.min(x0, g.cx - R); x1 = Math.max(x1, g.cx + R); y0 = Math.min(y0, g.cy - R * ISO); y1 = Math.max(y1, g.cy + R * ISO); }
+  x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(cv.width, Math.ceil(x1)); y1 = Math.min(cv.height, Math.ceil(y1));
+  const sw = x1 - x0, sh = y1 - y0;
+  if (sw >= 4 && sh >= 4 && (!G.touch || sw * sh <= 720000)) {
+    if (!grab || grab.width < sw || grab.height < sh) { grab = makeCanvas(Math.max(sw, grab ? grab.width : 0), Math.max(sh, grab ? grab.height : 0)); grabCtx = grab.getContext('2d'); }
+    grabCtx.globalCompositeOperation = 'copy';
+    grabCtx.drawImage(cv, x0, y0, sw, sh, 0, 0, sw, sh);
+    grabCtx.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingQuality = 'low';
+    for (const { cx, cy, r, bw, k } of rings) {
+      const R = r + bw, bx0 = Math.max(x0, cx - R * (1 + k)), by0 = Math.max(y0, cy - R * ISO * (1 + k)), bx1 = Math.min(x1, cx + R * (1 + k)), by1 = Math.min(y1, cy + R * ISO * (1 + k)), w = bx1 - bx0, h = by1 - by0, m = 1 + k;
+      if (w < 4 || h < 4) continue;
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(cx, cy, R, R * ISO, 0, 0, TAU); ctx.ellipse(cx, cy, Math.max(1, r - bw), Math.max(1, (r - bw) * ISO), 0, 0, TAU, true); ctx.clip();
+      ctx.drawImage(grab, bx0 - x0, by0 - y0, w, h, cx - (cx - bx0) * m, cy - (cy - by0) * m, w * m, h * m);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  rings.length = 0;
 }
 /** gravitational lensing round (x, y): bands that sample from further out the nearer the centre (an Einstein ring) */
 export function lens(ctx, x, y, r, k = 0.35, bands = 6) {
@@ -356,7 +380,7 @@ export function drawFxParticle(ctx, p, x, y, k, size, B) {
       const L = Math.min(p.len || 26, sp * (p.stretch || 0.045)) + 1, nx = sp ? sx / sp : 0, ny = sp ? sy / sp : 0;
       ctx.globalAlpha = Math.min(1, (1 - k) * 1.6);
       ctx.strokeStyle = sp > (p.hotV || 260) ? (p.hot || '#ffffff') : rampAt(p, k);
-      ctx.lineWidth = size; ctx.lineCap = 'round';
+      ctx.lineWidth = size; ctx.lineCap = 'square'; // (a lone line with round caps costs the GPU 3x a square-capped one)
       ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - nx * L, y - ny * L); ctx.stroke();
       return true;
     }
@@ -441,35 +465,86 @@ export function castFlare(x, y, z, col, s = 1) {
 // ---------------------------------------------------------------- floor clips
 // A ring, a frost front or a ground glow drawn round (x, y) stays on the room's floor: clip it to the floor tiles within
 // its radius (a cached Path2D of tile diamonds in world px; the cache empties with the level).
+// A path clip is expensive (the GPU masks the whole region), so: no clip at all where the floor is open all round (OPEN),
+// and the diamonds are merged into long strips, then strips into slabs.
+export const OPEN = { open: true };
+/** Add the tiles has(tx, ty) says yes to, in [x0..x1] x [y0..y1], to path p as merged floor parallelograms. */
+export function addTiles(p, has, x0, y0, x1, y1) {
+  let runs = [];
+  const put = (a, b, y, ye) => {
+    p.moveTo(isoX(a, y), isoY(a, y) - 0.6); p.lineTo(isoX(b, y) + 0.6, isoY(b, y)); p.lineTo(isoX(b, ye), isoY(b, ye) + 0.6); p.lineTo(isoX(a, ye) - 0.6, isoY(a, ye)); p.closePath();
+  };
+  for (let ty = y0; ty <= y1 + 1; ty++) {
+    const next = [];
+    for (let tx = x0; ty <= y1 && tx <= x1; tx++) {
+      if (!has(tx, ty)) continue;
+      const a = tx;
+      while (tx + 1 <= x1 && has(tx + 1, ty)) tx++;
+      const i = runs.findIndex((r) => r[0] === a && r[1] === tx + 1);
+      if (i >= 0) next.push(runs.splice(i, 1)[0]); else next.push([a, tx + 1, ty]);
+    }
+    for (const [a, b, y] of runs) put(a, b, y, ty);
+    runs = next;
+  }
+}
+/** is every tile within r + 2 of (x, y) one ok(tx, ty) accepts? (then a clip to them would cut nothing) */
+export function allOpen(x, y, r, ok) {
+  const n = Math.ceil(r + 2), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 2) * (r + 2);
+  for (let ty = cy - n; ty <= cy + n; ty++) for (let tx = cx - n; tx <= cx + n; tx++) if ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 <= lim && !ok(tx, ty)) return false;
+  return true;
+}
+/** A room's corner or side: where the tiles has() accepts are just the disc of r round (x, y) cut by a rectangle, the
+ *  clip is that rectangle alone (one parallelogram: the GPU clips to it for next to nothing). null where they aren't. */
+export function rectClip(x, y, r, has) {
+  const n = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2), inDisc = (tx, ty) => (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 <= lim;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (let ty = cy - n; ty <= cy + n; ty++) for (let tx = cx - n; tx <= cx + n; tx++) if (inDisc(tx, ty) && has(tx, ty)) { x0 = Math.min(x0, tx); x1 = Math.max(x1, tx); y0 = Math.min(y0, ty); y1 = Math.max(y1, ty); }
+  if (x1 < x0) return null;
+  for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (inDisc(tx, ty) && !has(tx, ty)) return null;
+  const p = new Path2D();
+  p.moveTo(isoX(x0, y0), isoY(x0, y0) - 0.6); p.lineTo(isoX(x1 + 1, y0) + 0.6, isoY(x1 + 1, y0)); p.lineTo(isoX(x1 + 1, y1 + 1), isoY(x1 + 1, y1 + 1) + 0.6); p.lineTo(isoX(x0, y1 + 1) - 0.6, isoY(x0, y1 + 1)); p.closePath();
+  return p;
+}
 let clipWorld = null;
 const clipCache = new Map();
 export function floorClipReset(w) { if (w !== clipWorld) { clipWorld = w; clipCache.clear(); } }
-export function floorPath(x, y, r) {
-  const w = clipWorld || G.world;
-  if (!w || !w.map) return null;
-  const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
-  let p = clipCache.get(key);
-  if (p) return p;
-  p = new Path2D();
-  // the floor joined to the centre (flood fill), so a ring never shows on another room's floor behind a wall
-  const m = w.map, cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2), seen = new Set(), q = [[cx, cy]];
-  if (!m.isFloor(cx + 0.5, cy + 0.5)) q.length = 0;
+/** the tiles of the floor joined to (x, y) within r of it, as a Set of ty * 100003 + tx */
+export function floorTiles(x, y, r) {
+  const m = G.world.map, cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2), seen = new Set(), out = new Set(), q = [[cx, cy]];
+  if (!m.isFloor(cx + 0.5, cy + 0.5)) return out;
   while (q.length) {
     const [tx, ty] = q.pop(), k = ty * 100003 + tx;
     if (seen.has(k)) continue;
     seen.add(k);
     if (!m.isFloor(tx + 0.5, ty + 0.5) || (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
-    const px = isoX(tx, ty), py = isoY(tx, ty);
-    p.moveTo(px, py - 0.6); p.lineTo(px + HW + 0.6, py + HH); p.lineTo(px, py + 2 * HH + 0.6); p.lineTo(px - HW - 0.6, py + HH); p.closePath();
+    out.add(k);
     q.push([tx + 1, ty], [tx - 1, ty], [tx, ty + 1], [tx, ty - 1]);
+  }
+  return out;
+}
+/** the clip's Path2D, OPEN where none is needed, null with no map */
+export function floorClip(x, y, r) {
+  const w = clipWorld || G.world;
+  if (!w || !w.map) return null;
+  const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
+  let p = clipCache.get(key);
+  if (p) return p;
+  const m = w.map;
+  if (allOpen(x, y, r, (tx, ty) => m.isFloor(tx + 0.5, ty + 0.5))) p = OPEN;
+  else { // the floor joined to the centre (flood fill), so a ring never shows on another room's floor behind a wall
+    const T = floorTiles(x, y, r), has = (tx, ty) => T.has(ty * 100003 + tx), n = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y);
+    p = rectClip(x, y, r, has);
+    if (!p) { p = new Path2D(); addTiles(p, has, cx - n, cy - n, cx + n, cy + n); }
   }
   if (clipCache.size > 96) clipCache.clear();
   clipCache.set(key, p);
   return p;
 }
+/** a Path2D of the floor within r tiles of (x, y) to clip with (null: nothing to clip) */
+export function floorPath(x, y, r) { const p = floorClip(x, y, r); return p === OPEN ? null : p; }
 /** draw fn(ctx) clipped to the floor within r tiles of (x, y) */
 export function onFloor(ctx, x, y, r, fn) {
-  const p = floorPath(x, y, r);
-  if (!p) return fn(ctx);
+  const p = floorClip(x, y, r);
+  if (!p || p === OPEN) { ctx.save(); fn(ctx); ctx.restore(); return; }
   ctx.save(); ctx.clip(p); fn(ctx); ctx.restore();
 }

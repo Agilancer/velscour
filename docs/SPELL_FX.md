@@ -528,3 +528,18 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
   - Traps: one explosion per trap (`spellfx_trap_blast.js`), and Sludge Beam, Pestilent Spray and Prism Breath were reworked.
     The trap worker stopped at a usage limit before its last re-shoot; its code passed the tests.
   - Next step: run a critic round on the polish sheets (`tools/spellfx_beforeafter.sh`).
+
+## What a spell costs (measured with `tools/tests/spellperf.js`)
+
+The limit is the GPU process's count of draw operations, not JS. Rules that came out of the performance pass:
+- Short lone lines: `lineCap` 'square' or 'butt' (1 us), never 'round' (3.4 us). A big floor ring as chords beats an ellipse.
+- No giant compound paths (about 1 ms each), no per-tile clip paths: `floorPath` / `rectClip` (fxkit.js) give one
+  parallelogram where a room's floor is one, and null (no clip) in the open.
+- What stops changing is baked: the grown FrostFern is one picture, an ice crystal one sprite laid on its axes.
+- Additive glow particles go through `queueGlow` (vfx.js): drawn last, colour by colour, so a colour is one GPU batch.
+- Never rework one shared canvas several times in a frame (Dissolve): each rework after a draw copies it.
+- Never read pixels back in a fight (`getImageData` of a GPU canvas waits for its whole queue, 100-500 ms): the HUD's
+  target picture frames an unread sprite once things calm down.
+- The floor chunks are baked at full resolution, so adaptive resolution re-bakes nothing. One copy of the scene serves
+  all of a frame's refracting rings (`flushDistort`).
+- One big atlas for the glow sprites was tried and was slower: painting a new colour copies the whole page.

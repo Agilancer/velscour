@@ -8,6 +8,7 @@ import { SKILLS } from '../data/skills.js';
 import { sfx } from '../core/audio.js';
 import { camera } from '../core/view.js';
 import { kill } from '../game/combat.js';
+import { OPEN, addTiles, allOpen, rectClip } from './fxkit.js';
 import { NovaWave, AuraFx } from '../game/hazards.js';
 import {
   glow, hot, ring, streak, star, floorGlow, floorEllipse, runePath, lens, refractRing, Ribbon, addFx, light, flash, hitStop, fxN, deep, onFloor,
@@ -52,11 +53,17 @@ export function roomPath(x, y, r) {
   for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) if (ok(cx + dx, cy + dy)) { q.push(cx + dx, cy + dy); break; }
   p = null;
   if (q.length) {
-    p = new Path2D();
     for (let i = 0; i < q.length; i += 2) {
-      const tx = q[i], ty = q[i + 1], X = isoX(tx, ty), Y = isoY(tx, ty);
-      p.moveTo(X, Y - 0.6); p.lineTo(X + HW + 0.6, Y + HH); p.lineTo(X, Y + 2 * HH + 0.6); p.lineTo(X - HW - 0.6, Y + HH); p.closePath();
+      const tx = q[i], ty = q[i + 1];
       if (ok(tx + 1, ty)) q.push(tx + 1, ty); if (ok(tx - 1, ty)) q.push(tx - 1, ty); if (ok(tx, ty + 1)) q.push(tx, ty + 1); if (ok(tx, ty - 1)) q.push(tx, ty - 1);
+    }
+    if (allOpen(x, y, r, (tx, ty) => m.isFloor(tx + 0.5, ty + 0.5))) p = OPEN;
+    else {
+      const T = new Set();
+      for (let i = 0; i < q.length; i += 2) T.add(q[i + 1] * 100003 + q[i]);
+      const has = (tx, ty) => T.has(ty * 100003 + tx);
+      p = rectClip(x, y, r, has);
+      if (!p) { p = new Path2D(); addTiles(p, has, cx - R, cy - R, cx + R, cy + R); }
     }
   }
   if (roomCache.size > 96) roomCache.clear();
@@ -67,7 +74,7 @@ export function roomPath(x, y, r) {
 export function inRoom(ctx, x, y, r, fn) {
   const p = roomPath(x, y, r);
   if (!p) return onFloor(ctx, x, y, r, fn);
-  ctx.save(); ctx.clip(p); fn(ctx); ctx.restore();
+  ctx.save(); if (p !== OPEN) ctx.clip(p); fn(ctx); ctx.restore();
 }
 
 /** an effect's floor part on the 'ground' layer (drawn before the walls and bodies, so a near wall's face hides it) */
@@ -552,9 +559,10 @@ class ChromaWave {
     ctx.strokeStyle = ARC.mag; ctx.globalAlpha = 0.6 * f; ctx.beginPath(); floorEllipse(ctx, px, py, R + bw * 1.2); ctx.stroke();
     ctx.strokeStyle = ARC.cyan; ctx.globalAlpha = 0.55 * f; ctx.beginPath(); floorEllipse(ctx, px, py, Math.max(1, R - bw * 1.05)); ctx.stroke();
     ctx.strokeStyle = '#f4f8ff'; ctx.lineWidth = 1.5; // the crest, glinting unevenly round
-    for (let i = 0; i < 30; i++) {
-      const q0 = (i / 30) * TAU, g = Math.max(0, noise1(i * 0.7 + t * 5, 3));
-      ctx.globalAlpha = (0.1 + 0.85 * g) * f; ctx.beginPath(); ctx.ellipse(px, py, R + bw * 0.4, (R + bw * 0.4) * ISO, 0, q0, q0 + TAU / 30 + 0.01); ctx.stroke();
+    { // (one stroke through a conic gradient)
+      const cg = ctx.createConicGradient(0, px, py);
+      for (let i = 0; i <= 30; i++) cg.addColorStop(i / 30, `rgba(244,248,255,${(0.1 + 0.85 * Math.max(0, noise1((i % 30) * 0.7 + t * 5, 3))).toFixed(3)})`);
+      ctx.strokeStyle = cg; ctx.globalAlpha = f; ctx.beginPath(); floorEllipse(ctx, px, py, R + bw * 0.4); ctx.stroke();
     }
     for (let i = 0; i < 5; i++) { const q = this.a0 + t * 1.4 + (i * TAU) / 5, [x, y] = pt(q, R + bw * 0.4); star(ctx, x, y, 8 * f, SPEC[i], 0.75 * f, 0.3); }
   }
@@ -933,7 +941,7 @@ function hexHit(src, tgt) {
 
 // ================================================================ A10 dissolve: a pixel-dither erosion, the lost cells streaming up as light or ash
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], CELL = 3;
-let scratch = null, maskC = null, edgeC = null, lostC = null, pats = null, dissolving = 0;
+let dissolving = 0;
 function bayerPats(ctx) { // 17 levels: level L keeps the cells whose Bayer value is >= L (3 px cells, chunky like pixel art)
   const out = [];
   for (let L = 0; L <= 16; L++) {
@@ -943,6 +951,16 @@ function bayerPats(ctx) { // 17 levels: level L keeps the cells whose Bayer valu
     out.push(ctx.createPattern(c, 'repeat'));
   }
   return out;
+}
+const dissolveCv = [];
+function dissolveCanvases(W, H, old) {
+  if (old) dissolveCv.push(old);
+  const i = dissolveCv.findIndex((c) => c.W >= W && c.H >= H);
+  if (i >= 0) return dissolveCv.splice(i, 1)[0];
+  if (dissolveCv.length > 5) dissolveCv.shift();
+  const w = Math.max(W, 96), h = Math.max(H, 96), c = { W: w, H: h, scratch: makeCanvas(w, h), maskC: makeCanvas(w, h), edgeC: makeCanvas(w, h), lostC: makeCanvas(w, h) };
+  c.pats = bayerPats(c.maskC.getContext('2d'));
+  return c;
 }
 class Dissolve {
   constructor(c, ash) {
@@ -969,20 +987,24 @@ class Dissolve {
       }
     }
     for (let i = this.chips.length - 1; i >= 0; i--) { const q = this.chips[i]; q.l += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vy -= 40 * dt; if (q.l >= q.max) this.chips.splice(i, 1); }
-    if (this.t >= this.dur + 0.3) { dissolving--; return false; }
+    if (this.t >= this.dur + 0.3) { dissolving--; if (this.cv) { dissolveCv.push(this.cv); this.cv = null; } return false; }
     return true;
   }
   draw(ctx) {
     const k = clamp(this.t / this.dur, 0, 1), W = Math.ceil(this.w), H = Math.ceil(this.h);
     if (!this.img || W < 2 || H < 2) return;
-    if (!scratch || scratch.width < W || scratch.height < H) {
-      const cw = Math.max(W, scratch?.width || 0, 64), ch = Math.max(H, scratch?.height || 0, 64);
-      scratch = makeCanvas(cw, ch); maskC = makeCanvas(cw, ch); edgeC = makeCanvas(cw, ch); lostC = makeCanvas(cw, ch);
-      pats = bayerPats(maskC.getContext('2d'));
-    }
+    // Canvases of its own (pooled), their cells worked out 30 times a second; what moves is drawn every frame. Four
+    // canvases shared by every Dissolve and reworked by each in turn made the GPU copy them again and again (6 ms apiece).
+    let cv = this.cv, work = false;
+    if (!cv || cv.W < W || cv.H < H) { cv = this.cv = dissolveCanvases(W, H, cv); this.step = -1; }
+    const { scratch, maskC, edgeC, lostC } = cv;
+    const step = Math.floor(this.t * 30 + this.sd);
+    if (step !== this.step) { this.step = step; work = true; this.fr = this.front(clamp(this.t / this.dur, 0, 1)); }
     const sx = scratch.getContext('2d'), mx = maskC.getContext('2d'), ex = edgeC.getContext('2d'), lx = lostC.getContext('2d');
     const [px, py] = P(this.x, this.y), dx = Math.round(px - this.w * this.ax), dy = Math.round(py - this.h - this.z), sc = this.w / W;
-    const front = this.front(k) * (H / this.h), band = H * 0.3;
+    const front = this.front(k) * (H / this.h), band = H * 0.3, mf = this.fr * (H / this.h); // (mf: where the cells were last worked out)
+    const e0 = Math.max(0, mf), e1 = Math.min(H, mf + band * 0.5);
+    if (work) {
     sx.globalCompositeOperation = 'copy'; sx.globalAlpha = 1;
     if (this.flip) { sx.setTransform(-1, 0, 0, 1, W, 0); sx.drawImage(this.img, 0, 0, W, H); sx.setTransform(1, 0, 0, 1, 0, 0); } else sx.drawImage(this.img, 0, 0, W, H);
     if (this.ash) { sx.globalCompositeOperation = 'source-atop'; sx.globalAlpha = 0.3 + 0.5 * k; sx.fillStyle = '#1a120e'; sx.fillRect(0, 0, W, H); sx.globalAlpha = 1; } // charring as it goes
@@ -991,7 +1013,7 @@ class Dissolve {
     const levels = (top, span) => { // rows from `top` for `span` px through the dither levels, none kept at the top to all at the bottom
       for (let L = 1; L <= 16; L++) {
         const y0 = Math.max(0, top + ((L - 1) / 16) * span), y1 = Math.min(H, top + (L / 16) * span);
-        if (y1 > y0) { mx.fillStyle = pats[17 - L]; mx.fillRect(0, y0, W, y1 - y0); }
+        if (y1 > y0) { mx.fillStyle = cv.pats[17 - L]; mx.fillRect(0, y0, W, y1 - y0); }
       }
     };
     const mask = (top, span) => {
@@ -999,18 +1021,17 @@ class Dissolve {
       mx.globalCompositeOperation = 'source-over'; levels(top, span);
       if (top + span < H) { mx.fillStyle = '#fff'; mx.fillRect(0, Math.max(0, top + span), W, H - Math.max(0, top + span)); }
     };
-    mask(front, band); // what stays: nothing above the front, a band of thinning dither below it, solid under that
+    mask(mf, band); // what stays: nothing above the front, a band of thinning dither below it, solid under that
     sx.globalCompositeOperation = 'destination-in'; sx.drawImage(maskC, 0, 0);
     lx.globalCompositeOperation = 'destination-out'; lx.drawImage(maskC, 0, 0); // the lost cells: the sprite less what stays
-    mask(front - band * 1.6, band * 1.6); // they thin out as they rise, lit white-hot at the front, then the colour
+    mask(mf - band * 1.6, band * 1.6); // they thin out as they rise, lit white-hot at the front, then the colour
     lx.globalCompositeOperation = 'destination-in'; lx.drawImage(maskC, 0, 0);
     lx.globalCompositeOperation = 'source-in';
-    const gl = lx.createLinearGradient(0, front + band * 0.4, 0, front - band * 1.6);
+    const gl = lx.createLinearGradient(0, mf + band * 0.4, 0, mf - band * 1.6);
     if (this.ash) { gl.addColorStop(0, '#ffd090'); gl.addColorStop(0.25, '#ff7a20'); gl.addColorStop(0.6, '#3a2a22'); gl.addColorStop(1, '#1a1412'); }
     else { gl.addColorStop(0, '#ffd8f6'); gl.addColorStop(0.22, '#ff46d2'); gl.addColorStop(0.65, '#7a30e0'); gl.addColorStop(1, '#2ab8e0'); }
     lx.fillStyle = gl; lx.fillRect(0, 0, W, H);
     // the edge: only the cells on the eroding edge, white-hot at the front, the colour down the band
-    const e0 = Math.max(0, front), e1 = Math.min(H, front + band * 0.5);
     if (e1 > e0 + 1) {
       ex.globalCompositeOperation = 'copy'; ex.drawImage(scratch, 0, 0, W, H, 0, 0, W, H);
       ex.globalCompositeOperation = 'source-in';
@@ -1018,12 +1039,13 @@ class Dissolve {
       gr.addColorStop(0, this.ash ? 'rgba(255,220,150,1)' : 'rgba(255,236,252,1)'); gr.addColorStop(0.3, this.ash ? 'rgba(255,122,32,0.95)' : 'rgba(255,70,210,0.95)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
       ex.fillStyle = gr; ex.fillRect(0, 0, W, H);
     }
+    }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
     ctx.drawImage(scratch, 0, 0, W, H, dx, dy, this.w, this.h);
     if (this.t < 0.1) { // the blow: the whole body flashes once
-      ex.globalCompositeOperation = 'copy'; ex.drawImage(scratch, 0, 0, W, H, 0, 0, W, H); ex.globalCompositeOperation = 'source-in'; ex.fillStyle = this.col; ex.fillRect(0, 0, W, H);
+      if (work) { ex.globalCompositeOperation = 'copy'; ex.drawImage(scratch, 0, 0, W, H, 0, 0, W, H); ex.globalCompositeOperation = 'source-in'; ex.fillStyle = this.col; ex.fillRect(0, 0, W, H); this.flashed = true; }
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7 * (1 - this.t / 0.1); ctx.drawImage(edgeC, 0, 0, W, H, dx, dy, this.w, this.h);
-    } else if (e1 > e0 + 1) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1; ctx.drawImage(edgeC, 0, 0, W, H, dx, dy, this.w, this.h); ctx.drawImage(edgeC, 0, 0, W, H, dx, dy, this.w, this.h); }
+    } else if (e1 > e0 + 1 && (!this.flashed || (work && !(this.flashed = false)))) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1; ctx.drawImage(edgeC, 0, 0, W, H, dx, dy, this.w, this.h); ctx.drawImage(edgeC, 0, 0, W, H, dx, dy, this.w, this.h); }
     // the lost cells blown upwards in little runs: the longer ago a run went, the higher, the further aside and the fainter
     ctx.globalCompositeOperation = this.ash ? 'source-over' : 'lighter';
     const SW = CELL * 3;

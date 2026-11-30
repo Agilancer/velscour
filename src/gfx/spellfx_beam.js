@@ -10,6 +10,8 @@ import { castOrigin } from './heldart.js';
 import { lineTargets, Area } from '../game/hazards.js';
 import { hit, kill } from '../game/combat.js';
 import { CLASS_SKILLS } from '../data/skills.js';
+import { hexToRgb, spriteCanvas, frozen, makeCanvas } from '../core/util.js';
+import { OPEN, addTiles, allOpen, rectClip } from './fxkit.js';
 import { glow, hot, ring, streak, star, floorGlow, addFx, light, flash, fxN, deep, refractRing, shimmer, noise2, curl, puffSprite, Ribbon,
   rand, randi, TAU, clamp, isoX, isoY, ISO, R2PX, HW, HH, mixHex, easeOut, easeOut3, easeIn, lerp, HOSTILE, HOSTILE_DARK, HOSTILE_HOT } from './fxkit.js';
 
@@ -230,35 +232,49 @@ function visFloor(x, y) {
   const tx = Math.floor(x), ty = Math.floor(y);
   return !(tileMask(m, tx, ty) & (x - tx < y - ty ? 1 : 2));
 }
-function visPath(x, y, r) {
-  const w = G.world;
-  if (!w || !w.map) return null;
-  const m = w.map;
+function visPath(x, y, r) { // the clip's Path2D; OPEN: nothing to cut
+  const m = G.world && G.world.map;
+  if (!m) return null;
   tileMask(m, 0, 0);
   const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
   let p = visCache.get(key);
   if (p) return p;
-  p = new Path2D();
-  const R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
-  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
-    if ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
-    const h = tileMask(m, tx, ty), px = isoX(tx, ty), py = isoY(tx, ty);
-    if (h === 3) continue;
-    p.moveTo(px, py - 0.6);
-    if (!(h & 2)) p.lineTo(px + HW + 0.6, py + HH);
-    p.lineTo(px, py + 2 * HH + 0.6);
-    if (!(h & 1)) p.lineTo(px - HW - 0.6, py + HH);
-    p.closePath();
-  }
+  if (allOpen(x, y, r, (tx, ty) => !tileMask(m, tx, ty))) p = OPEN;
+  else if (!(p = visRect(m, x, y, r, null))) { p = new Path2D(); visTiles(p, m, x, y, r, null); }
   if (visCache.size > 96) visCache.clear();
   visCache.set(key, p);
   return p;
+}
+/** the seen floor tiles within r of (x, y) (of the set `only`, where given): whole ones merged, half-hidden ones halved */
+function visRect(m, x, y, r, only) { // a plain rectangle of it, where it is one
+  const has = (tx, ty) => (!only || only.has(ty * 100003 + tx)) && !tileMask(m, tx, ty);
+  return rectClip(x, y, r, has);
+}
+function visTiles(p, m, x, y, r, only) {
+  const R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
+  const mask = (tx, ty) => ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim || (only && !only.has(ty * 100003 + tx)) ? 3 : tileMask(m, tx, ty));
+  addTiles(p, (tx, ty) => !mask(tx, ty), cx - R, cy - R, cx + R, cy + R);
+  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
+    const h = mask(tx, ty), px = isoX(tx, ty), py = isoY(tx, ty);
+    if (h !== 1 && h !== 2) continue;
+    p.moveTo(px, py - 0.6);
+    if (h !== 2) p.lineTo(px + HW + 0.6, py + HH);
+    p.lineTo(px, py + 2 * HH + 0.6);
+    if (h !== 1) p.lineTo(px - HW - 0.6, py + HH);
+    p.closePath();
+  }
 }
 /** draw fn(ctx) clipped to the seen floor within r tiles of (x, y) */
 function onVis(ctx, x, y, r, fn) {
   const p = visPath(x, y, r);
   if (!p) return fn(ctx);
-  ctx.save(); ctx.clip(p); fn(ctx); ctx.restore();
+  ctx.save(); if (p !== OPEN) ctx.clip(p); fn(ctx); ctx.restore();
+}
+/** the patchy rime round a ring as one conic gradient (it was 64 strokes a band, every frame) */
+function rimeSweep(ctx, N, seed, row, col, al) {
+  const g = ctx.createConicGradient(0, 0, 0), [r, gr, b] = hexToRgb(col);
+  for (let i = 0; i <= N; i++) { const v = noise2((i % N) * 0.42 + seed, row), a = v < -0.2 ? 0 : al * Math.min(1, (v + 0.2) * 2.2); g.addColorStop(i / N, `rgba(${r},${gr},${b},${a.toFixed(3)})`); }
+  return g;
 }
 /** how far a beam from (x, y) along ang shows before its end goes behind a front wall (L: its reach to the wall) */
 function visLen(x, y, ang, L) {
@@ -913,7 +929,26 @@ export class FrostFern {
     const P = this.build(frac), W = this.r >= 1 ? [3, 2, 1] : [2, 1, 1], AL = [1, 0.72, 0.45], cx = isoX(this.x, this.y), cy = isoY(this.x, this.y);
     ctx.globalCompositeOperation = 'lighter';
     floorGlow(ctx, cx, cy, this.r * R2PX * 0.7 * frac, '#1a5ad0', 0.4 * A); // a faint cold sheen (deep blue: it never washes out)
-    ctx.globalCompositeOperation = 'source-over'; ctx.lineCap = 'round';
+    ctx.globalCompositeOperation = 'source-over';
+    if (frac >= 1) this.picture(ctx, P, W, AL, A, cx, cy); else this.strokes(ctx, P, W, AL, A);
+    this.tips(ctx, frac, A);
+    done(ctx);
+  }
+  /** the grown fern never changes again: its twelve wide strokes as one picture (at the peak of its alpha, 0.35) */
+  picture(ctx, P, W, AL, A, cx, cy) {
+    const T = ctx.getTransform(), z = T.a, peak = 0.35 * this.a;
+    if (Math.abs(T.b) > 1e-6 || Math.abs(T.c) > 1e-6 || peak <= 0) return this.strokes(ctx, P, W, AL, A);
+    if (!this.pic || this.picZ !== z) {
+      const rx = this.r * R2PX + 8, ry = rx * ISO + 6, c = this.pic = makeCanvas(Math.ceil(rx * 2 * z), Math.ceil(ry * 2 * z)), g = c.getContext('2d');
+      this.picZ = z; this.rx = rx; this.ry = ry;
+      g.setTransform(z, 0, 0, z, -(cx - rx) * z, -(cy - ry) * z);
+      this.strokes(g, P, W, AL, peak);
+    }
+    ctx.globalAlpha = A / peak;
+    ctx.drawImage(this.pic, cx - this.rx, cy - this.ry, this.pic.width / z, this.pic.height / z);
+  }
+  strokes(ctx, P, W, AL, A) {
+    ctx.lineCap = 'round';
     for (let b = 0; b < 3; b++) { // the dark underline: the ice reads on a bright floor
       ctx.globalAlpha = A * AL[b] * 0.55; ctx.strokeStyle = '#0c2848';
       ctx.lineWidth = W[b] + 1; ctx.stroke(P[6 + b]); ctx.lineWidth = b ? 1 : 2; ctx.stroke(P[9 + b]);
@@ -923,6 +958,9 @@ export class FrostFern {
       ctx.strokeStyle = b ? '#bfe6ff' : '#e6f7ff'; ctx.lineWidth = W[b]; ctx.stroke(P[b]);
       ctx.strokeStyle = '#a6d8fa'; ctx.lineWidth = b ? 1 : 2; ctx.stroke(P[3 + b]);
     }
+  }
+  tips(ctx, frac, A) {
+    const t = this.t;
     if (t < this.grow + 0.12) { // the growing tips glint
       ctx.globalCompositeOperation = 'lighter';
       this.arms.forEach((arm, i) => {
@@ -930,7 +968,6 @@ export class FrostFern {
         star(ctx, isoX(x, y), isoY(x, y), 4 + 1.5 * Math.sin(t * 40 + i), '#cfeeff', A * 1.6, i);
       });
     }
-    done(ctx);
   }
 }
 // The frost front: a ring of discrete ice crystals (filled cyan blades, lit faces, white tips, a dark foot) erupting
@@ -973,13 +1010,10 @@ class IceFront {
       for (const [d0, bw, col, al] of [[0.42, 0.5, '#7ab8e8', 0.14], [0.2, 0.22, '#d8f2ff', 0.3]]) {
         const rad = rr - d0 * R2PX * 0.5 - 2;
         if (rad <= bw * R2PX * 0.5) continue;
-        ctx.lineWidth = bw * R2PX; ctx.strokeStyle = col;
-        for (let i = 0; i < N; i++) {
-          const v = noise2(i * 0.42 + this.seed, 3.7 + d0 * 9);
-          if (v < -0.2) continue;
-          ctx.globalAlpha = al * fade * Math.min(1, (v + 0.2) * 2.2);
-          ctx.beginPath(); ctx.arc(0, 0, rad, (i / N) * TAU, ((i + 1) / N) * TAU + 0.012); ctx.stroke();
-        }
+        ctx.lineWidth = bw * R2PX;
+        const g = (this.rime ||= {})[d0] ||= rimeSweep(ctx, N, this.seed, 3.7 + d0 * 9, col, al);
+        ctx.strokeStyle = g; ctx.globalAlpha = fade;
+        ctx.beginPath(); ctx.arc(0, 0, rad, 0, TAU); ctx.stroke();
       }
       ctx.restore();
     });
@@ -1007,22 +1041,37 @@ class IceFront {
     fillCrystals(ctx, P, 1);
   }
 }
-/** ice crystals batched in four passes (their dark foot, the blue body outlined, the lit face, the white tip) */
-const crystalPaths = () => [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-function addCrystal(P, x, y, h, w, lx, ly) {
-  const tx = x + lx, ty = y - h + ly, f = Math.min(0.42, 2.6 / Math.max(1, h)); // f: the top few px of it
-  P[0].moveTo(x + w * 1.6 + 0.5, y + 0.6); P[0].ellipse(x, y + 0.6, w * 1.6 + 0.5, w * 0.6 + 0.4, 0, 0, TAU); // (its own subpath: no line joins the feet)
-  P[1].moveTo(x - w, y); P[1].lineTo(tx, ty); P[1].lineTo(x + w, y); P[1].closePath();
-  P[2].moveTo(x - w, y); P[2].lineTo(tx, ty); P[2].lineTo(x + w * 0.1, y); P[2].closePath();
-  P[3].moveTo(lerp(tx, x - w, f), lerp(ty, y, f)); P[3].lineTo(tx, ty); P[3].lineTo(lerp(tx, x + w, f), lerp(ty, y, f)); P[3].closePath();
+/** ice crystals: a dark foot, a blue body outlined, a lit face, a white tip, baked once and laid on each one's axes */
+const crystalPaths = () => [];
+function addCrystal(P, x, y, h, w, lx, ly) { P.push(x, y, h, w, lx, ly); }
+let crystalImg = null, footImg = null;
+function crystalSprites() { // the body spans u -1..1 (16 px a unit) and v 0..1 (72 px), its tip 4 px from the top
+  const c = spriteCanvas(40, 80), x = c.getContext('2d'), X = (u) => 20 + u * 16, Y = (v) => 77 - v * 72, f = 0.17;
+  x.lineJoin = 'miter';
+  const tri = (a, b, d) => { x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.lineTo(...d); x.closePath(); };
+  x.globalAlpha = 0.95; x.fillStyle = '#3f8fd8'; tri([X(-1), Y(0)], [X(0), Y(1)], [X(1), Y(0)]); x.fill();
+  x.globalAlpha = 0.85; x.strokeStyle = '#0a2446'; x.lineWidth = 4.6; x.lineJoin = 'round'; x.stroke();
+  x.globalAlpha = 0.9; x.fillStyle = '#a8e0ff'; tri([X(-1), Y(0)], [X(0), Y(1)], [X(0.1), Y(0)]); x.fill();
+  x.globalAlpha = 1; x.fillStyle = '#f4fcff'; tri([X(-f), Y(1 - f)], [X(0), Y(1)], [X(f), Y(1 - f)]); x.fill();
+  crystalImg = frozen(c);
+  const g = spriteCanvas(32, 16), gx = g.getContext('2d');
+  gx.fillStyle = '#06142a'; gx.beginPath(); gx.ellipse(16, 8, 15.5, 7.5, 0, 0, TAU); gx.fill();
+  footImg = frozen(g);
 }
 function fillCrystals(ctx, P, a) {
-  ctx.globalCompositeOperation = 'source-over'; ctx.lineWidth = 1; ctx.lineJoin = 'miter';
-  ctx.globalAlpha = 0.5 * a; ctx.fillStyle = '#06142a'; ctx.fill(P[0]);
-  ctx.globalAlpha = 0.95 * a; ctx.fillStyle = '#3f8fd8'; ctx.fill(P[1]);
-  ctx.globalAlpha = 0.85 * a; ctx.strokeStyle = '#0a2446'; ctx.stroke(P[1]);
-  ctx.globalAlpha = 0.9 * a; ctx.fillStyle = '#a8e0ff'; ctx.fill(P[2]);
-  ctx.globalAlpha = a; ctx.fillStyle = '#f4fcff'; ctx.fill(P[3]);
+  if (!P.length) return;
+  if (!crystalImg) crystalSprites();
+  const B = ctx.getTransform(), { a: ba, b: bb, c: bc, d: bd, e: be, f: bf } = B;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 0.5 * a;
+  for (let i = 0; i < P.length; i += 6) { const rx = P[i + 3] * 1.6 + 0.5, ry = P[i + 3] * 0.6 + 0.4; ctx.drawImage(footImg, P[i] - rx, P[i + 1] + 0.6 - ry, rx * 2, ry * 2); }
+  ctx.globalAlpha = a;
+  for (let i = 0; i < P.length; i += 6) { // u runs along the foot (x only), v up the crystal's own leaning axis
+    const x = P[i], y = P[i + 1], vx = P[i + 4], vy = P[i + 5] - P[i + 2], ux = P[i + 3];
+    ctx.setTransform(ba * ux, bb * ux, ba * vx + bc * vy, bb * vx + bd * vy, ba * x + bc * y + be, bb * x + bd * y + bf);
+    ctx.drawImage(crystalImg, -20 / 16, 77 / 72, 40 / 16, -80 / 72);
+  }
+  ctx.setTransform(B);
   done(ctx);
 }
 let lastFern = null; // (a skill's second nova on the same spot adds no second fern or front)
