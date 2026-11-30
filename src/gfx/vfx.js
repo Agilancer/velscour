@@ -832,20 +832,39 @@ export function hasLayer(layer) { for (const e of effects) if (e.layer === layer
 
 const FIRE = ['#fff4c0', '#ffd860', '#ff9a28', '#ff5a10', '#d02008', '#7a0a04']; // a 'flame' particle's colour over its life
 /** emissive: false draws the ordinary particles (before the lighting), true only the hot motes marked p.em (after it) */
+// Additive glows are queued by sprite and drawn last, colour by colour: adding commutes, and a fight's thousand glows in
+// forty colours were a GPU batch each (a sprite is a texture), where now a colour is one.
+const glowQ = new Map(), glowPool = [];
+export function queueGlow(img, a, x, y, s) {
+  let q = glowQ.get(img);
+  if (!q) glowQ.set(img, (q = glowPool.pop() || []));
+  q.push(a, x - s, y - s, s * 2);
+}
+function flushGlows(ctx) {
+  if (!glowQ.size) return;
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [img, q] of glowQ) {
+    for (let i = 0; i < q.length; i += 4) { ctx.globalAlpha = q[i]; ctx.drawImage(img, q[i + 1], q[i + 2], q[i + 3], q[i + 3]); }
+    q.length = 0; glowPool.push(q);
+  }
+  glowQ.clear();
+}
 export function drawParticles(ctx, vr, emissive = false) {
   let mode = 'source-over';
   const B = ctx.getTransform(), ba = B.a, bb = B.b, bc = B.c, bd = B.d, be = B.e, bf = B.f; // rotated particles reset to it (cheaper than a full save/restore each)
-  for (const p of particles) {
-    if (p.life <= 0 || !p.em !== !emissive) continue;
+  // blood and plain dots first, under the rest: mixed in among the glows every one of them switched the blend mode twice
+  for (let pass = emissive ? 1 : 0; pass < 2; pass++) for (const p of particles) {
+    if (p.life <= 0 || !p.em !== !emissive || (!emissive && (p.type === 'blood' || (p.type === 'dot' && !p.add)) !== (pass === 0))) continue;
     const px = isoX(p.x, p.y), py = isoY(p.x, p.y) - p.z;
     if (px < vr.x0 - 20 || px > vr.x1 + 20 || py < vr.y0 - 40 || py > vr.y1 + 20) continue;
     const k = 1 - p.life / p.max;
     const size = p.size + (p.size1 - p.size) * k;
+    if (p.add && p.type === 'glow') { queueGlow(glowSprite(p.color), Math.min(1, p.life / p.max * 1.5) * fxK(), px, py, size * 3); continue; } // (the additive budget: gfx/fxkit.js)
     const want = p.add ? 'lighter' : 'source-over';
     if (want !== mode) { ctx.globalCompositeOperation = want; mode = want; }
     switch (p.type) {
       case 'glow': {
-        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5) * (p.add ? fxK() : 1); // (the additive budget: gfx/fxkit.js)
+        ctx.globalAlpha = Math.min(1, p.life / p.max * 1.5);
         const s = size * 3;
         ctx.drawImage(glowSprite(p.color), px - s, py - s, s * 2, s * 2);
         break;
@@ -908,10 +927,11 @@ export function drawParticles(ctx, vr, emissive = false) {
       default:
         ctx.globalAlpha = p.type === 'blood' ? 1 : 1 - k * 0.6;
         ctx.fillStyle = p.color;
-        if (size > 2.4) { ctx.beginPath(); ctx.arc(px, py, size / 2, 0, TAU); ctx.fill(); } // (big dots round: square chips read as confetti)
+        if (size > 2.4) ctx.drawImage(discSprite(p.color), px - size / 2, py - size / 2, size, size); // (big dots round: square chips read as confetti)
         else ctx.fillRect(px - size / 2, py - size / 2, size, size);
     }
   }
+  flushGlows(ctx);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
 }

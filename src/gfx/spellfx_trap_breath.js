@@ -188,8 +188,8 @@ function prismDraw(ctx, bm) {
   const end = (a, f = 1, z = 10) => { const l = ray(s.x, s.y, a, L) * reach * f; return P(s.x + Math.cos(a) * l, s.y + Math.sin(a) * l, z * (1 - f * 0.6)); };
   const [mx, my] = P(s.x, s.y), Rp = L * R2PX * reach + 6;
   ctx.save();
-  if (fp) { // the floor under it: a dark bed, a pale wash, the spectrum's tints at the edges
-    ctx.save(); ctx.clip(fp); ctx.clip(wedge(bm, 14, reach));
+  { // the floor under it: a dark bed, a pale wash, the spectrum's tints at the edges
+    ctx.save(); if (fp) ctx.clip(fp); ctx.clip(wedge(bm, 14, reach));
     ctx.globalCompositeOperation = 'source-over';
     floorRadial(ctx, mx, my, Rp, [[0, 'rgba(6,4,26,0.4)'], [1, 'rgba(6,4,26,0.12)']], k);
     ctx.globalCompositeOperation = 'lighter';

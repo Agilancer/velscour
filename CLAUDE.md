@@ -214,6 +214,7 @@ node tools/tests/boomerang.js [casts] [json] [skills] # Boomerang Knight: damage
 node tools/tests/paladin.js [dps|auto|shield|shots|all] [levels] # Paladin: every skill's damage vs the hammers (per-skill pow=), auto-play's hammer + Shield Throw build and cast mix, Shield Throw ricochets + blast, 3D sheets + shots
 node tools/tests/gunner3d.js [video] [mobile]      # Gunner 3D turrets + Bombing Run biplane: sheets, heads track, shots from the barrel, walk through turrets, the plane; video -> out/gunner3d_action.mp4
 node tools/tests/assetmanager.js                   # the asset manager page (tools/assetmanager/): every section on PC + phone, previews, search, flags/notes, exports
+FREEZE=1 node tools/tests/spellperf.js wizard 1.3 [names] # what each spell costs to draw (frozen ms a redraw, GPU included); MIX=1 GAP=0.15: a sustained pile-up, PROBE=file: attribute it
 node tools/tests/spellfx.js fx [ids|all]           # the spell effects pass (docs/SPELL_FX.md): each of the 60 effects in an arena, frame-stepped shots (anticipation/peak/dissipation) + out/spellfx/index.html
 node tools/tests/spellfx.js skills [class:Skill,..] # real casts of named skills, frame-stepped (AT=4,12,30 picks the frames); 'soak [secs]': every effect fired over and over per class; 'stress [ids] [biome=void] [mobile]': a busy fight
 ```

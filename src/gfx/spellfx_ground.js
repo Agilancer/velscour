@@ -16,6 +16,7 @@ import {
   addFx, light, hitStop, fxN, fxK, deep, easeOut, easeOut3, easeIn, lerp, mixHex, rand, randi, TAU, clamp, isoX, isoY, ISO, R2PX, HW, HH,
   HOSTILE,
 } from './fxkit.js';
+import { OPEN, addTiles, allOpen, rectClip, floorTiles } from './fxkit.js';
 import { groundSlam, fireBlast, shockwave } from './spellfx_fire.js';
 import { SHADOW } from './spellfx_arcane.js';
 
@@ -160,33 +161,42 @@ function tileMask(m, tx, ty) {
   if (!visM[k]) { let h = m.isFloor(tx + 0.5, ty + 0.5) ? 0 : 3; for (const [a, b, q] of OCC) if (!(h & q) && !m.isFloor(tx + a + 0.5, ty + b + 0.5)) h |= q; visM[k] = 1 + h; }
   return visM[k] - 1;
 }
-function visPath(x, y, r) {
+function visPath(x, y, r) { // the clip's Path2D; OPEN: nothing to cut
   const m = G.world && G.world.map;
   if (!m) return null;
   tileMask(m, 0, 0);
   const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
   let p = visCache.get(key);
   if (p) return p;
-  p = new Path2D();
-  const n = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
-  for (let ty = cy - n; ty <= cy + n; ty++) for (let tx = cx - n; tx <= cx + n; tx++) {
-    if ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim) continue;
-    const h = tileMask(m, tx, ty), px = isoX(tx, ty), py = isoY(tx, ty);
-    if (h === 3) continue;
-    p.moveTo(px, py - 0.6);
-    if (!(h & 2)) p.lineTo(px + HW + 0.6, py + HH);
-    p.lineTo(px, py + 2 * HH + 0.6);
-    if (!(h & 1)) p.lineTo(px - HW - 0.6, py + HH);
-    p.closePath();
-  }
+  if (allOpen(x, y, r, (tx, ty) => !tileMask(m, tx, ty))) p = OPEN;
+  else if (!(p = visRect(m, x, y, r, null))) { p = new Path2D(); visTiles(p, m, x, y, r, null); }
   if (visCache.size > 96) visCache.clear();
   visCache.set(key, p);
   return p;
 }
+/** the seen floor tiles within r of (x, y) (of the set `only`, where given): whole ones merged, half-hidden ones halved */
+function visRect(m, x, y, r, only) { // a plain rectangle of it, where it is one
+  const has = (tx, ty) => (!only || only.has(ty * 100003 + tx)) && !tileMask(m, tx, ty);
+  return rectClip(x, y, r, has);
+}
+function visTiles(p, m, x, y, r, only) {
+  const R = Math.ceil(r + 1.5), cx = Math.floor(x), cy = Math.floor(y), lim = (r + 1.2) * (r + 1.2);
+  const mask = (tx, ty) => ((tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2 > lim || (only && !only.has(ty * 100003 + tx)) ? 3 : tileMask(m, tx, ty));
+  addTiles(p, (tx, ty) => !mask(tx, ty), cx - R, cy - R, cx + R, cy + R);
+  for (let ty = cy - R; ty <= cy + R; ty++) for (let tx = cx - R; tx <= cx + R; tx++) {
+    const h = mask(tx, ty), px = isoX(tx, ty), py = isoY(tx, ty);
+    if (h !== 1 && h !== 2) continue;
+    p.moveTo(px, py - 0.6);
+    if (h !== 2) p.lineTo(px + HW + 0.6, py + HH);
+    p.lineTo(px, py + 2 * HH + 0.6);
+    if (h !== 1) p.lineTo(px - HW - 0.6, py + HH);
+    p.closePath();
+  }
+}
 // The ground layer is drawn after the walls, and a wall stands ~92 world px over the floor behind it on screen: a mark on
 // that floor would paint over the wall's face and crown. wallBoxes: the wall blocks (void tiles beside the floor) that
 // stand over the floor within r of (x, y), merged into runs, as their screen silhouettes (cached, world px); noWalls clips
-// them all out (one clip each: overlapping walls stay out).
+// them all out (walls that overlap on screen go in clips of their own: evenodd would let their overlap back in).
 const WALL_H = 92;
 let boxW = null;
 const boxCache = new Map();
@@ -206,7 +216,7 @@ function wallBoxes(x, y, r) {
       if (wall(a, b)) cover.add(b * m.w + a);
     }
   }
-  const boxes = [], used = new Set(), ids = [...cover].sort((p, q) => p - q);
+  const groups = [], used = new Set(), ids = [...cover].sort((p, q) => p - q);
   for (const id of ids) { // runs along x first, then the single blocks joined down y
     if (used.has(id)) continue;
     const a0 = id % m.w, b0 = (id - a0) / m.w;
@@ -214,20 +224,39 @@ function wallBoxes(x, y, r) {
     while (cover.has(b0 * m.w + a1 + 1) && !used.has(b0 * m.w + a1 + 1)) a1++;
     if (a1 === a0) while (cover.has((b1 + 1) * m.w + a0) && !used.has((b1 + 1) * m.w + a0) && !cover.has((b1 + 1) * m.w + a0 + 1) && !cover.has((b1 + 1) * m.w + a0 - 1)) b1++;
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) used.add(b * m.w + a);
-    const [lx, ly] = P(a0, b1 + 1), [bx, by] = P(a1 + 1, b1 + 1), [rx, ry] = P(a1 + 1, b0), [tx, ty] = P(a0, b0), pth = new Path2D();
-    pth.rect(-1e6, -1e6, 2e6, 2e6);
+    const [lx, ly] = P(a0, b1 + 1), [bx, by] = P(a1 + 1, b1 + 1), [rx, ry] = P(a1 + 1, b0), [tx, ty] = P(a0, b0);
+    const bb = [lx - 2, ty - WALL_H - 2, rx + 2, by + 2];
+    let gr = groups.find((g) => g.bb.every((o) => o[2] < bb[0] || o[0] > bb[2] || o[3] < bb[1] || o[1] > bb[3]));
+    if (!gr) { gr = { bb: [], p: new Path2D() }; gr.p.rect(-1e6, -1e6, 2e6, 2e6); groups.push(gr); }
+    gr.bb.push(bb);
+    const pth = gr.p;
     pth.moveTo(lx - 0.5, ly); pth.lineTo(bx, by + 0.5); pth.lineTo(rx + 0.5, ry); pth.lineTo(rx + 0.5, ry - WALL_H); pth.lineTo(tx, ty - WALL_H); pth.lineTo(lx - 0.5, ly - WALL_H); pth.closePath();
-    boxes.push(pth);
   }
   if (boxCache.size > 96) boxCache.clear();
-  boxCache.set(key, (out = boxes));
+  boxCache.set(key, (out = groups.map((g) => g.p)));
   return out;
 }
 function noWalls(ctx, x, y, r) { for (const p of wallBoxes(x, y, r)) ctx.clip(p, 'evenodd'); }
 /** draw fn(ctx) clipped to the seen floor of the room within r tiles of (x, y), out from under the walls in front */
+const roomClips = new Map();
+let roomClipMap = null;
 function onRoom(ctx, x, y, r, fn) {
-  const a = floorPath(x, y, r), b = visPath(x, y, r);
-  ctx.save(); if (a) ctx.clip(a); if (b) ctx.clip(b); noWalls(ctx, x, y, r); fn(ctx); ctx.restore();
+  const m = G.world && G.world.map;
+  ctx.save();
+  if (m) {
+    if (roomClipMap !== m) { roomClipMap = m; roomClips.clear(); }
+    const key = `${Math.round(x * 4)},${Math.round(y * 4)},${Math.round(r * 4)}`;
+    let p = roomClips.get(key);
+    if (!p) {
+      if (visPath(x, y, r) === OPEN) p = OPEN;
+      else { const T = floorTiles(x, y, r); p = visRect(m, x, y, r, T); if (!p) { p = new Path2D(); visTiles(p, m, x, y, r, T); } } // the joined floor and the seen floor in one clip
+      if (roomClips.size > 96) roomClips.clear();
+      roomClips.set(key, p);
+    }
+    if (p !== OPEN) ctx.clip(p);
+    noWalls(ctx, x, y, r);
+  }
+  fn(ctx); ctx.restore();
 }
 /** a splash column of goo: a tapering neck, a drop swelling at its tip, a gloss down one side */
 function goo(ctx, x, y, h, w, lx, M, a) {
@@ -1429,7 +1458,7 @@ const ZONES = {
           ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = '#b8946a'; ctx.globalAlpha = 0.8 * a * fxK(); ctx.lineWidth = 3 - Math.min(1, j); ringPath(ctx, x + sh, y - 2, rr, g.rc, 0.2, Math.PI - 0.2, wob); ctx.stroke(); // catching the light
         }
         // the cracks: opening out from the centre (12 tiles/s), a sunk shadow round each, a black seam, the hot rim, a lit far lip
-        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.lineCap = 'square'; ctx.lineJoin = 'round';
         const seg = (s, dy = 0, dx = 0) => { const [ax, ay] = P(s.ax, s.ay), [bx, by] = P(s.bx, s.by); ctx.beginPath(); ctx.moveTo(ax + dx + sh * k, ay + dy); ctx.lineTo(bx + dx + sh * k, by + dy); };
         const open = (s) => easeOut(clamp((t - s.d / 12) / 0.08, 0, 1));
         for (let pass = 0; pass < 5; pass++) {
@@ -1533,6 +1562,7 @@ function nadoDraw(ctx, ar) {
   const L = 8, rz = !!g.razor, col = rz ? mixHex('#d0c4b0', tone(1.8), 0.25) : V.dusty ? mixHex(V.col, tone(1.6), 0.35) : V.col; // razors: a dusty umber funnel so the steel pops
   const layer = (i) => { const u = i / (L - 1), sway = (noise2(t * 1.7 - u * 2.3, sd) * 8 + Math.sin(t * 2.3 + u * 2.6) * 3) * u; return [u, cx + g.lean * u * u + sway, cy - u * H, R * (0.17 + 0.83 * Math.pow(u, 0.8)) * (1 + 0.16 * noise2(u * 3.1 + sd, t * 1.4))]; };
   const dust = V.dusty ? litDust() : V.dust, body = rz ? ['#6a5e52', '#62574b', '#4e453c'] : dust;
+  const sCol = V.add ? deep(col, 0.25) : col;
   for (const back of [true, false]) { // the far half of every layer first, then the near half over it
     if (dust) skirt(ctx, ar, cx, cy, R, k, dust, back);
     if (g.deb) debrisDraw(ctx, ar, cx, cy, R, k, back);
@@ -1550,6 +1580,7 @@ function nadoDraw(ctx, ar) {
       const dk = tone(0.4), dk2 = tone(0.28);
       for (let i = 0; i < 5; i++) { const [u, x, y, rr] = layer(i * 0.4), s2 = R * 0.32 + rr * 0.6 + 4 - i; ctx.globalAlpha = (0.6 - u * 0.6) * k; ctx.drawImage(puffSprite(i % 2 ? dk : dk2, (i + Math.floor(t * 8)) % 3), x - s2, y - s2 * 0.55, s2 * 2, s2 * 1.1); }
     }
+    ctx.lineCap = 'butt';
     for (let i = 0; i < L; i++) {
       const [u, x, y, rr] = layer(i), ry = rr * 0.34, spin = t * (10 - u * 4) + i * 1.7 + sd, arcs = 2 + (i % 3 === 1);
       for (let j = 0; j < arcs; j++) {
@@ -1559,9 +1590,11 @@ function nadoDraw(ctx, ar) {
           if ((Math.sin(mid) < 0) !== back) continue;
           const jr = 1 + 0.09 * noise2(c * 0.9 + j * 3, i * 1.3 + t * 3), jy = noise2(c + i, t * 4 + j) * 1.2;
           const w = Math.max(1, Math.round((1 - c / N) * (2.4 + u * 2.4))), al = Math.min(1, (back ? 0.42 : 0.92) * k * (1 - (c / N) * 0.6) * (0.6 + 0.4 * u)) * (rz ? 0.4 : 1);
-          if (!V.add) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = V.ink; ctx.globalAlpha = al * 0.65; ctx.lineWidth = w + 2; ctx.beginPath(); ctx.ellipse(x, y + jy + 1.4, rr * jr, ry * jr, 0, q0, q1); ctx.stroke(); }
-          ctx.globalCompositeOperation = V.add ? 'lighter' : 'source-over'; ctx.strokeStyle = V.add ? deep(col, 0.25) : col; ctx.globalAlpha = al * (V.add ? fxK() : 1); ctx.lineWidth = w;
-          ctx.beginPath(); ctx.ellipse(x, y + jy, rr * jr, ry * jr, 0, q0, q1); ctx.stroke();
+          // (straight chords, not ellipse arcs: the GPU batches lone lines, and each streak's bend is in its five pieces)
+          const ax = x + Math.cos(q0) * rr * jr, ay = y + jy + Math.sin(q0) * ry * jr, bx = x + Math.cos(q1) * rr * jr, by = y + jy + Math.sin(q1) * ry * jr;
+          if (!V.add) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = V.ink; ctx.globalAlpha = al * 0.65; ctx.lineWidth = w + 2; ctx.beginPath(); ctx.moveTo(ax, ay + 1.4); ctx.lineTo(bx, by + 1.4); ctx.stroke(); }
+          ctx.globalCompositeOperation = V.add ? 'lighter' : 'source-over'; ctx.strokeStyle = sCol; ctx.globalAlpha = al * (V.add ? fxK() : 1); ctx.lineWidth = w;
+          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
         }
       }
     }
@@ -2011,7 +2044,7 @@ class Crack {
     switch (this.style) {
       case 'earth': { // the seam: opening fast, a lit near lip; slabs heaving and settling beside it
         const fade = (b) => clamp((this.life - (t - b)) / 0.6, 0, 1);
-        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.lineCap = 'square'; ctx.lineJoin = 'round';
         for (const pass of [-1, 0, 1]) {
           for (let i = 1; i < this.pts.length; i++) {
             const a = this.pts[i - 1], b = this.pts[i], age = t - b.t;
@@ -2032,7 +2065,7 @@ class Crack {
           slab(ctx, s.c, s.inn.map((v) => Math.max(1, v * s.h * lift)), this.sc, f);
         }
         if (!this.ink) { // embers glowing in the fresh seam for its first ~0.4 s
-          ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+          ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'square';
           for (let i = 1; i < this.pts.length; i++) {
             const a = this.pts[i - 1], b = this.pts[i], age = t - b.t, e = 1 - age / 0.45;
             if (age < 0 || e <= 0) continue;

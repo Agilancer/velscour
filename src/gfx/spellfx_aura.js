@@ -97,7 +97,7 @@ function elemRing(ctx, el, C, x, y, R, a, t, w = 1.4) {
     const q = (i / n) * TAU, r = R + (wob ? wob * noise1(q * 2.5 + t * 3, 9) : 0) + (jag && i % n ? rand(-jag, jag) : 0);
     VX[i] = x + Math.cos(q) * r; VY[i] = y + Math.sin(q) * r * ISO;
   }
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.lineCap = broken ? 'square' : 'round'; ctx.lineJoin = 'round';
   const passes = [['source-over', C.ink, w + 2.2, 0.35, 1], ['lighter', deep(C.col, 0.25), w + 2, 0.5 * fxK(), 0], ['lighter', el === 'blood' || el === 'fire' ? C.col : C.hot, w, 0.9, 0]];
   for (const [op, col, lw, al, dy] of passes) {
     ctx.globalCompositeOperation = op; ctx.strokeStyle = col; ctx.lineWidth = lw;
@@ -457,7 +457,7 @@ function streamline(ctx, px, gy, g, t, u1, L, a, front, wMax, A, ink, head) {
     }
     x0 = x; y0 = y; q0 = q;
   }
-  ctx.lineCap = 'round';
+  ctx.lineCap = 'square';
   const seg = (i, dy) => { ctx.beginPath(); ctx.moveTo(SX[i], SY[i] + dy); ctx.lineTo(SX[i + 12], SY[i + 12] + dy); ctx.stroke(); };
   if (ink) { ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = A.ink; for (let i = 0; i < m; i++) { ctx.lineWidth = SW[i] + 1; ctx.globalAlpha = A.ia * SA[i]; seg(i, 1); } }
   ctx.globalCompositeOperation = A === AIRD ? 'source-over' : 'lighter';

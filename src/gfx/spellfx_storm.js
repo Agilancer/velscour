@@ -49,7 +49,7 @@ class SparkSpray {
   }
   draw() {}
   drawCore(ctx) { // the bright head leads (where the spark is now); behind it a short tail thins, cools and fades
-    ctx.lineCap = 'round';
+    ctx.lineCap = 'square';
     for (const p of this.ps) {
       if (p.age >= p.life || p.h.length < 4) continue;
       const k = p.age / p.life, a = k < 0.6 ? 1 : (1 - k) / 0.4, h = p.h, m = h.length / 2 - 1;
@@ -102,7 +102,7 @@ const LINK = (f) => 0.25 + 0.75 * Math.sin(Math.PI * f), SKY = (f) => 0.4 + 0.6 
 /** drawBolt (fxkit) with the trunk's own width profile */
 function drawBoltP(ctx, segs, col, a, w, core, halo, body, prof = SYM) {
   const K = fxK();
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.lineJoin = 'round'; ctx.lineCap = 'square';
   for (const [c, al, ww] of [[col, 0.34 * halo * K, 4.2], [body, 0.9 * K, 1.5], [core, 1, 0.45]]) {
     if (al <= 0) continue;
     ctx.strokeStyle = c; ctx.globalAlpha = a * al;
@@ -123,7 +123,7 @@ function puffs(x, y, z, n, col = '#24263a', size = 9, alpha = 0.45) {
 function boltPath(ctx, p) { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); }
 function underlay(ctx, segs, w, a, prof = null) { // the dark bed under an additive bolt: it reads on a bright floor
   ctx.globalCompositeOperation = 'source-over';
-  ctx.strokeStyle = '#060818'; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = '#060818'; ctx.lineJoin = 'round'; ctx.lineCap = 'square';
   for (const s of segs) {
     ctx.globalAlpha = 0.28 * a * s.w;
     if (prof) strokeProf(ctx, s.p, (f) => w * 2.6 * s.w * prof(f), 5);

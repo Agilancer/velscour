@@ -22,6 +22,7 @@ import { Marks } from './ui/marks.js';
 import { MacrosUI } from './ui/macros.js';
 import { game } from './game/game.js';
 import './gfx/spellfx_all.js'; // the spell effects join their hooks (docs/SPELL_FX.md)
+import { effects } from './gfx/vfx.js';
 import { dropBakes } from './game/render.js';
 import { controls } from './game/controls.js';
 import { initSpectate } from './game/spectate.js';
@@ -39,6 +40,7 @@ function resize() {
   // Apply the pixel budget AFTER adaptive scaling; a minimum 0.75 DPR could otherwise
   // undo the cap on large phones/tablets and silently allocate oversized buffers.
   G.dpr = Math.max(0.5, Math.min(dpr * (G.resScale || 1), Math.sqrt(maxPixels / (G.W * G.H))));
+  G.dprFull = Math.max(0.5, dpr); // (what it is at full resolution: the floor chunks are baked at that, whatever resScale does)
   G.canvas.width = Math.round(G.W * G.dpr);
   G.canvas.height = Math.round(G.H * G.dpr);
   camera.computeZoom();
@@ -177,7 +179,7 @@ function renderTitle(dt) {
 
 // Adaptive resolution: when a device misses its frame budget, trade backing-store
 // pixels for frame rate in 2 s windows, and earn them back after 10 s of headroom.
-// Every change re-bakes the floor chunks at the new size, so a phone hovering near the limits used to see-saw
+// (The floor chunks are baked at full resolution and drawn scaled, so a change re-bakes nothing.) A phone hovering near the limits used to see-saw
 // (down, 10 s later up, down again): each step back up that has to be undone soon after doubles the wait (to 2 min).
 const ar = { t: 0, n: 0, good: 0, need: 5, upAt: -1e9, slow: 0, world: null, calm: 0, trial: null, keep: null };
 function adaptRes(raw) {
@@ -231,6 +233,7 @@ function rasterWatch(raw, ms) {
     return;
   }
   if (rw.calm > 0) { rw.calm -= Math.min(raw, 1 / 30); return; }
+  if (effects.length > 10) { rw.t = rw.n = rw.ms = 0; return; } // a storm of spells is no sign of a lost cache (a trial copies every sprite, mid-fight)
   rw.t += Math.min(raw, 0.25); rw.n++; rw.ms += ms;
   if (rw.t < 2) return;
   const avg = rw.ms / rw.n;

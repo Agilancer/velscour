@@ -4,7 +4,7 @@ import { G } from '../state.js';
 import { camera, isoX, isoY, HW, HH, TW, TH, elevationAt } from '../core/view.js';
 import { makeCanvas, TAU, clamp, rgba, shade, hexToRgb, measureCtx, rasterSprites } from '../core/util.js';
 import { drawDecals, drawEffects, drawParticles, drawTexts, lights, glowSprite, stampDecals, bakedDecals, hasLayer, effects as fxList } from '../gfx/vfx.js';
-import { fxBudget, floorClipReset } from '../gfx/fxkit.js';
+import { flushDistort, fxBudget, floorClipReset } from '../gfx/fxkit.js';
 import { orbitShieldDepth } from '../gfx/lancershields.js';
 import { drawWallTorch, wallTorchRect } from '../gfx/walltorches.js';
 import { drawWallHanging, wallHangingRect } from '../gfx/wallhangings.js';
@@ -631,11 +631,12 @@ function decalStamped(fc, d, px, py) {
   return true;
 }
 function drawFloors(ctx, world, vr, hq) {
-  // The chunks are baked at the camera's zoom. While a cut scene glides it (game/cinema.js sets G.zoomFlux) they're
+  // The chunks are baked at the camera's zoom and full resolution (adaptive resolution, main.js adaptRes, draws them
+  // scaled: re-baking the whole floor in the middle of a fight that was already slow was a stutter of its own). While a cut scene glides it (game/cinema.js sets G.zoomFlux) they're
   // a second set, baked at the nearest of steps 12% apart (else every frame of a zoom bakes them all again) and at most
   // 2.4 device px a world px (a close-up's chunks would be 20-40 MB each on a phone, and the baked art holds 1.5), drawn
   // scaled; the game's own set waits for the scene to end.
-  const zr = camera.zoom * G.dpr, flux = !!G.zoomFlux, z = flux ? Math.min(2.4, 2 ** (Math.round(Math.log2(zr) * 6) / 6)) : zr;
+  const zr = camera.zoom * G.dpr, flux = !!G.zoomFlux, z = flux ? Math.min(2.4, 2 ** (Math.round(Math.log2(zr) * 6) / 6)) : camera.zoom * (G.dprFull || G.dpr);
   const slot = flux ? 'floorChunksFlux' : 'floorChunks';
   const fc = world[slot] && world[slot].z === z ? world[slot] : (world[slot] = { z, map: new Map() });
   world.floorNow = fc;
@@ -1123,6 +1124,7 @@ export function renderWorld(ctx, world) {
   ctx.globalCompositeOperation = 'lighter';
   drawEffects(ctx, 'top');
   ctx.globalCompositeOperation = 'source-over';
+  flushDistort(ctx);
   for (const h of world.hazards) if (h.drawEdge) { h.drawEdge(ctx); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } // a monster's telegraph edge over every hero effect
 
   // ---------------------------------------------------------- screen space

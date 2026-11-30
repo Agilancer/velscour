@@ -1,4 +1,5 @@
 // In-game HUD built on top of the provided skill-bar art.
+import { effects, particles } from '../gfx/vfx.js';
 import { G } from '../state.js';
 import { el, fmt, fmtInt, fmtDmg, escapeHtml, clamp, drawFiltered } from '../core/util.js';
 import { shownDmg, heroDmgLevel } from '../data/depth.js';
@@ -31,7 +32,7 @@ const POTIONS = ['hp', 'mp', 'rejuv', 'fury'];
 const SLOT_MAP = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 'hp', 'mp', 'rejuv', 'fury', 14];
 
 /** [x, y, w, h] of a sprite's non-transparent pixels (monster sheets carry lots of padding), memoised per image. */
-const boxes = new WeakMap();
+const boxes = new WeakMap(), sizeBox = new Map();
 const pct = (v, total) => (v / total) * 100 + '%';
 function opaqueBox(img) {
   let b = boxes.get(img);
@@ -818,10 +819,16 @@ export const HUD = {
     set('tbSub', dead ? 'Slain' : [t.level ? 'Level ' + t.level : '', rank].filter(Boolean).join(' · '), (v) => { $('#tb-sub').textContent = v; });
     if (dead || noPic) return; // keep the last living picture or skip if sprite disabled
     const img = t.spriteImage && t.spriteImage();
-    if (!img || !img.width || (this.tbImg === img && this.tbFor === t)) return;
+    const busy = effects.length > 6 || particles.length > 250;
+    if (!img || !img.width || (this.tbImg === img && this.tbFor === t && !(this.tbRough && !busy))) return;
+    // Reading a sprite's pixels back from the GPU waits for every draw in its queue (300+ ms in a storm of spells): an
+    // unread sprite meanwhile shows in the box of the last one of its size, or whole, and is framed when things calm down.
+    this.tbRough = busy && !boxes.has(img);
     this.tbImg = img; this.tbFor = t;
     const cv = $('#tb-pic'), g = cv.getContext('2d'), S = cv.width, pad = Math.round(S * 0.05);
-    const [bx, by, bw, bh] = opaqueBox(img);
+    const last = sizeBox.get(t.look || t.name) || [], box0 = last[0] === img.width && last[1] === img.height ? last[2] : null;
+    const bx4 = this.tbRough ? box0 || [0, 0, img.width, img.height] : opaqueBox(img), [bx, by, bw, bh] = bx4;
+    if (!this.tbRough) { if (sizeBox.size > 200) sizeBox.clear(); sizeBox.set(t.look || t.name, [img.width, img.height, bx4]); }
     const k = Math.min((S - pad * 2) / bw, (S - pad * 2) / bh);
     const dw = bw * k, dh = bh * k;
     g.clearRect(0, 0, S, S);
