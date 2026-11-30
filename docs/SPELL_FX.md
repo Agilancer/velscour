@@ -509,3 +509,22 @@ Phase 2 is reviewed with real casts: the same 12 skills per family, shot before 
     - Executioner: an empty third frame;
     - the four trap explosions: one shared fireball;
     - Acid Geyser: still glassy.
+- **Polish round (round 5), on the rows still below the critics' bar after round 4.** No critic round was run on it:
+  the user asked to wrap up and merge.
+  - Razor Tornado: steel boomerang blades around an umber funnel.
+  - Acid Geyser: murky, opaque jets with a goo crown.
+  - Spear Rain: a closed telegraph with closing ticks.
+  - Slime Pool: a lit meniscus.
+  - The blood blows each have their own shape (Executioner's vertical chop with a floor gash, Massacre's crossing arcs,
+    Blood Strike's diagonal, Hemorrhage's arterial spurts). The Rogue's blood cuts (`shadowfx.js` CutLine) are dark gashes.
+  - Crow Swarm: a 12-crow flock.
+  - The three gunner fire skills now differ (Burst Fire's slugs, Full Auto's stream, Minigun Fury's hose).
+  - Rot Bolt: murky and lumpy, with flies.
+  - Zen Dash: ink-brush strokes.
+  - Totem Transmute and Spirit Chain: skull-mask wisps.
+  - Viscous Orbs: round orbs.
+  - Smoke: see-through grey-violet with a floor skirt.
+  - Wind buffs: a look per class.
+  - Traps: one explosion per trap (`spellfx_trap_blast.js`), and Sludge Beam, Pestilent Spray and Prism Breath were reworked.
+    The trap worker stopped at a usage limit before its last re-shoot; its code passed the tests.
+  - Next step: run a critic round on the polish sheets (`tools/spellfx_beforeafter.sh`).

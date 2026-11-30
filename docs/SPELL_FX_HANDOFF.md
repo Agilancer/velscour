@@ -10,7 +10,7 @@ This note lets a fresh session pick up the spell-effects work cold.
 |---|---|---|
 | Phase 1: research, 60 new effects, 5 new abilities, spells leave the weapon tip | **Done.** Both critics approved in round 4 (8/10 each). | [#307](https://github.com/Agilancer/velscour/pull/307), [#308](https://github.com/Agilancer/velscour/pull/308) (merged) |
 | Phase 2: better looks for every class's abilities, by visual family | **Done.** Both critics approved in round 4 (8/10 each), after rejecting rounds 1-3 (notes in SPELL_FX.md, "Phase 2 critic rounds"). Brief: `docs/spellfx/CRITIC_BRIEF_P2.md`. | [#310](https://github.com/Agilancer/velscour/pull/310), [#316](https://github.com/Agilancer/velscour/pull/316) and the round 4 PR (merged) |
-| Phase 2b: the families that still drew plain looks (orbits, blinks, chains, traps, corpses, beams and breath cones) | **Built; approved with phase 2 in round 4.** A polish round on the rows still below the critics' bar follows (SPELL_FX.md, round 4). | the round 4 PR |
+| Phase 2b: the families that still drew plain looks (orbits, blinks, chains, traps, corpses, beams and breath cones) | **Built; approved with phase 2 in round 4.** A polish round on the rows still below the critics' bar was merged without its own critic round (SPELL_FX.md, round 5). Next step: run the two critics on fresh sheets of the polished rows. | the round 4 PR |
 
 Phase 2 is split into four families, one file each, all registered in `src/gfx/spellfx_all.js`:
 

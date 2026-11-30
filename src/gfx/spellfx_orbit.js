@@ -3,8 +3,8 @@
 // split by depth so the far half passes behind the hero (a companion drawn just before him) and the near half in front;
 // the pieces sit on contact shadows and light pools on a faint track clipped to the floor; they spiral out on the cast
 // and drift out and dissolve at the end. Per kind: bone dust and chips with a soul glimmer (Bone Storm), warm steel
-// lances with a glint (Lance Barrier), violet ghosts on cyan breath (Totem Transmute), ink smears with one violet rim
-// behind his runeblades (Blades of the Fallen), goo blobs joined by sagging strands that drip (Viscous Orbs), a mala of
+// lances with a glint (Lance Barrier), hollow-eyed violet skull wisps on cyan breath (Totem Transmute), ink smears with one violet rim
+// behind his runeblades (Blades of the Fallen), round wobbling goo orbs with a short smear, joined by sagging strands that drip (Viscous Orbs), a mala of
 // gold beads and small wooden ones on a cord with a saffron tassel (Orbiting Prayer Beads), rolling wheels of fire
 // (Art of the Fire Wheels), and element orbs for the gems' proc. The class-identity orbits (wyrms, shields, rangs,
 // chakrams, hammers, daggers, shuriken, notes, the Astronomer's) keep their own looks.
@@ -14,7 +14,7 @@ import { spawn, screenAngle } from './vfx.js';
 import { drawShape } from './shapes.js';
 import { SKILLS, CLASS_SKILLS } from '../data/skills.js';
 import { glow, hot, star, floorGlow, puffSprite, onFloor, addFx, light, fxN, fxK, noise1, easeOut3, clamp, rand, randi, TAU, isoX, isoY, HW, HH } from './fxkit.js';
-import { PAL, SPIRIT, blinkHook, chainHook } from './spellfx_orbit_links.js';
+import { PAL, SPIRIT, blinkHook, chainHook, wisp } from './spellfx_orbit_links.js';
 
 const PI = Math.PI;
 const NRM = (ctx) => { ctx.globalCompositeOperation = 'source-over'; };
@@ -55,7 +55,7 @@ const KIND = {
   spear: { sheet: true, span: 0.8, w: 7, z: 24, lit: false },
   spirit: { sheet: false, span: 0.85, w: 3.8, z: 26, lit: true },
   blade: { sheet: true, span: 1.0, w: 8, z: 24, lit: false },
-  goo: { sheet: false, span: 0.55, w: 4.2, z: 22, lit: true },
+  goo: { sheet: false, span: 0.2, w: 5.2, z: 22, lit: true },
   wheel: { sheet: false, span: 1.0, w: 4.6, z: 22, lit: true },
   beads: { sheet: false, span: 0.45, w: 3, z: 26, lit: true },
   orb: { sheet: false, span: 0.9, w: 3.4, z: 24, lit: true },
@@ -144,11 +144,12 @@ function smear(ctx, ob, k, C, S, side, a) {
       ctx.strokeStyle = C.alt; ctx.globalAlpha = 0.7 * A; edge(ctx, n, side, (f) => 1.3 * f, 5);
       break;
     }
-    case 'goo': { // a thick wet trail: dark body, a lit lip
-      arcPts(sx, sy, a, span, S.vr, K.z - 1, n, (f) => -(1 - f) * 3);
-      NRM(ctx); ctx.fillStyle = C.ink; ctx.globalAlpha = 0.3 * A; ribbon(ctx, n, side, (f) => prof(f) + 1, false);
-      ctx.fillStyle = C.deep; ctx.globalAlpha = 0.55 * A; ribbon(ctx, n, side, prof, false);
-      ADD(ctx); ctx.strokeStyle = C.col; ctx.globalAlpha = 0.55 * A * fxK(); edge(ctx, n, side, (f) => 1.4 * f, 3, (f) => prof(f) * 0.45);
+    case 'goo': { // a short wet smear, blunt at the back (no thin tail): dark body, a lit lip
+      arcPts(sx, sy, a, span, S.vr, K.z, n, (f) => -(1 - f) * 1.5);
+      const gp = (f) => w0 * (0.55 + 0.45 * Math.sqrt(f));
+      NRM(ctx); ctx.fillStyle = C.ink; ctx.globalAlpha = 0.3 * A; ribbon(ctx, n, side, (f) => gp(f) + 1, false);
+      ctx.fillStyle = C.deep; ctx.globalAlpha = 0.5 * A; ribbon(ctx, n, side, gp, false);
+      ADD(ctx); ctx.strokeStyle = C.col; ctx.globalAlpha = 0.4 * A * fxK(); edge(ctx, n, side, (f) => 1.2 * f, 2, (f) => gp(f) * 0.5);
       break;
     }
     case 'wheel': { // a comet of fire: lumps cooling from white-yellow at the wheel to red, smoke rising off the tail
@@ -209,6 +210,18 @@ function wheel(ctx, X, Y, av, R, t, a, sd) {
   hot(ctx, X, Y, 2.5 * (R / 8), '#ffe6a0', 0.8 * a);
 }
 
+/** a round wobbling orb of goo: a dark outline, a deep body, a lighter core pooled low, a lit lip underneath, one glint */
+function gooOrb(ctx, X, Y, r, t, a, C, sd) {
+  const q = Math.sin(t * 7.5 + sd) * 0.09 + Math.sin(t * 12.3 + sd * 2) * 0.04, rx = r * (1 + q), ry = r * (1 - q * 0.9), oy = q * r * 0.5;
+  ADD(ctx); glow(ctx, X, Y, r * 2.6, C.deep, 0.45 * a);
+  NRM(ctx); ctx.globalAlpha = 0.6 * a; ctx.fillStyle = C.ink; ctx.beginPath(); ctx.ellipse(X, Y + oy + 0.8, rx + 1, ry + 1, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.92 * a; ctx.fillStyle = C.deep; ctx.beginPath(); ctx.ellipse(X, Y + oy, rx, ry, 0, 0, TAU); ctx.fill();
+  ctx.globalAlpha = 0.75 * a; ctx.fillStyle = C.col; ctx.beginPath(); ctx.ellipse(X + rx * 0.05, Y + oy + ry * 0.22, rx * 0.7, ry * 0.62, 0, 0, TAU); ctx.fill(); // light pooled low in the goo
+  ADD(ctx); ctx.strokeStyle = C.alt; ctx.lineWidth = 1; ctx.globalAlpha = 0.55 * a * fxK(); ctx.beginPath(); ctx.ellipse(X, Y + oy, rx - 0.8, ry - 0.8, 0, 0.2 * PI, 0.8 * PI); ctx.stroke(); // the lit lip
+  NRM(ctx); ctx.globalAlpha = 0.85 * a; ctx.fillStyle = C.hot; ctx.beginPath(); ctx.ellipse(X - rx * 0.38, Y + oy - ry * 0.42, Math.max(1, rx * 0.22), Math.max(0.8, ry * 0.14), -0.5, 0, TAU); ctx.fill(); // one wet glint
+  ctx.globalAlpha = 1;
+}
+
 // ---------------------------------------------------------------- one depth pass: the far half (before the hero) or the near half
 const ORD = [];
 function pass(ctx, ob, side) {
@@ -226,6 +239,8 @@ function pass(ctx, ob, side) {
     const X = isoX(x, y), Y = isoY(x, y) - K.z - bob, s = ob.size * S.ps;
     if (k === 'beads') { bead(ctx, X, Y, 4.6 * s, S.A, C, true); if (i === 0) tassel(ctx, X, Y, s, ob.t, S.A); continue; }
     if (k === 'wheel') { wheel(ctx, X, Y, a, 10 * s, ob.t, S.A, i * 2.3); continue; }
+    if (k === 'goo') { gooOrb(ctx, X, Y, 6.2 * s, ob.t, S.A, C, i * 1.9); continue; }
+    if (k === 'spirit') { wisp(ctx, X, Y, screenAngle(a + PI / 2), s, C, ob.t, S.A, i * 1.9); continue; }
     if (k === 'spear' && ((ob.t * 2.2 + i * 0.37) % 1) < 0.07) { ADD(ctx); const q = screenAngle(a + PI / 2); star(ctx, X + Math.cos(q) * 14 * s, Y + Math.sin(q) * 14 * s, 7, '#fff8e8', 0.7 * S.A, 0.4); } // a glint runs down each lance in turn
     NRM(ctx); ctx.globalAlpha = 1;
     const ang = k === 'bone' ? ob.t * 9 + i * 2.1 : screenAngle(a + PI / 2 - (k === 'spear' ? 0.55 : 0)); // bones tumble end over end, lances lean out
@@ -406,7 +421,7 @@ export const DEFS = {
     blink_spirit: {
       name: 'Spirit Blink', cat: 'orbit', cls: 'totem_master', biome: 'frozen', at: [2, 8, 20], focus: [1.6, -0.4],
       desc: 'His own silhouette shreds into the element band by band (lifted for spirits, torn sideways for wind) toward where he goes; a ghostly ribbon of two wound strands leaps between the points (wind: speed lines with dark hairlines and a gust curl); the bands draw in onto him at the arrival.',
-      uses: 'Spirit Walk, Zen Dash, Tempest Dash and any blink without a look of its own (not smoke, lightning, feathers or the wormhole).',
+      uses: 'Spirit Walk, Tempest Dash (Zen Dash: ink-brush sweeps) and any blink without a look of its own (not smoke, lightning, feathers or the wormhole).',
       demo(w, p, foes) { castNamed(p, 'Spirit Walk', foes[1] || foes[0]); },
     },
     chain_spirit: {

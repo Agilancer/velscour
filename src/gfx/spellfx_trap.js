@@ -10,9 +10,10 @@
 import { G } from '../state.js';
 import { spawn, bloodSpray } from './vfx.js';
 import { CLASS_SKILLS } from '../data/skills.js';
-import { glow, hot, star, floorGlow, addFx, light, hitStop, fxN, easeOut3, easeIn, clamp, rand, randi, TAU, isoX, isoY, ISO } from './fxkit.js';
+import { glow, hot, star, ring, floorGlow, addFx, light, hitStop, fxN, easeOut3, easeIn, clamp, rand, randi, TAU, isoX, isoY, ISO } from './fxkit.js';
 import { corpseHook, corpseBlast } from './spellfx_trap_gore.js';
-import { beamTickHook, coneDrawHook, beamDrawHook } from './spellfx_trap_breath.js';
+import { beamTickHook, coneDrawHook, beamDrawHook, emit } from './spellfx_trap_breath.js'; // emit: a light drawn again after the darkness
+import { explosiveTrapBlast, blastTagsBlast, clusterBlast, landmineBlast } from './spellfx_trap_blast.js';
 
 const PI = Math.PI;
 const K = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
@@ -23,18 +24,6 @@ const STEEL = { ink: '#16120e', dark: '#3a342a', body: '#6a6254', lit: '#c4b79c'
 const DUST = ['#8a7a66', '#766854', '#5e5444'];
 const deepAcc = (c) => (c === ACC.ninja ? '#4a2490' : c === ACC.gunner ? '#8a6010' : '#3a7a18');
 const mixA = (c) => (c === ACC.ninja ? '#6a3ab0' : c === ACC.gunner ? '#c8962a' : '#5a8a2e');
-
-// ---------------------------------------------------------------- lights that shine through the dark
-// A trap is drawn on the floor, under the dungeon's darkness; its lights (the class's glow, a mine's light, a fuse) are
-// queued and drawn again on the emissive layer after it, so they read in the darkest rooms.
-const glows = [];
-let glowFx = null, lastEmit = 0;
-function emit(fn) {
-  if (glows.length < 240) glows.push(fn);
-  lastEmit = G.frame || 0;
-  if (!glowFx) glowFx = addFx({ add: true, update() { if ((G.frame || 0) - lastEmit > 30) { glowFx = null; glows.length = 0; return false; } return true; },
-    draw(ctx) { for (const f of glows) { f(ctx); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; } glows.length = 0; } }, 'emissive');
-}
 
 // ---------------------------------------------------------------- the beats every trap shares
 function st(tr) { return tr._s || (tr._s = { seed: rand(1000), rot: rand(TAU), landed: false, armed: false, armT: 0 }); }
@@ -214,16 +203,21 @@ function mineBody(ctx, x, y, z, s, kind, acc, led, prong, a = 1) {
   ctx.fillStyle = '#16181a'; ctx.beginPath(); ctx.ellipse(x, Y - H - 1.2, R * 0.32, R * 0.32 * ISO, 0, 0, TAU); ctx.fill();
   ctx.fillStyle = '#3a3e44'; ctx.beginPath(); ctx.ellipse(x - 0.4, Y - H - 1.6, R * 0.24, R * 0.24 * ISO, 0, 0, TAU); ctx.fill();
   const lx = x, ly = Y - H - 1.6;
-  ctx.fillStyle = led > 0.5 ? acc : '#202018'; ctx.fillRect(lx - 1, ly - 0.8, 2, 1.6);
-  if (led > 0) emit((c) => { c.globalCompositeOperation = 'lighter'; glow(c, lx, ly, 7 + 5 * led, acc, 0.55 * led * a); hot(c, lx, ly, 2.2, acc, 0.95 * led * a); });
+  ctx.fillStyle = '#08080a'; ctx.fillRect(lx - 2, ly - 1.4, 4, 2.8); // the lamp's housing
+  ctx.fillStyle = led > 0.5 ? acc : deepAcc(acc); ctx.fillRect(lx - 1.4, ly - 0.9, 2.8, 1.8);
+  if (led > 0) emit((c) => { c.globalCompositeOperation = 'lighter'; glow(c, lx, ly, 8 + 8 * led, acc, 0.6 * led * a); hot(c, lx, ly, 2.4 + led, acc, 0.95 * led * a); });
   ctx.globalAlpha = 1;
 }
 const mineKind = (tr) => (tr.src && tr.src.classId === 'ranger' ? 'ranger' : 'gunner');
 const mineSize = (tr) => (tr.src && tr.src.classId === 'ranger' ? 1.12 : 1.4);
 function drawMine(ctx, tr) {
   const S = st(tr), t = tr.t, z = beats(tr, 6), x = isoX(tr.x, tr.y), y = isoY(tr.x, tr.y), acc = accOf(tr);
-  const led = !S.armed ? (t > 0.15 && ((t * 12) | 0) % 2 ? 1 : 0) : 0.3 + 0.7 * blip(tr, 1.2, 0.18);
+  const per = 1.1, b = blip(tr, per, 0.22), led = !S.armed ? (t > 0.15 && ((t * 12) | 0) % 2 ? 0.8 : 0) : b > 0 ? 0.55 + 0.45 * b : 0.12; // armed: a hard blink
   armedGlow(ctx, tr, x, y, 22 * mineSize(tr));
+  if (S.armed) { // a faint ring pulsing out across the floor with each blink, in the class's colour
+    const q = ((t - S.armT + (S.seed % per)) % per) / per, R = (8 + 22 * easeOut3(q)) * mineSize(tr);
+    emit((c) => { c.globalCompositeOperation = 'lighter'; ring(c, x, y, R, acc, 0.5 * (1 - q) * Math.min(1, (t - S.armT) / 0.2)); });
+  }
   mineBody(ctx, x, y, z, mineSize(tr), mineKind(tr), acc, led, easeOut3(K(t, 0.15, tr.arm)));
   if (S.armed && ((G.frame || 0) + (S.seed | 0)) % 20 === 0) light(tr.x, tr.y, 0.9, 0.5, 6, acc);
 }
@@ -242,20 +236,25 @@ function pot(ctx, X0, Y0, z, acc, fuse, a = 1, t = 0, k = 1.45) {
   const x = 0, y = 0, Y = -z / k;
   shadow(ctx, x, y, 9, 0.45 * a);
   ctx.globalAlpha = a; ctx.globalCompositeOperation = 'source-over';
-  ctx.fillStyle = '#1e0e06'; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 8.2, 7.4, 0, 0, TAU); ctx.fill(); // the clay belly
-  ctx.fillStyle = '#7a4426'; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 7.2, 6.5, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#4e2814'; ctx.beginPath(); ctx.ellipse(x + 2.2, Y - 5, 5, 5, 0, -0.9, 2.2); ctx.fill(); // the shaded side
-  ctx.fillStyle = '#b8724a'; ctx.beginPath(); ctx.ellipse(x - 2.6, Y - 9, 2.6, 1.8, -0.5, 0, TAU); ctx.fill(); // the glazed light
-  ctx.strokeStyle = '#2a160a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 7, 2.6, 0, 0.15, PI - 0.15); ctx.stroke(); // twine
-  ctx.fillStyle = '#3a1e0e'; ctx.beginPath(); ctx.ellipse(x, Y - 12.6, 3.6, 1.8, 0, 0, TAU); ctx.fill(); // the neck
-  ctx.fillStyle = mixA(acc); ctx.fillRect(x - 3.8, Y - 13, 7.6, 2.2); // the class's cloth round it
-  ctx.fillStyle = '#6a4a2a'; ctx.fillRect(x - 1.4, Y - 15.6, 2.8, 3); // the stopper
+  // a cast-iron bomb pot: a black iron belly, a riveted band, a lit rim on the top-left, a collar and plug
+  ctx.fillStyle = '#060608'; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 8.4, 7.4, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#26282e'; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 7.4, 6.5, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#131418'; ctx.beginPath(); ctx.ellipse(x + 2, Y - 5, 5.2, 5, 0, -0.9, 2.2); ctx.fill(); // the shaded side
+  ctx.strokeStyle = '#5c626e'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.ellipse(x, Y - 6.5, 6.6, 5.8, 0, PI * 1.05, PI * 1.55); ctx.stroke(); // the lit rim
+  ctx.fillStyle = '#9aa2ae'; ctx.fillRect(x - 3.8, Y - 10.2, 1.4, 1.1); // a hard glint
+  ctx.strokeStyle = '#0c0c0e'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.ellipse(x, Y - 6, 7.3, 2.4, 0, 0.05, PI - 0.05); ctx.stroke(); // the band
+  ctx.strokeStyle = '#4a4e58'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.ellipse(x, Y - 6.6, 7.2, 2.4, 0, 0.25, PI - 0.25); ctx.stroke();
+  ctx.fillStyle = '#7a808a'; for (let i = 0; i < 5; i++) { const f = 0.35 + i * 0.6; ctx.fillRect(x + Math.cos(f) * 7 - 0.6, Y - 6 + Math.sin(f) * 2.3 - 0.6, 1.2, 1.2); } // its rivets
+  ctx.fillStyle = mixA(acc); ctx.globalAlpha = 0.75 * a; ctx.fillRect(x + 1.5, Y - 4.6, 1.2, 3.4); ctx.fillRect(x + 3.4, Y - 4.4, 1.2, 3); ctx.globalAlpha = a; // the class's tally marks
+  ctx.fillStyle = '#0c0c0e'; ctx.beginPath(); ctx.ellipse(x, Y - 12.4, 3.4, 1.7, 0, 0, TAU); ctx.fill(); // the collar
+  ctx.fillStyle = '#3a3e46'; ctx.beginPath(); ctx.ellipse(x - 0.3, Y - 12.9, 2.6, 1.2, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#1a1b20'; ctx.fillRect(x - 1.2, Y - 15.4, 2.4, 2.8); // the plug
   const fx = x + 3.6, fy = Y - 20; // the fuse, curling up out of the stopper
   ctx.strokeStyle = '#1a1008'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x, Y - 15.4); ctx.quadraticCurveTo(x - 1.5, Y - 20, fx, fy); ctx.stroke();
   ctx.strokeStyle = '#8a7050'; ctx.lineWidth = 0.7; ctx.stroke();
   if (fuse > 0) { // the ember on its tip, fizzing
     const f = 0.7 + 0.3 * Math.sin(t * 37) * Math.sin(t * 23), wx = X0 + fx * k, wy = Y0 + fy * k;
-    emit((c) => { c.globalCompositeOperation = 'lighter'; glow(c, wx, wy, 8 * fuse, '#ff8a28', 0.45 * f * a); hot(c, wx, wy, 2.6 * fuse, '#ffe2a0', 0.95 * f * a); });
+    emit((c) => { c.globalCompositeOperation = 'lighter'; glow(c, wx, wy, 11 * fuse, '#ff8a28', 0.55 * f * a); hot(c, wx, wy, 3 * fuse, '#ffe8b0', f * a); });
   }
   ctx.restore(); ctx.globalAlpha = 1;
   return [X0 + fx * k, Y0 + fy * k];
@@ -328,7 +327,7 @@ function fireSpring(tr) {
   for (let i = 0; i < fxN(ninja ? 12 : 10); i++) {
     const a = rand(TAU), s = ninja ? rand(1, 3) : rand(2.5, 5.5);
     if (ninja) spawn({ type: 'flake', x: tr.x, y: tr.y, z: 6, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(60, 140), g: 50, drag: 1.4, life: rand(0.9, 1.5), size: rand(2, 3.2), long: 1.3, rot: rand(TAU), vr: rand(-10, 10), ramp: ['#fff4d0', '#ffc060', '#e06018', '#5a2a14', '#2a1a10'] });
-    else spawn({ type: 'flake', x: tr.x, y: tr.y, z: 8, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(90, 220), g: 440, drag: 0.7, life: rand(0.5, 0.8), size: rand(1.8, 2.8), long: 1.1, rot: rand(TAU), vr: rand(-16, 16), ramp: i % 4 ? ['#b8724a', '#7a4426', '#4e2814'] : [mixA(accOf(tr)), mixA(accOf(tr)), '#2a1a10'] });
+    else spawn({ type: 'flake', x: tr.x, y: tr.y, z: 8, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(90, 220), g: 440, drag: 0.7, life: rand(0.5, 0.8), size: rand(1.8, 2.8), long: 1.1, rot: rand(TAU), vr: rand(-16, 16), ramp: i % 3 ? ['#7a808a', '#3a3e46', '#16171b'] : ['#ffd080', '#c0581c', '#26282e'] }); // iron shards, some red-hot
   }
 }
 
@@ -415,6 +414,10 @@ export const DEFS = {
   },
   skill: {
     'necromancer:Corpse Explosion': { blast: corpseBlast },
+    'ranger:Explosive Trap': { blast: explosiveTrapBlast },
+    'ninja:Blast Tags': { blast: blastTagsBlast },
+    'ranger:Cluster Minefield': { blast: clusterBlast },
+    'gunner:Landmine': { blast: landmineBlast },
     'carrion_witch:Corpse Burst': { blast: corpseBlast },
   },
   hooks: { trap: [trapHook], trapSpring: [springHook], corpse: [corpseHook], beamTick: [beamTickHook], coneDraw: [coneDrawHook], beamDraw: [beamDrawHook] },

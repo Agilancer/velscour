@@ -12,13 +12,15 @@
 // stretched), speed lines, a scuff and dust at the push-off and a skid at the stop; a leap lands like a small quake: a crack burst under
 // the feet, a ragged dust front out to its blast radius, floor chunks kicked up (plus the blast hooks' ground slam).
 import { G } from '../state.js';
-import { spawn, elem, addEffect } from './vfx.js';
+import { spawn, elem, addEffect, effects } from './vfx.js';
+import { CutLine } from './shadowfx.js';
 import { camera } from '../core/view.js';
 import { castOrigin } from './heldart.js';
 import { SKILLS } from '../data/skills.js';
 import { castSkill } from '../game/skillrun.js';
 import { coneTargets } from '../game/hazards.js';
 import { groundSlam } from './spellfx_fire.js';
+import { FloorWound, dripInto, HitFlash, Spurts, Leech } from './spellfx_melee_blood.js';
 import { spriteCanvas, frozen } from '../core/util.js';
 import {
   glow, hot, star, ring, streak, floorGlow, addFx, light, deep, mixHex, rand, randi, clamp, TAU, isoX, isoY, HW, HH, ISO, R2PX, fxN, fxK,
@@ -210,6 +212,7 @@ class Smear {
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = gA; ctx.fillStyle = arcGrad(ctx, ga, gb, '#240005', [[0, 0], [0.35, 0.55], [1, 0.8]]); crescent(ctx, ga, gb, gr, gth, sd + 5, full, false, m); ctx.fill();
       ctx.globalAlpha = gA; ctx.fillStyle = arcGrad(ctx, ga, gb, '#9a0e1c', [[0, 0], [0.45, 0.6], [1, 0.95]]); crescent(ctx, ga, gb, gr, 2.2 / this.px, sd + 6, full, false, m); ctx.fill(); // its dull crimson lip (dark floors)
+      if (P.ghostLit) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = gA * 0.7 * fxK(); ctx.fillStyle = arcGrad(ctx, ga, gb, P.ghostLit, [[0, 0], [0.5, 0.45], [1, 0.8]]); crescent(ctx, ga, gb, gr, 3.5 / this.px, sd + 6, full, false, m); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
     }
     if (!main) { ctx.restore(); return; }
     const g = this.grads(ctx, ta, ha);
@@ -219,11 +222,11 @@ class Smear {
       ctx.fillStyle = g.bed; cr(1, th * 0.4, sd + 1); ctx.fill();
       at(0);
       ctx.fillStyle = g.body; cr(1, th, sd); ctx.fill();
-      ctx.fillStyle = g.mid; cr(1, Math.min(th * 0.22, 9 / px), sd + 4); ctx.fill();
+      ctx.fillStyle = g.mid; cr(1, Math.min(th * (P.midW ? 0.4 : 0.22), (P.midW || 9) / px), sd + 4); ctx.fill();
       ctx.fillStyle = g.lines; crescent(ctx, ta + (ha - ta) * 0.3, ha, 1 - th * 0.55, 0.018, sd + 3, prof, false, m); ctx.fill();
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = al * fxK();
-      ctx.fillStyle = g.edge; cr(1, Math.min(th * 0.2, 2 / px), sd + 1, full); ctx.fill();
-      ctx.fillStyle = g.hot; cr(1.004, Math.min(th * 0.1, 0.9 / px), sd + 2, prof, ta + (ha - ta) * 0.45); ctx.fill();
+      ctx.fillStyle = g.edge; cr(1, Math.min(th * 0.2, (P.edgeW || 2) / px), sd + 1, full); ctx.fill();
+      ctx.fillStyle = g.hot; cr(1.004, Math.min(th * 0.1, (P.hotW || 0.9) / px), sd + 2, prof, ta + (ha - ta) * (P.hotW ? 0.3 : 0.45)); ctx.fill();
       ctx.restore();
       return;
     }
@@ -293,9 +296,15 @@ class Impact {
     } else {
       const grow = easeOut3(Math.min(1, t / 0.035)), L = this.len, ca = Math.cos(this.cut), sa = Math.sin(this.cut);
       const x0 = cx - (ca * L) / 2, y0 = cy - (sa * L) / 2, x1 = x0 + ca * L * grow, y1 = y0 + sa * L * grow, w = this.w * (0.45 + 0.55 * fade);
-      sliver(ctx, x0, y0 + 1, x1, y1 + 1, w * 1.4, 'source-over', this.P.dark, 0.45 * fade);
-      sliver(ctx, x0, y0, x1, y1, w * 2.2, this.P.ink ? 'source-over' : 'lighter', this.P.deep, (this.P.ink ? 0.6 : 0.5 * fxK()) * fade);
-      sliver(ctx, x0, y0, x1, y1, w * 0.75, 'lighter', this.P.edge, 0.95 * fade * fxK());
+      if (this.P.blood) { // a dark wet cut, lit only by a short specular tick for a few frames (never a neon line)
+        sliver(ctx, x0, y0 + 1, x1, y1 + 1, w * 1.7, 'source-over', '#160002', 0.6 * fade);
+        sliver(ctx, x0, y0, x1, y1, w * 1.1, 'source-over', '#7a0a16', 0.85 * fade);
+        if (t < 0.08) sliver(ctx, x0 + (x1 - x0) * 0.35, y0 + (y1 - y0) * 0.35 - 0.5, x0 + (x1 - x0) * 0.62, y0 + (y1 - y0) * 0.62 - 0.5, w * 0.35, 'lighter', '#ff3040', 0.9 * (1 - t / 0.08) * fxK());
+      } else {
+        sliver(ctx, x0, y0 + 1, x1, y1 + 1, w * 1.4, 'source-over', this.P.dark, 0.45 * fade);
+        sliver(ctx, x0, y0, x1, y1, w * 2.2, this.P.ink ? 'source-over' : 'lighter', this.P.deep, (this.P.ink ? 0.6 : 0.5 * fxK()) * fade);
+        sliver(ctx, x0, y0, x1, y1, w * 0.75, 'lighter', this.P.edge, 0.95 * fade * fxK());
+      }
     }
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   }
@@ -963,6 +972,56 @@ function thrust(p, a, range, P, k, side, lance, n, i) {
   contacts(p, a, range, 0.7, P, k, { delay: 0.045, cut: sAng(a) + side * 0.25, dir: a });
 }
 
+// ---------------------------------------------------------------- the blood blows, each its own shape
+// Executioner a heavy vertical chop into the floor (a gash and a fan of splatter left there, drops still falling);
+// Massacre a wide flurry of thin crossing arcs; Blood Strike the Death Knight's heavy diagonal, a long crimson after-image
+// and the leech drawn back into him; Hemorrhage a quick flick and arterial spurts out of each foe.
+const firstFoes = (p, a, range, arc, max = 2) => (p.world ? coneTargets(p.world, p.team, p.x, p.y, a, range + 0.25, arc / 2).filter((c) => !c.dead).slice(0, max) : []);
+function bloodPal(id, o) { return PALS[id] || (PALS[id] = { ...palOf('blood'), ...o }); }
+function chop(p, a, range, k, side) {
+  const P = bloodPal('exe', { edge: '#ff6070', core: '#ffe0e8', edgeW: 3.5, hotW: 1.6, midW: 13, ghostLit: '#a00c1a' });
+  const r = range * 0.84, a0 = 2.3, a1 = -0.85, z = 40, rz = 66, sweep = 0.1;
+  smear({ p, a, r, a0, a1, vert: true, rz, side, z, pal: P, k: k * 1.15, th: 0.62, sweep, hold: 0.07, fade: 0.2, span: 1, pf: heavy, ghost: 0.75, ...pivot(p, a, 0.3) });
+  const cu = Math.cos(a1) * r, sv = Math.sin(a1) * r * 0.35 * side, w = p.world;
+  const hx = p.x + Math.cos(a) * cu - Math.sin(a) * sv, hy = p.y + Math.sin(a) * cu + Math.cos(a) * sv;
+  contacts(p, a, range, 1.3, P, k, { delay: sweep * 0.85, cut: Math.PI / 2 + side * 0.2, dir: a, up: 1.4, stop: 0.045 });
+  after(sweep * 0.85, () => {
+    for (const c of firstFoes(p, a, range, 1.3)) addFx(new HitFlash(c, clamp(bodyH(c) * 0.5, 12, 60), clamp(bodyH(c) * 0.32, 8, 22), 1, sAng(a) + Math.PI / 2));
+    if (!w || !w.map.isFloor(hx, hy)) return;
+    const gx = hx - Math.cos(a) * 0.22, gy = hy - Math.sin(a) * 0.22, wd = addFx(new FloorWound(gx, gy, a, Math.min(1.25, k)), 'ground');
+    dripInto(wd, gx - Math.cos(a) * 0.25, gy - Math.sin(a) * 0.25, 44, 12, 0.45);
+    chips(hx, hy, 5); light(hx, hy, 1.8, 0.45, 6, '#a00c1a'); camera.shake(3 + k);
+  });
+}
+function flurry(p, a, range, arc, k, side, i, fin) { // Massacre: thin arcs crossing, a flat sweep then a down-cut, lit after-images
+  const P = bloodPal('mas', { ghostLit: '#b00c1c', edgeW: 2.5 }), sweep = 0.07, aa = a + (fin ? 0 : rand(-0.12, 0.12)), down = i % 2 === 1;
+  if (down) { // a slanting down-cut across the last sweep
+    const a0 = 2.1, a1 = -0.7;
+    smear({ p, a: aa, r: range * 0.92 * (fin ? 1.1 : 1), a0, a1, vert: true, rz: 50, side: -side, z: 34, pal: P, k, th: fin ? 0.5 : 0.34, sweep, hold: 0.05, fade: 0.15, span: 1, pf: full, ghost: fin ? 0.65 : 0.45, ...pivot(p, a, 0.3) });
+    contacts(p, a, range, arc, P, k, { delay: sweep * 0.8, cut: Math.PI / 2 - side * 0.5, dir: a, stop: fin ? 0.03 : 0 });
+    return;
+  }
+  const h = Math.min(Math.PI * 0.96, arc / 2 + 0.4), r = range * (1.0 + 0.06 * (i % 3)) * (fin ? 1.1 : 1);
+  smear({ p, a: aa, r, a0: side * h, a1: -side * h, pal: P, k, sweep, hold: 0.05, fade: fin ? 0.18 : 0.15, z: weaponZ(p, a), T: side * 26, th: fin ? 0.5 : 0.32, span: 0.95, pf: full, ...pivot(p, a), ghost: fin ? 0.65 : 0.45 });
+  contacts(p, a, range, arc, P, k, { a0: side * h, a1: -side * h, sweep, slant: side * 0.3, stop: fin ? 0.03 : 0 });
+}
+function diag(p, a, range, arc, k, side) { // Blood Strike: the Death Knight's heavy diagonal, a long crimson after-image, the leech
+  const P = bloodPal('dk', { edgeW: 3, hotW: 1.2, midW: 12, ghostLit: '#c01020' }), h = Math.min(Math.PI * 0.9, arc / 2 + 0.1), r = range * 1.08, sweep = 0.09;
+  smear({ p, a, r, a0: side * h, a1: -side * h, pal: P, k: k * 1.1, sweep, hold: 0.07, fade: 0.18, z: weaponZ(p, a) + 6, T: side * 40, th: 0.74, span: 0.95, pf: full, ...pivot(p, a), ghost: 0.85 });
+  contacts(p, a, range, arc, P, k, { a0: side * h, a1: -side * h, sweep, slant: side * 0.55, stop: 0.03 });
+  after(sweep * 0.8, () => { for (const c of firstFoes(p, a, range, arc, 3)) addFx(new Leech(c, p, clamp(bodyH(c) * 0.5, 12, 60))); });
+}
+function hemorrhage(p, a, range, arc, k, side) { // a quick flick of the dagger; the foes it opens spurt
+  const P = palOf('blood');
+  smear({ p, a, r: range * 0.78, a0: side * 0.9, a1: -side * 0.9, pal: P, k: k * 0.8, sweep: 0.055, hold: 0.025, fade: 0.08, z: weaponZ(p, a), T: side * 10, th: 0.3, span: 0.9, pf: full, ...pivot(p, a) });
+  const foes = firstFoes(p, a, range, arc, 3);
+  for (let j = effects.length - 1, n = 0; j >= 0 && n < 12; j--, n++) { // her class's straight cut line on this hit: the spurts replace it
+    const e = effects[j];
+    if (e instanceof CutLine && e.t === 0 && foes.some((c) => c.x === e.x && c.y === e.y)) e.dur = e.t = -1;
+  }
+  after(0.03, () => { for (const c of foes) addFx(new Spurts(c, p, clamp(bodyH(c) * 0.55, 24, 60), k)); });
+}
+
 /** every melee strike of the hero's skills (skillrun.js 'melee'): true = drawn here */
 function meleeHook(p, a, range, arc, fx, E, i, sk, el) {
   if (!isHero(p) || !sk || sk.classId === 'arcane_sorcerer') return false;
@@ -970,6 +1029,13 @@ function meleeHook(p, a, range, arc, fx, E, i, sk, el) {
   const fin = n > 1 && i === n - 1, k = n === 1 ? 1 : fin ? 1.2 : 0.95 - 0.2 * (i / (n - 1)), side = weaponSide(p, a) * (i % 2 ? -1 : 1);
   const big = !!(m.cd || (m.dmg || 0) >= 2);
   if (cls === 'ninja' && m.nin) { contacts(p, a, range, arc, P, k, { delay: 0.05, slant: side * 0.3 }); return true; } // his katana's own crescents (game/ninja.js)
+  if (el === 'blood') {
+    const id = cls + ':' + sk.name;
+    if (id === 'barbarian:Executioner') { chop(p, a, range, k, side); return true; }
+    if (id === 'barbarian:Massacre') { flurry(p, a, range, arc, k, side, i, fin); return true; }
+    if (id === 'death_knight:Blood Strike') { diag(p, a, range, arc, k, side); return true; }
+    if (id === 'rogue:Hemorrhage') { hemorrhage(p, a, range, arc, k, side); return true; }
+  }
   switch (fx) {
     case 'smash':
       if (cls === 'slime_lord') slam(p, a, range, P, k);
@@ -1194,6 +1260,18 @@ export const DEFS = {
       desc: 'A dust ring, grit and rising lines at take-off; in the air a tapered ribbon through his body\'s past spots and three rim after-images in the class tint; on landing a crack burst opens under his feet (seams hot in the class tint for a moment, then dark), a ragged dust front rolls out to the blast radius (clipped to the floor), floor chunks are kicked up high with shadows, dust billows, a beat of hit-stop and a bump; the blast hooks add their own ground slam.',
       uses: 'Every hero leap (Leap Attack, Falling Sword, Valiant Leap, Fiery Ascent, Dragon Leap, Stage Dive, Bounce...); the Dragoon\'s leaps keep their lances (take-off dust only).',
       demo(w, p, foes) { for (const c of foes) c.spawnT = 9; cast(p, 'barbarian', 'Leap Attack', foes[1].x, foes[1].y); },
+    },
+    melee_chop: {
+      name: 'Executioner\'s Chop', cat: 'melee', biome: 'catacombs', cls: 'barbarian', at: [4, 9, 26], focus: [0.8, -0.3],
+      desc: 'A blood blow standing up: a heavy vertical crescent from overhead to the floor, a near-black crimson body with a 3-4 px white-pink hot edge; where it bites a small crimson flash (two frames) and a beat of hit-stop; then a ragged gash cut into the floor along the blow, a fan of splatter thrown ahead of it, and drops shaken off the blade still pattering into it for half a second; it lingers ~2 s, drying darker.',
+      uses: 'Executioner (Barbarian). The other blood blows each have their own shape: Massacre a flurry of thin crossing arcs with lit after-images, Blood Strike the Death Knight\'s heavy diagonal and leech, Hemorrhage arterial spurts.',
+      demo: swingDemo('barbarian', 'Executioner'),
+    },
+    melee_spurt: {
+      name: 'Arterial Spurts', cat: 'melee', biome: 'cathedral', cls: 'rogue', at: [6, 16, 34], focus: [1.2, -0.3],
+      desc: 'A quick dagger flick, then from a wound on the foe\'s near side three jets pulse three times, each weaker: ballistic streams of near-black blood (#5a0008) with a crimson inner band and a 1 px #ff3040 specular tick while young, breaking into drops that land as splats and soak away.',
+      uses: 'Hemorrhage (Rogue).',
+      demo: swingDemo('rogue', 'Hemorrhage'),
     },
   },
   hooks: { melee: [meleeHook], dashTick: [dashTick], dashHit: [dashHit], leapTick: [leapTick] },
