@@ -14,6 +14,24 @@ Contents
 
 ---
 
+## December 1, 2026: high-resolution held weapons, from Hollowbound (branch `claude/jolly-meitner-mc9x70`)
+
+The user asked to pull Hollowbound's new high-resolution weapon models (its PR #41, `feat/held-hd`): Velscour's own 39 held
+sets x 50 three.js designs rendered at 4x in the pixel bake's pose, light and frame. Done:
+- `assets/sprites/held/hd/` copied as is (6 sheets a set, art WebP + region mask PNG, `index.json`; 8 MB).
+- `tools/heldhd_bake.js`: Hollowbound's `tools/heldhd/bake.mjs` ported (serves this repo, playwright, `python3`; three.js
+  from jsDelivr or `THREE_DIR`). Re-baking swords and holyshields here gave the same layout and pixels within ~1/255, so
+  the files match Velscour's current models.
+- `src/gfx/heldart.js`: on a hero image from the high-res art (`heroLook` marks it `_hd`), `heldHero` draws each piece's
+  4x sprite (recoloured by finish and element through its mask; the behind-the-body hilt cut and the contact shadow too),
+  and the pixel sprite until that sheet has loaded. The pixel art is unchanged.
+- Tests: `hires.js all` gains the held check (every set and design lines up with its pixel sprite; the composite is
+  finer than an art px with the setting on and pixel-sharp off), `heldgear.js all`; `flow.js` fails "expected town at
+  depth 1" after death, as it does on `main` without this change.
+- Open: the hero frame stays 192 rows, so the longest greatswords (only in previews: the DK's sword flies), bows and
+  quivers lose a few rows of tip on the tallest armors, as the pixel ones already did (Hollowbound grew its frame to 204).
+  Icons, ground drops and the DK's free sword still use the pixel sprites.
+
 ## November 30, 2026: Collection 06 player equipment (branch `feat/nocturne-equipment`)
 
 The user supplied 324 armors and 324 helmets (all classes but the Wizard): low and high res, wired in as items, every trace

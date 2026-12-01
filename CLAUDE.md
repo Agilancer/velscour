@@ -118,6 +118,7 @@ node tools/tests/herolook.js all death_knight 8      # every armor/helmet/finish
 node tools/tests/heldgear.js [classes|all]         # held weapons/off-hands in play: every rarity, both facings, settings toggles, bag icons, ground drops
 node tools/tests/rogue_daggers.js                  # the Rogue's reverse-grip daggers: pommel above the fist, blades down to her back, the left one behind her
 node tools/weapons3d_bake.js [sets,..|all]         # the game's held gear: 35 sets x 50 procedural designs (tools/weapons3d*.js) -> assets/sprites/held/ (sprites, palette masks, icons, sockets/effect points; lossless WebP via Pillow)
+node tools/heldhd_bake.js [sets,..|all]           # the same held gear at 4x for Settings > High-resolution player sprites -> assets/sprites/held/hd/ (THREE_DIR=<three@0.170.0 npm package> offline; ~20 s a set)
 node tools/weapons3d_shots.js [classes|all] [seed] # review sheets: per class random heroes holding each rarity's designs with effects, art-review/weapons/
 node tools/handheld3d_bake.js [N,..|all|classes]   # the held-gear rig's fitting sheets (tools/handheld3d.js, tools/handheld3d_kits.js): the Paladin attempts, every class's kit, art-review/handheld/
 node tools/tests/walls.js walls catacombs,frozen  # screenshot wall runs/corners in those biomes (docs/ART.md)
@@ -299,7 +300,7 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   picked by `heldSetOf(base, slot, class)` (`src/data/held.js`) and the design by the item's `look` (`heldLook`);
   `src/gfx/heldart.js` lays the piece in the worn armor's fist on the hero image (so it mirrors with facing), recolours
   metal/trim/grip by the look's PALETTES finish and glow by the item's element, and draws gem dots and rarity effects
-  (`src/gfx/heldfx.js`). Settings `heldGear` / `heldFx`.
+  (`src/gfx/heldfx.js`). Settings `heldGear` / `heldFx`. With `hiResHero` on, `heldHero` lays in each piece's 4x rendering instead (`assets/sprites/held/hd/<set>_<rarity>.webp` + region mask `.png`, `hd/index.json`; `tools/heldhd_bake.js`, first made for Hollowbound): re-run it for any set you re-bake with `weapons3d_bake.js`; `hires.js` checks every design lines up with its pixel sprite.
   The Death Knight's 50 greatswords are each a unique build (`tools/weapons3d_greatswords.js`: within a rarity no blade or
   guard repeats, and no two of the 50 share blade + guard + pommel), baked with a whole upright sprite (`heldFree`) and
   one three.js JSON model per design (`assets/models/held/greatswords/NN.json`, `src/gfx/heldmodel3d.js`). They are his

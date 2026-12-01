@@ -47,6 +47,57 @@ const CLASSES = arg === 'all' ? ALL_CLASSES : arg.split(',');
     console.log(cls.padEnd(18), r.n, 'armors', r.h, 'helms', 'worst overlap', r.worst.toFixed(3), r.worstH.toFixed(3), r.issues.length ? r.issues.slice(0, 5) : 'ok');
     if (r.issues.length) failed = true;
   }
+  { // held gear at 4x (assets/sprites/held/hd, tools/heldhd_bake.js): every set and design, lined up with its pixel sprite
+    const r = await page.evaluate(async () => {
+      const B = '/assets/sprites/held/', idx = await (await fetch(B + 'hd/index.json')).json(), names = Object.keys((await (await fetch(B + 'index.json')).json()).sets), bad = [], out = [];
+      const bmp = async (u) => createImageBitmap(await (await fetch(u)).blob());
+      for (const n of names) if (!idx.sets[n]) bad.push(n + ': no high-res sheets');
+      for (const [set, at] of Object.entries(idx.sets)) {
+        const meta = await (await fetch(B + set + '.json')).json(), lo = await bmp(B + set + '.webp'), sheets = [];
+        if (at.length !== meta.designs.length) bad.push(`${set}: ${at.length} high-res designs, ${meta.designs.length} pixel`);
+        for (let k = 0; k < 6; k++) { const s = await bmp(`${B}hd/${set}_${k}.webp`), m = await bmp(`${B}hd/${set}_${k}.png`); sheets.push(s); if (m.width !== s.width || m.height !== s.height) bad.push(`${set}_${k}: mask size`); }
+        let sum = 0, worst = 1, wi = 0;
+        for (let i = 0; i < meta.designs.length; i++) {
+          const d = meta.designs[i], [x, y, w, h, ox, oy] = at[i], W = d.size[0] + 2, H = d.size[1] + 2, g = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high';
+          const al = (f, min) => { g.clearRect(0, 0, W, H); f(); const p = g.getImageData(0, 0, W, H).data; return Array.from({ length: W * H }, (_, k) => p[k * 4 + 3] > min); };
+          const a = al(() => g.drawImage(lo, ...d.held, 1, 1, d.size[0], d.size[1]), 127), b = al(() => g.drawImage(sheets[d.rarity], x, y, w, h, 1 + ox, 1 + oy, w / 4, h / 4), 60);
+          let n = 0, u = 0; for (let k = 0; k < a.length; k++) { if (a[k] && b[k]) n++; if (a[k] || b[k]) u++; }
+          const v = n / u; sum += v; if (v < worst) { worst = v; wi = i; }
+          if (v < 0.6 && set + i !== 'holyshields27') bad.push(`${set} ${i} ${d.name}: ${v.toFixed(2)}`); // (that buckler's quarters fly off it in the pixel art; the bake cuts them to the rim)
+        }
+        out.push(`${set} ${(sum / meta.designs.length).toFixed(2)} (${worst.toFixed(2)} #${wi})`);
+      }
+      // the hero holds them: the composite switches to them with the setting, and back
+      const { G, game } = window.VELSCOUR, ga = await import('/src/core/gearart.js'), ha = await import('/src/gfx/heldart.js'), { rollItem } = await import('/src/data/items.js');
+      await game.newChar('paladin', 'HeldHD'); await game.loadClassPack('paladin');
+      const roll = (slot) => { for (let i = 0; i < 4000; i++) { const it = rollItem(80, { rarity: 4, slot }); if (it && it.slot === slot) return it; } };
+      const eq = { body: G.char.equip.body, weapon: roll('weapon'), offhand: roll('offhand') };
+      const comp = async (on) => { G.settings.hiResHero = on; if (on) await ga.hiResReady('paladin', eq.body, null); const base = ga.heroLook('paladin', eq.body, null, null, new Map()); let h = null;
+        for (let t = 0; t < 60; t++) { h = ha.heldHero(base, 'paladin', eq); await new Promise((r) => setTimeout(r, 50)); } // (each call starts what is still to load)
+        return { base, h }; };
+      const lo = await comp(false), hi = await comp(true);
+      // where the gear changed the image: share of its 4x4 cells (one art px) that are not one flat colour (pixel art: none)
+      const px = (img) => { const c = new OffscreenCanvas(img.width, img.height).getContext('2d'); c.drawImage(img, 0, 0); return c.getImageData(0, 0, img.width, img.height).data; };
+      const fine = ({ base, h }) => {
+        const a = px(base), b = px(h.img), w = base.width; let n = 0, f = 0;
+        for (let y = 0; y < base.height; y += 4) for (let x = 0; x < w; x += 4) {
+          let all = true, flat = true; const o = (y * w + x) * 4;
+          for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) { const i = ((y + v) * w + x + u) * 4; if (a[i] === b[i] && a[i + 1] === b[i + 1] && a[i + 2] === b[i + 2] && a[i + 3] === b[i + 3]) all = false; if (b[i] !== b[o] || b[i + 1] !== b[o + 1] || b[i + 2] !== b[o + 2] || b[i + 3] !== b[o + 3]) flat = false; }
+          if (all) { n++; if (!flat) f++; }
+        }
+        return n ? f / n : 0;
+      };
+      if (!hi.base._hd) bad.push('the high-res hero image is not marked _hd'); if (lo.base._hd) bad.push('the pixel hero image is marked _hd');
+      const gain = fine(hi), gain0 = fine(lo);
+      if (gain < 0.5) bad.push(`only ${(gain * 100).toFixed(0)}% of the high-res hero's held gear is finer than an art px: still the pixel sprites?`);
+      if (gain0 > 0.02) bad.push(`${(gain0 * 100).toFixed(0)}% of the pixel hero's held gear is finer than an art px`);
+      G.settings.hiResHero = false;
+      return { out, bad, gain, gain0 };
+    });
+    console.log('held pieces, overlap with the pixel art: mean (worst)\n  ' + r.out.join(', '));
+    console.log('held gear finer than an art px: hd', r.gain.toFixed(2), 'pixel', r.gain0.toFixed(2), r.bad.length ? r.bad.slice(0, 12) : 'ok');
+    if (r.bad.length) failed = true;
+  }
   if (SHOTS) { // in town: the same hero in both, zoomed; then a Magitek armor
     for (const cls of CLASSES.slice(0, 2)) {
       await page.evaluate(async (cls) => {

@@ -363,11 +363,11 @@ async function itemsSec() {
 async function weapons() {
   section('weapons', 'Held Weapons', 'Every weapon and off-hand in a hero\'s fist: 35 sets of 50 three.js designs baked to sprites and textured from the material library, the Death Knight\'s greatsword models, and the painted Paladin pack.');
   const idx = json('assets/sprites/held/index.json');
-  let g = group('3D held sets', { note: 'Baked by tools/weapons3d_bake.js; 10 Common to 6 Mythic designs per set, recoloured in play by finish and element.', cmd: 'node tools/weapons3d_bake.js all', v: 'tools/weapons3d.html', code: 'tools/weapons3d.js src/gfx/heldart.js src/data/held.js', dir: 'assets/source/materials', doc: 'CLAUDE.md' });
+  let g = group('3D held sets', { note: 'Baked by tools/weapons3d_bake.js; 10 Common to 6 Mythic designs per set, recoloured in play by finish and element. The same designs at 4x for the high-resolution heroes: assets/sprites/held/hd/ (tools/heldhd_bake.js).', cmd: 'node tools/weapons3d_bake.js all; node tools/heldhd_bake.js all', v: 'tools/weapons3d.html', code: 'tools/weapons3d.js src/gfx/heldart.js src/data/held.js', dir: 'assets/source/materials', doc: 'CLAUDE.md' });
   for (const [set, s] of Object.entries(idx.sets)) {
     const j = json(`assets/sprites/held/${set}.json`), D = j.designs;
     add(g, { id: 'held_' + set, n: `${titleCase(set)}${s.cls ? ` (${CLS_NAME[s.cls] || s.cls})` : ''}`, k: '3d', y: 'model', c: D.length, thumb: [`assets/sprites/held/${set}.webp`, D[D.length - 1].icon],
-      fr: D.map((d) => [`assets/sprites/held/${set}.webp`, d.icon]), names: D.map((d) => d.name), files: [`assets/sprites/held/${set}.json`], d: `${s.slot === 'offhand' ? 'Off-hand' : 'Weapon'} set, ${s.hand === 'L' ? 'left' : 'right'} hand.` });
+      fr: D.map((d) => [`assets/sprites/held/${set}.webp`, d.icon]), names: D.map((d) => d.name), files: [`assets/sprites/held/${set}.json`, ...[0, 1, 2, 3, 4, 5].map((r) => `assets/sprites/held/hd/${set}_${r}.webp`)], d: `${s.slot === 'offhand' ? 'Off-hand' : 'Weapon'} set, ${s.hand === 'L' ? 'left' : 'right'} hand.` });
   }
   const gi = json('assets/models/held/greatswords/index.json');
   g = group('Greatsword models (live 3D)', { note: 'three.js JSON models of the 50 Death Knight greatswords, textured from assets/source/materials; his flying sword when the dkBlade setting is "model".', v: 'tools/dkblade.html', cmd: 'node tools/weapons3d_bake.js greatswords', code: 'src/gfx/heldmodel3d.js tools/weapons3d_greatswords.js' });
