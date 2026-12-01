@@ -111,8 +111,9 @@ node tools/tests/astronomer.js [minutes] [mobile]  # Astronomer: icons, star cha
 node tools/tests/classart.js paladin               # class art pack: catalog weapons, ability effects
 node tools/tests/lance.js [mobile]                 # Dragoon leaps: energy lance + per-skill trails, stepped frame by frame
 node tools/tests/gear.js paladin,wizard            # hero looks: armor+helm per rarity, finishes, auras (all = 16)
-node tools/tests/closed_helms.js all               # all 15 enclosed helmets on all 26 armors: face covered, centred, body untouched
-node tools/tests/herolook.js all death_knight 8      # every armor/helmet/finish loads (3,009 per class) + hero visible every second of a soak
+node tools/tests/closed_helms.js all               # all 15 enclosed helmets on every armor: face covered, centred, body untouched
+node tools/tests/hires.js [classes|all] [noshots]     # Settings > High-resolution player sprites: every armor + helmet lines up with the pixel art, shots
+node tools/tests/herolook.js all death_knight 8      # every armor/helmet/finish loads + hero visible every second of a soak
 node tools/tests/heldgear.js [classes|all]         # held weapons/off-hands in play: every rarity, both facings, settings toggles, bag icons, ground drops
 node tools/tests/rogue_daggers.js                  # the Rogue's reverse-grip daggers: pommel above the fist, blades down to her back, the left one behind her
 node tools/weapons3d_bake.js [sets,..|all]         # the game's held gear: 35 sets x 50 procedural designs (tools/weapons3d*.js) -> assets/sprites/held/ (sprites, palette masks, icons, sockets/effect points; lossless WebP via Pillow)
@@ -269,7 +270,9 @@ Screenshots are written to `tools/tests/out/` (git-ignored). Look at them, becau
   and bosses) is cut from `VELSCOUR_Monsters_Enemies_Bosses.zip` by `python tools/set3plates.py <zip>` and catalogued
   in `src/data/bestiary3.js`. HEAVENLY's 60 enemy sprites are cut from painted sheets by `src/gfx/heavenlymonsters.js` (the twelve approved paintings, `assets/tiles/approved_biomes/heavenly_monsters.webp`, are keyed by `python tools/approvedmonsters.py` from `assets/source/approved_biomes/`);
   see `docs/HEAVENLY.md`.
-  The hero's look is the Grim Nocturne gear: 26 armors per class (2-7 per rarity) and 15 enclosed helmets per class (three sets),
+  The setting `hiResHero` draws heroes from smooth 4x frames instead (`assets/sprites/gear/<class>/hd/`, `atlas_hd.webp`, `select/hd/`, baked by
+  `python tools/hiresgear.py <zip dirs>` from the user's artwork zips, which stay outside the repo); gallery of everything: `tools/player_sprites.html`.
+  The hero's look is the Grim Nocturne gear: 34 armors per class (2-10 per rarity; 27-34 are Magitek) and 15 enclosed helmets per class (three sets),
   69 palette finishes, built by `python tools/nocturnegear.py build` (or `process_assets.py gear`) from the natives in
   `assets/source/gear_nocturne/`; helmet nudges go in `assets/sprites/gear/helmets/placements.json` via
   `Fit Helmets.cmd`. The Monk, Rogue and Ninja have 48 helmets each, one per armor, in their own atlas

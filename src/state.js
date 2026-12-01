@@ -42,6 +42,7 @@ export const G = {
     lifeBars: true, // a life bar over every enemy, bosses too (off: only over a monster just hit)
     wallLines: false, // a line along the foot of the dungeon's walls, over the spells
     heldGear: true, // the hero holds his weapon and off-hand (src/gfx/heldart.js)
+    hiResHero: false, // heroes, armors and helmets as smooth high-resolution paintings, not pixel art (core/gearart.js)
     heldFx: true, // their glows and particles, gem sparks and rarity sparkles on armor (with held gear on)
     autoSummon: true, // re-raise pets, totems and turrets on the skill bar the moment one is missing (Player.autoSummon)
     firstPerson: false, // watch the game through the hero's eyes (gfx/firstperson.js)
