@@ -1,4 +1,4 @@
-"""Grim Nocturne hero gear: 34 body armors and 15 enclosed helmets (three sets) per class.
+"""Grim Nocturne hero gear: 52 body armors and 33 enclosed helmets (four sets) per class (the Wizard 34 and 15).
 
   python tools/nocturnegear.py import <extracted-zips-dir>   # user zips -> assets/source/gear_nocturne/ (native PNGs)
   python tools/nocturnegear.py import2 <extracted-zips-dir>  # collection 02 armors + helmet sets 02/03 (below)
@@ -43,6 +43,7 @@ C02 = [('rare_a', 'rare_c02a'), ('rare_b', 'rare_c02b'), ('epic', 'epic_c02'), (
 C04 = [('rare_a', 'rare_c04a'), ('rare_b', 'rare_c04b'), ('rare_c', 'rare_c04c'), ('epic_a', 'epic_c04a'),
        ('epic_b', 'epic_c04b'), ('epic_c', 'epic_c04c'), ('legendary', 'legendary_c04'), ('mythic', 'mythic_c04')]  # 19..26
 C03 = [(slot, name.replace('c04', 'c03')) for slot, name in C04]  # 27..34: Magitek, imported by tools/hiresgear.py
+C06 = [(r, n) for r in RARITIES for n in ('02', '03', '04')]  # armors 35..52 and helmet set 06 (tools/equipmentgear.py); not the Wizard
 FW, FH, CROWN, SOLE, PIN, CELL = 128, 192, 75, 183, (45, 63), 40
 HD = 4  # helmet atlas cells are HD x the 40x40 native cell; the game scales them down (crisper when zoomed in)
 PIX, COLORS = 2, 32  # the helmets' pixel art: 2 art px per hero px, 32 colours each
@@ -308,11 +309,30 @@ def head_offset(f, ref):
     return [best[1], best[2]]
 
 
+def armor_titles(cls, files):
+    """{armor id: design name} for the designs that have one (Collection 06)."""
+    import equipmentgear as eq
+    if not any('_c06_' in f.stem for f in files):
+        return {}
+    t = eq.titles(cls)
+    return {str(i + 1): t[f.stem.split('_')[2] + '_' + f.stem[-2:]] for i, f in enumerate(files) if '_c06_' in f.stem}
+
+
+def c06_designs(first, classes):
+    """Helmet set 06's index entries; `titles`: each class's design name, `skip`: classes without the set."""
+    import equipmentgear as eq
+    t = {c: eq.titles(c) for c in classes if c != 'wizard'}
+    return [{'id': first + k, 'rarity': RARITIES.index(r), 'set': 6, 'name': f'{r.title()} Helm {n}', 'catalog': f'{r.title()} C06 {n}',
+             **({'skip': ['wizard']} if 'wizard' in classes else {}), 'titles': {c: v[f'{r}_{n}'] for c, v in t.items()}}
+            for k, (r, n) in enumerate(C06)]
+
+
 def build():
     OUT.mkdir(parents=True, exist_ok=True)
     helms = [(key, r) for key, rars in HELM_SETS for r in rars]
     C = CELL * HD
-    helm_atlas = np.zeros((C * len(helms), C * len(CLASSES), 4), np.uint8)
+    keys = [key + r for key, r in helms] + [f'set06_{r}_{n}' for r, n in C06]
+    helm_atlas = np.zeros((C * len(keys), C * len(CLASSES), 4), np.uint8)
     for ci, c in enumerate(CLASSES):
         d = SRC / c
         files = sorted(d.glob('armor_[0-9][0-9]_*.png'))
@@ -343,12 +363,14 @@ def build():
             # bands: the armor ids (1-based) each rarity rolls from
             'armor': {'n': len(files), 'bands': {r: [i + 1 for i, f in enumerate(files) if f.stem.split('_')[2] == r]
                                                  for r in RARITIES},
-                      'names': [f.stem for f in files], 'box': boxes,
+                      'names': [f.stem for f in files], 'titles': armor_titles(c, files), 'box': boxes,
                       'head': heads},  # [dx, dy] of each armor's head from armor 1's: the helmet follows it
         }
         (od / 'gear.json').write_text(json.dumps(meta, separators=(',', ':')))
-        for k, (key, r) in enumerate(helms):
-            helm_atlas[k * C:(k + 1) * C, ci * C:(ci + 1) * C] = rgba(d / 'hd' / f'helmet_{key}{r}.png')
+        for k, key in enumerate(keys):
+            p = d / 'hd' / f'helmet_{key}.png'
+            if p.exists():  # the Wizard has no set 06
+                helm_atlas[k * C:(k + 1) * C, ci * C:(ci + 1) * C] = rgba(p)
         print('built', c, int(mask.astype(bool).sum()), 'masked px')
     hd = OUT / 'helmets'
     hd.mkdir(exist_ok=True)
@@ -357,7 +379,7 @@ def build():
     index = {
         'frame': [C, C], 'cols': len(CLASSES), 'classes': CLASSES,
         'designs': [{'id': k + 1, 'rarity': RARITIES.index(r), 'set': int(key[3:5] or 1), 'name': r.title() + ' Helm',
-                     'catalog': r.title() + (' ' + key[3:5] if key else '')} for k, (key, r) in enumerate(helms)],
+                     'catalog': r.title() + (' ' + key[3:5] if key else '')} for k, (key, r) in enumerate(helms)] + c06_designs(len(helms) + 1, CLASSES),
         # the cell (40x40 hero px at 1/HD) has its top left on the hero frame at (45,63) (crown y75); nudges: placements.json
         'fit': {'scaleX': 1 / HD, 'scaleY': 1 / HD, 'xAnchor': PIN[0] + CELL / 2, 'baselineOffset': PIN[1] - CROWN, 'sourceBaseline': 0},
     }

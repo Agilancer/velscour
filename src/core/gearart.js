@@ -1,7 +1,7 @@
-// Gear art (Grim Nocturne): per class 34 body armors (two to ten per rarity) and one shared atlas of enclosed helmets
-// (three sets), a column per class and a row per design (each design has a rarity). Built by tools/nocturnegear.py.
-// The Monk, the Rogue and the Ninja (Collection 05: 48 armors) have their own atlas of 48 helmets, one drawn on each
-// armor (tools/martialhelms.py). A class's helmets are its src.helmetHelms, whichever atlas they come from.
+// Gear art (Grim Nocturne): per class 52 body armors (five to thirteen per rarity; the Wizard 34) and one shared atlas of
+// enclosed helmets (four sets), a column per class and a row per design (each has a rarity). Built by tools/nocturnegear.py.
+// The Monk, the Rogue and the Ninja (Collection 05: 48 armors, and 18 of Collection 06) have their own atlas of 66 helmets,
+// the first 48 drawn each on an armor (tools/martialhelms.py). A class's helmets are its src.helmetHelms, whichever atlas they come from.
 import { makeCanvas, hexToRgb, clamp, pick, chance, spriteCanvas, frozen, pixelsOf } from './util.js';
 import { G } from '../state.js';
 import { RARITY, shownEquip } from '../data/items.js';
@@ -18,7 +18,7 @@ const helmetPromises = { helmet: null, martial: null };
 const LOOK_GEN = 2; // item.look[3]: looks rolled before the Grim Nocturne library are rerolled
 // Bumped with every rebuild of the gear art: a browser that kept an older gear.json beside a newer atlas read armors
 // past the atlas's end, and the hero went invisible once he put one on.
-const V = '?v=nocturne-10';
+const V = '?v=nocturne-11';
 // The hero is composed at HD x its 128x192 frame: armor pixels enlarged as they are, helmets from their HD atlas
 // (tools/nocturnegear.py), so the engine's downscale keeps more helmet detail the closer the camera zooms in.
 export const HD = 4;
@@ -44,17 +44,19 @@ function channel(img) { // one channel of a greyscale mask
   return out;
 }
 
-function atlasBoxes(atlas, meta) {
-  const [cw, ch] = meta.frame, boxes = [];
-  for (let row = 0; row < meta.designs.length; row++) for (let col = 0; col < meta.cols; col++) {
+/** A class's column of a helmet atlas: its pixels (only these are kept, the atlases are big) and each design's box. */
+function helmetColumn(img, meta, col) {
+  const [cw, ch] = meta.frame, c = makeCanvas(cw, ch * meta.designs.length), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, -col * cw, 0);
+  const atlas = x.getImageData(0, 0, c.width, c.height), boxes = meta.designs.map((_, row) => {
     let x0 = cw, y0 = ch, x1 = -1, y1 = -1;
-    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-      if (!atlas.data[((row * ch + y) * atlas.width + col * cw + x) * 4 + 3]) continue;
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    for (let y = 0; y < ch; y++) for (let xx = 0; xx < cw; xx++) {
+      if (!atlas.data[((row * ch + y) * cw + xx) * 4 + 3]) continue;
+      x0 = Math.min(x0, xx); y0 = Math.min(y0, y); x1 = Math.max(x1, xx); y1 = Math.max(y1, y);
     }
-    boxes[row * meta.cols + col] = x1 >= 0 ? [x0, y0, x1 + 1, y1 + 1] : [0, 0, 0, 0];
-  }
-  return boxes;
+    return x1 >= 0 ? [x0, y0, x1 + 1, y1 + 1] : [0, 0, 0, 0];
+  });
+  return { atlas, boxes };
 }
 
 async function loadHelmetSet(set) {
@@ -69,8 +71,7 @@ async function loadHelmetSet(set) {
     if (img.width !== meta.frame[0] * meta.cols || img.height < meta.frame[1] * meta.designs.length) {
       throw new Error(set + ' helmet atlas dimensions do not match its index');
     }
-    const atlas = pixels(img);
-    return { meta, placements, atlas, boxes: atlasBoxes(atlas, meta) };
+    return { meta, placements, img };
   }).catch((e) => { helmetPromises[set] = null; throw e; });
   return helmetPromises[set];
 }
@@ -87,7 +88,11 @@ async function loadClassGear(cls) {
     throw new Error(cls + ' armor atlas does not match its gear.json');
   }
   if (!helmetHelms.meta.classes.includes(cls)) throw new Error('No helmet art for ' + cls);
-  return { cls, meta, armor: pixels(a), amask: channel(am), helmetHelms };
+  // the designs this class has (the last rows of the atlas are Collection 06's, which the Wizard is not in)
+  const designs = helmetHelms.meta.designs.filter((d) => !d.skip?.includes(cls));
+  const hmeta = { ...helmetHelms.meta, designs };
+  return { cls, meta, armor: pixels(a), amask: channel(am),
+    helmetHelms: { meta: hmeta, placements: helmetHelms.placements, ...helmetColumn(helmetHelms.img, hmeta, hmeta.classes.indexOf(cls)) } };
 }
 
 const classGearCache = new Map();
@@ -171,13 +176,13 @@ export function itemLook(item, src = S) {
   if (item.slot === 'head') {
     const designs = src.helmetHelms?.meta.designs;
     if (!designs?.length) return Array.isArray(item.look) && item.look[3] === LOOK_GEN ? item.look : null;
-    // a design of the helm's rarity (three sets each). Sets 02/03 have Mythic in Legendary's place, so a Legendary helm
-    // also rolls those Mythics: three designs, while Mythic keeps its own two. The martial atlas has eight of each.
+    // a design of the helm's rarity. Sets 02/03 have Mythic in Legendary's place: a Legendary helm keeps one of those it
+    // rolled before Collection 06, and rolls them too for a class with fewer than three Legendaries of its own.
     const top = Math.max(...designs.map((d) => d.rarity)), r = Math.min(item.rarity, top);
     const fits = (d) => d && (d.rarity === r || (!src.helmetHelms.meta.exact && r === 4 && d.rarity === 5));
     // a look from another atlas (a Monk's helm from when he borrowed the Barbarian's) is rerolled in its own rarity
     if (!item.look || item.look[3] !== LOOK_GEN || item.look[0] > designs.length || !fits(designs[item.look[0] - 1])) {
-      const ok = designs.filter(fits);
+      const own = designs.filter((d) => d.rarity === r), ok = own.length >= 3 ? own : designs.filter(fits);
       item.look = [pick(ok.length ? ok : designs).id, finishFor(item.rarity, true), -1, LOOK_GEN];
     }
   } else {
@@ -190,6 +195,12 @@ export function itemLook(item, src = S) {
   return item.look;
 }
 const helmetSet = () => 'helmet';
+/** The name of the design an armor or helm wears ("Crown of the Folded Hour"), or null: Collection 06's have one. */
+export function designName(item, cls = null) {
+  const src = cls ? gearSrc(cls) : S, l = itemLook(item, src);
+  if (!l || !src.meta) return null;
+  return (item.slot === 'body' ? src.meta.armor.titles?.[l[0]] : src.helmetHelms?.meta.designs[l[0] - 1]?.titles?.[src.cls]) || null;
+}
 export const finishOf = (item, cls = null) => { const l = itemLook(item, cls || S); return l && l[1] ? PALETTES[l[1]] : null; };
 export const gearFxOf = (item, cls = null) => { const l = itemLook(item, cls || S); return l && l[2] >= 0 ? GEAR_FX[l[2]] || null : null; };
 
@@ -292,30 +303,30 @@ function hdArmorCanvas(img, id, pi, src) {
 const recolouredHelms = new Map();
 /** The shared atlas cell for this class and design, with the item's finish applied. */
 function helmetPixels(cls, id, pi, set, src = S, hdImg = null) {
-  const actualSrc = (src && src.cls) ? src : (S.cls ? S : classGearCache.get(cls) || S);
+  const actualSrc = (src && src.cls) ? src : (S.cls ? S : classGearCache.get(cls) || S); // its atlas is its class's column
   const data = actualSrc?.[set + 'Helms'] || S[set + 'Helms'];
   if (!data?.meta || !data?.atlas) return { px: new Uint8ClampedArray(0), box: [0, 0, 0, 0] };
   const [cw, ch] = data.meta.frame;
   const helmCls = data.meta.classes.includes(cls) ? cls : 'barbarian';
-  const col = data.meta.classes.indexOf(helmCls), sx = Math.max(0, col) * cw, sy = (id - 1) * ch, aw = data.atlas.width;
+  const col = data.meta.classes.indexOf(helmCls), sx = col * cw, sy = (id - 1) * ch;
   if (col < 0) return { px: new Uint8ClampedArray(cw * ch * 4), box: [0, 0, 0, 0] };
   const key = set + '|' + cls + '|' + id + '|' + pi + (hdImg ? '|hd' : '');
   let result = recolouredHelms.get(key);
   if (result) return result;
   const out = new Uint8ClampedArray(cw * ch * 4), pal = PALETTES[pi] || PALETTES[0], L = pal.k ? luts(pi) : null;
-  let art = data.atlas.data, aw2 = aw, sx2 = sx, sy2 = sy;
+  let art = data.atlas.data, sy2 = sy;
   if (hdImg) { // the same cell of the high-res atlas
     const t = makeCanvas(cw, ch).getContext('2d', { willReadFrequently: true });
     t.drawImage(hdImg, sx, sy, cw, ch, 0, 0, cw, ch);
-    art = t.getImageData(0, 0, cw, ch).data; aw2 = cw; sx2 = sy2 = 0;
+    art = t.getImageData(0, 0, cw, ch).data; sy2 = 0;
   }
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-    const si = (sy2 + y) * aw2 + sx2 + x, o = (y * cw + x) * 4;
+    const si = (sy2 + y) * cw + x, o = (y * cw + x) * 4;
     if (!art[si * 4 + 3]) continue;
     out[o] = art[si * 4]; out[o + 1] = art[si * 4 + 1]; out[o + 2] = art[si * 4 + 2]; out[o + 3] = art[si * 4 + 3];
     if (L) recolorPx(out, o, pi, L, pal.k * (FINISH_K[cls] ?? 1)); // the helm keeps to the armor's colours
   }
-  result = { px: out, box: data.boxes[(id - 1) * data.meta.cols + col] || [0, 0, cw, ch] };
+  result = { px: out, box: data.boxes[id - 1] || [0, 0, cw, ch] };
   if (recolouredHelms.size >= 24) recolouredHelms.delete(recolouredHelms.keys().next().value);
   recolouredHelms.set(key, result);
   return result;

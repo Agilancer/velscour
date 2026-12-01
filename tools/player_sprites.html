@@ -108,11 +108,13 @@ const BATCHES = {
   c04:   { name: 'Nocturne Collection 04', c: '#d070a8', date: 'October 21, 2026', zip: 'VELSCOUR_Nocturne_Collection_04_128_Armor_Source_Artwork.zip', by: 'tools/nocturnegear.py import4' },
   c03:   { name: 'Magitek Collection 03', c: '#4fd0b0', date: 'November 30, 2026', zip: 'VELSCOUR_Magitek_128_Armor_Source_Artwork.zip', by: 'tools/hiresgear.py' },
   c05:   { name: 'Collection 05', c: '#b7c25a', date: 'November 18, 2026', zip: 'assets/martialarts/', by: 'tools/martialgear.py' },
+  c06:   { name: 'Equipment Collection 06', c: '#6f8fe8', date: 'November 30, 2026', zip: 'VELSCOUR_Grim_Nocturne_Equipment_Production.zip', by: 'tools/equipmentgear.py armor' },
+  h6:    { name: 'Collection 06 helmets', c: '#8fd06f', date: 'November 30, 2026', zip: 'VELSCOUR_Grim_Nocturne_Equipment_Production.zip', by: 'tools/equipmentgear.py helmets' },
   h5:    { name: 'Collection 05 helmets', c: '#e58f4f', date: 'November 18, 2026', zip: 'assets/newhelms/', by: 'tools/martialhelms.py' },
 };
 const TYPES = { armor: { name: 'Hero sprites', one: 'Hero sprite' }, helm: { name: 'Helms', one: 'Helm' }, menu: { name: 'Menu and base sprites', one: 'Menu or base sprite' } };
 const MARTIAL = new Set(['monk', 'rogue', 'ninja']);
-const armorBatch = (n) => (n.includes('_c05') ? 'c05' : n.includes('_c04') ? 'c04' : n.includes('_c03') ? 'c03' : n.includes('_c02') ? 'c02' : n.endsWith('_additional') ? 'add' : 'gn');
+const armorBatch = (n) => (n.includes('_c06') ? 'c06' : n.includes('_c05') ? 'c05' : n.includes('_c04') ? 'c04' : n.includes('_c03') ? 'c03' : n.includes('_c02') ? 'c02' : n.endsWith('_additional') ? 'add' : 'gn');
 
 const json = (u) => fetch(u + bust).then((r) => { if (!r.ok) throw new Error('Could not load ' + u); return r.json(); });
 const image = (u) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Could not load ' + u)); i.src = u + bust; });
@@ -133,11 +135,11 @@ async function load() {
   for (const cls of classes) {
     const { meta } = gear[cls], rar = {};
     Object.values(meta.armor.bands).forEach((ids, r) => ids.forEach((i) => { rar[i] = r; }));
-    meta.armor.names.forEach((n, i) => items.push({ type: 'armor', cls, id: i + 1, rarity: rar[i + 1], batch: armorBatch(n), title: 'Armor ' + (i + 1),
+    meta.armor.names.forEach((n, i) => items.push({ type: 'armor', cls, id: i + 1, rarity: rar[i + 1], batch: armorBatch(n), title: meta.armor.titles?.[i + 1] || 'Armor ' + (i + 1),
       file: `assets/source/gear_nocturne/${cls}/${n}.png`, cell: `armor.webp, cell ${i + 1}` }));
     const h = helms[MARTIAL.has(cls) ? 'martial' : 'std'];
-    if (h.meta.classes.includes(cls)) for (const d of h.meta.designs) items.push({ type: 'helm', cls, id: d.id, rarity: d.rarity, batch: 'h' + d.set, title: 'Helm ' + d.id, armor: d.armor,
-      file: d.set === 5 ? `assets/newhelms/fitted_layers/${cls}/` : `assets/source/gear_nocturne/${cls}/hd/helmet_${d.set > 1 ? `set0${d.set}_` : ''}${RARITY[d.rarity].name.toLowerCase()}.png`,
+    if (h.meta.classes.includes(cls)) for (const d of h.meta.designs) if (!d.skip?.includes(cls)) items.push({ type: 'helm', cls, id: d.id, rarity: d.rarity, batch: 'h' + d.set, title: d.titles?.[cls] || 'Helm ' + d.id, armor: d.armor,
+      file: d.set === 6 ? `assets/source/gear_nocturne/${cls}/hd/helmet_set06_${RARITY[d.rarity].name.toLowerCase()}_${d.catalog.slice(-2)}.png` : d.set === 5 ? `assets/newhelms/fitted_layers/${cls}/` : `assets/source/gear_nocturne/${cls}/hd/helmet_${d.set > 1 ? `set0${d.set}_` : ''}${RARITY[d.rarity].name.toLowerCase()}.png`,
       cell: `${h.dir}/atlas.webp, row ${d.id}` });
     const late = MARTIAL.has(cls);
     for (const [dir, title, b] of [['select/nocturne', 'Select portrait', late ? 'c05' : 'gn'], ['select', 'Painted portrait', late ? 'c05' : 'orig'], ['classes', 'Base sprite', late ? 'c05' : 'orig']]) {

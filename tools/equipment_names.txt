@@ -1,0 +1,127 @@
+# Collection 06 design names, read off the kit's prompts: per class, a line per rarity (Common..Mythic), designs 02 | 03 | 04.
+paladin
+Ferry Altar Guard | Silent Postulant | Gate Chapel Sentry
+Bell-Rope Marshal | Tithe Courier | West Stair Templar
+Vesper Archivist | Priory Glazier | Pilgrim Bridge Custodian
+Dawn Bell Ringer | Iron Psalm Defender | Reliquary Mason
+Ivory Cantor | High Beacon Rectory | Vault of Matins
+Iron Dawn Incarnate | Empyrean Scriptorium | Reliquary of the Hidden Sun
+ranger
+Fen Tracker | Bracken Drover | Chalk Pathfinder
+Blackthorn Yard Guard | Willow Ferry Scout | Hazel Moth Keeper
+Copperwood Patrol | Winter Hare Tracker | Yew Trail Marshal
+Pinecone Warden | Dusk Orchard Guardian | Silver Creek Path-Warden
+Winter Orchard Sentinel | Watch at the Hollow | Heather Seat Herald
+Crown of the Dusk Stag | Ashwood Phoenix | Mirrorfern Monarch
+necromancer
+Grave Ledger Porter | Candle Clerk | Shroud Stitcher
+Wax Binder | Funeral Vestibule Guard | Gutter Ossuary Shoveler
+Embalming Rectory | Archive of the Dead Clerk | Daggered Margins
+Penitent Crypt Crier | Night Poll Clerk | False Funerary Abbot
+Book of Last Names | Reliquary of Still Fingers | Shriven Curator
+Unopened Tomb of the World | The Bone Archive Ascendant | Funeral of the Final Moon
+barbarian
+Moorland Slate-Cutter | Peat Ferry | Hide Dyer
+Mountain Ferry Winch Guard | Kiln Watch | Border Ordeal
+Shale-Pass Treaty Runner | Ramgate | Obsidian Bridge
+Avalanche Rescue Captain | Rune Quarry | Frostwake Trophy
+Keeper of the Last Hearth | Anvil Shrine | Banner of the Ridge
+Thunder Within the Glacier | Maw of the Mountain | World-Rime
+dragoon
+Dry Well Jumper | Red Rooftop Scout | Slate Ledge Guard
+Stone Leap Cadet | Gable Retainer | Alpine Wingwatch
+Piercing Airrunner | Moonroof Vaultguard | Bell Tower Courier
+Vaulting Warden | Stormspear Herald | Running Highwind
+Sable Spire Falconer | Bell Alley Ascension | Bronze Wind Chapel
+Skybreak Obsidian | Shard Summit Cuirass | King in Freefall
+totem_master
+Reedway Guide | Alder Bridge Seller | Woven Weir Keeper
+Spindle Ferryman | Birch Bank Enforcer | Flood Sluice Journeyman
+Shellcarver | Three-Fork Guardian | Reed Parable Captain
+Warden of Watermarks | Drowned Canebrake Hero | Bark of the Silver Eel
+Archive of Floods | Reed Crown Oathkeeper | Barrow of Rumbling Rivers
+Brook of the First Dawn | Throne Under the Estuary | Drowned Choir of Stone
+death_knight
+Crypt Gate Sentry | Gutter Tomb Porter | Scab Gate Watch
+Rookery Bailiff | Pale Mortuary Scout | Book of Bones Guard
+Interment Captain | Graven Gate | Knight in Strata
+Oath Iron Enforcer | Brazen Ossuary | Chisel of the Unburied
+Vault of Cinders | Empty Sarcophagus Marshal | Requiem in Cold Iron
+Grave Beyond Winter | Endless Interment | Death of the Black Aurora
+arcane_sorcerer
+Waxwright | Cinnabar Scribe | Abandoned Theatre Caretaker
+Bronze Pawnbroker | Kiln Courier | Vestigial Barrister
+Selenite Surveyor | Cinnabar Lockmaker | Echo Custodian
+Lacquered Astromancer | Obsidian Orrery Proxy | Claret Prism Magistrate
+Toll of Sable Glass | Keeper of the Last Induction | Clock of the Comet
+Crown of the Folded Hour | Beating Void | Sunken Comet
+carrion_witch
+Coffin Seamstress | Eaves Mourner | Ash Carrier
+Windwake Lamp Woman | Chalk Wing | Patch Rook
+Bell Vulture | Bone Ash Vicar | Widow Slate
+Gray Flock Arbiter | Last Pallbearer | Censer of Tallow
+Funeral Tern | Hearth of Carrion | Silver Hearse
+Carrion Empress | Choir of the Drowned Crows | Wormwood Soul
+bard
+Road Marionettist | Tavern Cantor | Bellows Apprentice
+Dusk Choir Page | Stag Theatre Usher | Painted Gallery Clerk
+Penitent Harmonist | Drum Court Usher | Urn Conductor
+Rose Octave Proxy | Night Stage Captain | Silent Carillon
+Choir of Porcelain | Brass Septet Host | Curtain at the Far Gate
+Cathedral of the Last Note | The Emperor of Silence | Dissonant Moon
+slime_lord
+Spilled Sample Porter | Glass Clerk | Blue Bottle Assistant
+Containment Watch | Patina Sulfur Runner | Vial Collector
+Blue Bath Custodian | Leached Orrery Clerk | Bottlelock Curator
+Cracked Porcelain Vat Warden | Chemically Cleaned Plated Host | Pigment Collector
+Sovereign of the Amber Flask | Indigo Galvanic Usher | Pewter Specimen Vicar
+Failed God in a Bottle | Sovereign of Translucent Iron | Ooze Inside the Winter Sun
+boomerang_knight
+Ferry Deckhand | Dune Runner | Blue Harbor Lookout
+Curvebound Surveyor | Gullstrand Charter | Weathered Warden
+Twin Shoal Sentries | Quayside Arbiter | Copper Leeward
+Tideway Architect | Oriel of the Wind | Ring of the Return
+Shoal Reliquary | Last Flight Magistrate | Salt Temple Doubles
+Storm of the Thousand Returns | Apex Compass | Crown of the Remote Tide
+lancer
+Watchhouse Squire | Ditch Road Outrider | South Tower Militia
+Brass Stair Guard | Toll Keep Sergeant | Stone Caravan Escort
+Portcullis Advance | Sill Stone Banner Guard | Twin Buttresses
+Gate Rampart Retainer | Silver Garrison Lord | Bronze Custodian
+Banner of the Last Keep | Lord of Arched Stone | Saltfort Master
+Moving Citadel | Last Portcullis of Heaven | Ashen Bastion
+dragon_knight
+Kiln Lodge Cadet | Sootscale Watch | Smokewood Trail Guard
+Charred Orchard Guard | High Hatch Keeper | Copper Stair Lancer
+Ember Treaty Enforcer | Charcoal Wyrm Patrol | Splintered Nest Keeper
+Coalsnake Duke | Rouge Eyrie Retainer | Ash Bell Hunter
+Iron Saurian Court | Red Ember Accord | Vicar of the Opal Drake
+Keeper of the Crystal Molt | Worldcoil Coronation | Black Drake Kingfurnace
+gunner
+Powder House Porter | Dry Forge Tallyman | Lantern Runner
+Brass Screw Foreman | Smokestack Attendant | Bellows Mill Watch
+Gaugehouse Keeper | Red Shunt Inspector | Derrick Captain
+Iron Stoker Marshal | Silver Valve Warden | Copper Excise Enforcer
+Furnace Magistrate | Bellows Abbot | Copper Rail Rector
+Saint of the Last Furnace | Foundry of the Lunar Rail | Heart of the Black Boiler
+monk
+Alms Keeper | Clay Steps Novice | Dust Pilgrim
+Millstone Keeper | Orchard Shelter | Acolyte of the Branch
+White Hearth | Temple Steps Defender | Sandalwood Court
+Master of the Broken Gongs | Curtain of Penance | Copper Hand Abbey
+Abbot of the Cinder Gate | Recluse of Ten Bells | Sandstone Saint
+Sun Sutra | Iron Lotus Ascendant | Thunder Hermitage
+rogue
+Dock Runner | Coal Ledger Sneak | Alley Locksmith
+Salt Lofts Runner | Rust Gutter Courier | Lockmaster's Shadow
+Fen Gate Intruder | Cloister Burglary Suit | Cinder Key Robewalker
+Midnight Bridle | Sable Court Disguiser | Vesper Watch Skinner
+Blacklock Baron | Rouge Embassy | Moonvault Ghost
+Last Heist | Shadow With No Door | Knife of the Dying Sun
+ninja
+Roof-Slate Novice | Coal-Yard Courier | Charcoal Dyer
+Eaves Runner | Reed-Lantern Watcher | Sparrow Warden
+Rain Bell Infiltrator | Black Kite Reprieve | Shadow Pavilion Guard
+Widow of the East Gate | Pale Moth Citadel | Nickel Butcherbird
+Soot Shrine Proxy | Vermilion Dusk Seal | Rain Within Rain
+Black Eclipse Moth | Moonless Hanging City | Emperor of the Ash Wind

@@ -78,7 +78,7 @@ def build(refit=False):
     C = CELL * HD
     plan = [(r, n) for r in ng.RARITIES for n in range(1, 9)]  # design id = row: Common 01..08, Uncommon 01..08, ...
     armor_of = {(r, n): i for i, r, n in mg.layout()}
-    atlas = np.zeros((C * len(plan), C * len(CLASSES), 4), np.uint8)
+    atlas = np.zeros((C * (len(plan) + len(ng.C06)), C * len(CLASSES), 4), np.uint8)
     for ci, cls in enumerate(CLASSES):
         fits = armor_fits(cls, refit)
         heads = json.loads((ng.OUT / cls / 'gear.json').read_text())['armor']['head']
@@ -87,13 +87,16 @@ def build(refit=False):
             art = Image.open(mg.ART / cls / f'{cls}_{r}_{n:02d}.png').size
             cell = helmet_cell(NEW / cls / f'{cls}_helmet_{r}_{n:02d}_layer.png', art, fits[i], heads[i - 1])
             atlas[row * C:(row + 1) * C, ci * C:(ci + 1) * C] = cell
+        for k, (r, n) in enumerate(ng.C06):  # set 06, not drawn on an armor: tools/equipmentgear.py
+            row = len(plan) + k
+            atlas[row * C:(row + 1) * C, ci * C:(ci + 1) * C] = ng.rgba(ng.SRC / cls / 'hd' / f'helmet_set06_{r}_{n}.png')
         print('helmets', cls)
     OUT.mkdir(parents=True, exist_ok=True)
     Image.fromarray(atlas).save(OUT / 'atlas.webp', lossless=True, quality=100, method=6)
     index = {
         'frame': [C, C], 'cols': len(CLASSES), 'classes': CLASSES, 'exact': True,  # a helm rolls designs of its own rarity
         'designs': [{'id': k + 1, 'rarity': ng.RARITIES.index(r), 'set': 5, 'name': f'{r.title()} Helm {n:02d}',
-                     'catalog': f'{r.title()} {n:02d}', 'armor': armor_of[(r, n)]} for k, (r, n) in enumerate(plan)],
+                     'catalog': f'{r.title()} {n:02d}', 'armor': armor_of[(r, n)]} for k, (r, n) in enumerate(plan)] + ng.c06_designs(len(plan) + 1, CLASSES),
         'fit': {'scaleX': 1 / HD, 'scaleY': 1 / HD, 'xAnchor': PIN[0] + CELL / 2, 'baselineOffset': PIN[1] - ng.CROWN, 'sourceBaseline': 0},
     }
     (OUT / 'index.json').write_text(json.dumps(index, indent=2))
