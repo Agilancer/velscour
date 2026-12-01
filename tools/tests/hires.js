@@ -54,7 +54,7 @@ const CLASSES = arg === 'all' ? ALL_CLASSES : arg.split(',');
         await game.newChar(cls, 'Hires');
         const { rollItem } = await import('/src/data/items.js');
         for (const slot of ['body', 'head']) for (let i = 0; i < 4000; i++) { const it = rollItem(80, { rarity: 5, slot }); if (it && it.slot === slot) { it.look = null; G.char.equip[slot] = it; break; } }
-        if (G.char.equip.body) G.char.equip.body.look = [cls === 'monk' ? 48 : 34, 0, -1, 2];
+        if (G.char.equip.body) G.char.equip.body.look = [(await import('/src/core/gearart.js')).gearMeta(cls).armor.n, 0, -1, 2];
       }, cls);
       for (const on of [false, true]) {
         await page.evaluate((on) => { window.VELSCOUR.G.settings.hiResHero = on; }, on);

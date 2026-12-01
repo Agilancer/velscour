@@ -1,6 +1,7 @@
 """High-resolution hero art (Settings > High-resolution player sprites) and Magitek Collection 03.
 
   python tools/hiresgear.py <dir> [<dir> ...]   # dirs holding the artwork zips (searched recursively)
+  python tools/hiresgear.py helmets <dir> [...]  # only the helmet atlases
   python tools/nocturnegear.py build            # then, after importing Magitek: the low-res atlases and gear.json
 
 Reads the same artwork the low-res frames were cut from (ZIPS; the Monk's, Rogue's and Ninja's from assets/martialarts/
@@ -32,13 +33,14 @@ ZIPS = {
     'gn': 'Grim_Nocturne_All_16_Classes_Artwork.zip', 'add': 'VELSCOUR_96_Additional_Armor_Source_Artwork.zip',
     'c02': 'VELSCOUR_Collection_02_96_Armor_Source_Artwork.zip', 'c03': 'VELSCOUR_Magitek_128_Armor_Source_Artwork.zip',
     'c04': 'VELSCOUR_Nocturne_Collection_04_128_Armor_Source_Artwork.zip', 'h1': 'VELSCOUR_All_16_Classes_80_Enclosed_Helmets.zip',
-    'h2': 'VELSCOUR_Helmet_Set_02_All_80_Artwork.zip', 'h3': 'VELSCOUR_Helmet_Set_03_All_80_Artwork.zip',
+    'c06': 'VELSCOUR_Grim_Nocturne_Equipment_Production.zip', 'h2': 'VELSCOUR_Helmet_Set_02_All_80_Artwork.zip', 'h3': 'VELSCOUR_Helmet_Set_03_All_80_Artwork.zip',
 }
 
 
-def find_zips(roots):
+def find_zips(roots, keys=ZIPS):
     out = {}
-    for k, n in ZIPS.items():
+    for k in keys:
+        n = ZIPS[k]
         hit = next((p for r in roots for p in sorted(Path(r).rglob(n))), None)
         if not hit:
             sys.exit(n + ' not found')
@@ -82,6 +84,7 @@ def load(data):
 def one_class(args):
     cls, zips = args
     zf = {k: zipfile.ZipFile(zips[k]) for k in ('gn', 'add', 'c02', 'c03', 'c04')}
+    # Collection 06's frames are tools/equipmentgear.py's
     src, od, log, ref, n = ng.SRC / cls, ng.OUT / cls / 'hd', [], None, 0
     od.mkdir(parents=True, exist_ok=True)
     for i, name, z, path in sorted(sources(cls)):
@@ -114,6 +117,7 @@ def one_class(args):
 
 
 def helmets(zips):
+    import equipmentgear as eq
     found = {}
     for k in ('h1', 'h2', 'h3'):
         zf = zipfile.ZipFile(zips[k])
@@ -122,7 +126,7 @@ def helmets(zips):
             if m and m.group(1) == m.group(2):
                 found[(m.group(1), m.group(3))] = (zf, n)
     C, keys, P = ng.CELL * HD, [key + r for key, rars in ng.HELM_SETS for r in rars], ng.PIX
-    atlas = Image.new('RGBA', (C * len(ng.CLASSES), C * len(keys)))
+    atlas = Image.new('RGBA', (C * len(ng.CLASSES), C * (len(keys) + len(ng.C06))))
     for ci, c in enumerate(ng.CLASSES):  # nocturnegear.do_hires's boxes, without the pixel-art step
         d, (kx, ky) = ng.SRC / c, ng.HELM_SCALE[c]
         ax = int(round(ng.head_cx(ng.rgba(d / 'armor_01_common.png')))) - ng.PIN[0]
@@ -138,10 +142,13 @@ def helmets(zips):
             x0, y0, w, h = round(x0), round(y0), round(x1 - x0), by * P - round(y0)
             u = HD // P
             atlas.paste(paste((C, C), smooth(a, int(w * u), int(h * u)), int(x0 * u), int(y0 * u)), (ci * C, row * C))
+        if c in eq.CLASSES:
+            for k, cell in eq.hd_cells(zips['c06'], c):
+                atlas.paste(cell, (ci * C, (len(keys) + k) * C))
     atlas.save(ng.OUT / 'helmets/atlas_hd.webp', quality=90, alpha_quality=95, method=6)
     plan = [(r, n) for r in ng.RARITIES for n in range(1, 9)]
     armor_of = {(r, n): i for i, r, n in mg.layout()}
-    atlas = Image.new('RGBA', (C * len(mh.CLASSES), C * len(plan)))
+    atlas = Image.new('RGBA', (C * len(mh.CLASSES), C * (len(plan) + len(ng.C06))))
     for ci, c in enumerate(mh.CLASSES):
         fits, heads = mh.armor_fits(c, False), json.loads((ng.OUT / c / 'gear.json').read_text())['armor']['head']
         for row, (r, n) in enumerate(plan):
@@ -151,6 +158,8 @@ def helmets(zips):
             h, w = a.shape[:2]
             s = smooth(a, max(1, round(w * k)) * HD, max(1, round(h * k)) * HD)
             atlas.paste(paste((C, C), s, (ox - hx - mh.PIN[0]) * HD, (oy - hy - mh.PIN[1]) * HD), (ci * C, row * C))
+        for k, cell in eq.hd_cells(zips['c06'], c):
+            atlas.paste(cell, (ci * C, (len(plan) + k) * C))
     atlas.save(ng.OUT / 'helmets_martial/atlas_hd.webp', quality=90, alpha_quality=95, method=6)
     return 'helmets', []
 
@@ -158,6 +167,9 @@ def helmets(zips):
 if __name__ == '__main__':
     if len(sys.argv) < 2:
         sys.exit(__doc__)
+    if sys.argv[1] == 'helmets':
+        print(*helmets(find_zips(sys.argv[2:], ('h1', 'h2', 'h3', 'c06'))))
+        sys.exit()
     zips = find_zips(sys.argv[1:])
     with ProcessPoolExecutor(8) as ex:
         jobs = [ex.submit(helmets, zips)] + [ex.submit(one_class, (c, zips)) for c in ng.CLASSES + mg.CLASSES]

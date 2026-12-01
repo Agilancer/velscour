@@ -54,7 +54,7 @@ def eye_slit(frame, cx, top):
 def build(cls):
     src = ROOT / 'assets/source/gear_nocturne' / cls
     src.mkdir(parents=True, exist_ok=True)
-    for old in src.glob('armor_*.png'):
+    for old in src.glob('armor_*_c05_*.png'):
         old.unlink()
     plan, ref, frames = layout(), None, {}
     for i, r, k in plan:  # id 1 is Common 01, the identity anchor
@@ -65,10 +65,14 @@ def build(cls):
         frames[i] = f
         Image.fromarray(f).save(src / f'armor_{i:02d}_{r}_c05_{k:02d}.png')
     files = sorted(src.glob('armor_[0-9][0-9]_*.png'))
-    fr = [frames[i + 1] for i in range(len(files))]
+    fr = [frames[i + 1] if i + 1 in frames else ng.rgba(files[i]) for i in range(len(files))]  # 49..66: tools/equipmentgear.py
     heads, cx = [ng.head_offset(f, fr[0]) for f in fr], int(round(ng.head_cx(fr[0])))
     if cls == 'ninja':
-        masks = [eye_slit(f, cx + dx, ng.CROWN + dy) for f, (dx, dy) in zip(fr, heads)]
+        r6 = next((i for i, f in enumerate(files) if '_c06_' in f.stem), len(files))  # Collection 06 goes bare-headed
+        heads[r6:] = [ng.head_offset(f, fr[r6]) for f in fr[r6:]]
+        cx6 = int(round(ng.head_cx(fr[r6]))) if fr[r6:] else cx
+        masks = [eye_slit(f, cx + dx, ng.CROWN + dy) if i < r6 else ng.skin_mask(f, False, True, cx6 + dx, ng.CROWN + dy)
+                 for i, (f, (dx, dy)) in enumerate(zip(fr, heads))]
     else:
         masks = [ng.skin_mask(f, cls == 'monk', True, cx + dx, ng.CROWN + dy) for f, (dx, dy) in zip(fr, heads)]
     FW, FH, cols = ng.FW, ng.FH, 6
@@ -90,7 +94,7 @@ def build(cls):
         'class': cls, 'style': 'grim_nocturne', 'frame': [FW, FH], 'cols': cols, 'anchor': [64, ng.CROWN], 'feet': ng.SOLE,
         'headTop': ng.CROWN, 'helmPin': list(ng.PIN),
         'armor': {'n': len(files), 'bands': {r: [i + 1 for i, f in enumerate(files) if f.stem.split('_')[2] == r] for r in ng.RARITIES},
-                  'names': [f.stem for f in files], 'box': boxes, 'head': heads},
+                  'names': [f.stem for f in files], 'titles': ng.armor_titles(cls, files), 'box': boxes, 'head': heads},
     }
     (od / 'gear.json').write_text(json.dumps(meta, separators=(',', ':')))
     portraits(cls, fr[0])

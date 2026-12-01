@@ -19,6 +19,17 @@ at 4x the hero frame, on the same grid as the pixel art: `gear/<class>/hd/NN.web
 shared. New armor needs: the native, a `hiresgear.py` run, `nocturnegear.py build`, the fists in `held/index.json`
 (`FORGE.bakeFists()` in `tools/weapons3d.html?bake`), and a bump of `V`. Bag icons stay pixel art.
 
+## Collection 06: 324 armors, 324 helmets (November 30, 2026)
+`VELSCOUR_Grim_Nocturne_Equipment_Production.zip` (kept outside the repo): every class but the Wizard, three armors and three
+closed helmets of each rarity. `tools/equipmentgear.py` (see its header for the build order) makes the 128 x 192 natives
+(`armor_NN_<rarity>_c06_<02-04>.png`), the 512 x 768 frames and the helmet cells. Armors 35-52 and helmet designs 16-33;
+49-66 of both for the Monk, the Rogue and the Ninja (whose new outfits are bare-headed). `despill` + `unpink` take the magenta key out of the
+cutouts: rims, pockets between strips, and the pink it bled into the cloth (purple art goes back to violet).
+Loot rolls them by rarity like every other look (`itemLook`); each has a name (`tools/equipment_names.txt` ->
+`gear.json` titles -> `designName`), shown in the tooltip. A Legendary helm now rolls Legendary designs where a class has
+three or more; Mythic looks rolled on older Legendary helms are kept. Only the class's own helmet columns stay in memory.
+Test: `collection06.js`, then `hires.js` and `closed_helms.js`.
+
 ## Grim Nocturne gear
 ### Source zips (kept outside the repo; F:\!  VELSCOUR\...)
 - `Grim_Nocturne_All_16_Classes_Artwork.zip`: 96 high-res armors (6 rarities x 16), bare-headed, empty-handed.

@@ -8,7 +8,7 @@ import { AUGMENTS } from '../data/rings.js';
 import { elem } from '../gfx/vfx.js';
 import { CLASSES } from '../data/classes.js';
 import { itemIconURL } from './icons.js';
-import { finishOf, gearFxOf } from '../core/gearart.js';
+import { designName, finishOf, gearFxOf } from '../core/gearart.js';
 import { readSheet, sheetTempo } from '../data/tabs.js';
 import { keyName } from '../data/melodies.js';
 import { RELIC_COLORS, RELIC_NAMES, SIGILS, SIGIL_MAX, sigilStats, sigilCap } from '../data/items.js';
@@ -102,7 +102,8 @@ export function itemTooltip(item, opts = {}) {
       const gw = glyphOf(item), kind = item.relic || (gw ? 'glyph' : null);
       if (gw) h += `<div class="tt-base" style="color:${RELIC_COLORS.glyph}">'${gw.sig.map((r) => SIGILS[r].name).join(' · ')}'</div>`;
       h += `<div class="tt-base">${escapeHtml(itemBaseLine(item))} · ${kind ? `<b style="color:${RELIC_COLORS[kind]}">${RELIC_NAMES[kind]}</b>` : RARITY[item.rarity].name} ${SLOT_NAMES[item.slot]} · iLvl ${item.ilvl} · <span title="Item level + the rarity's worth in levels: what the item's numbers are rolled at">Power ${powerLevel(item.ilvl, item.rarity)}</span></div>`;
-      const fin = finishOf(item), gfx = gearFxOf(item);
+      const fin = finishOf(item), gfx = gearFxOf(item), design = designName(item);
+      if (design) h += `<div class="tt-design" style="color:${col}">${escapeHtml(design)}</div>`;
       if (fin || gfx) h += `<div class="dim" style="font-style:italic">${fin ? escapeHtml(fin.name) + ' finish' : ''}${fin && gfx ? ' · ' : ''}${gfx ? 'Aura: ' + escapeHtml(gfx.name) : ''}</div>`;
       if (item.dmg) { const [a, b] = itemDmg(item); h += `<div>Damage: <b>${shown(a)}–${shown(b)}</b>${cmp(opts.compare, item, 'dmg')}</div>`; }
       if (item.armor) h += `<div>Armor: <b>${fmtInt(itemArmor(item))}</b>${cmp(opts.compare, item, 'armor')}</div>`;

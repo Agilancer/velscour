@@ -20,7 +20,7 @@ const CLASSES = arg === 'all' ? ALL_CLASSES : arg.split(',');
         if (!meta) return { issues: ['Missing gear metadata for ' + cid] };
         const [fw, fh] = meta.frame, headTop = meta.headTop;
         const dir = ['monk', 'rogue', 'ninja'].includes(cid) ? 'helmets_martial' : 'helmets';
-        const designs = (await fetch(`/assets/sprites/gear/${dir}/index.json`).then((r) => r.json())).designs;
+        const designs = (await fetch(`/assets/sprites/gear/${dir}/index.json`).then((r) => r.json())).designs.filter((d) => !d.skip?.includes(cid));
         // a helmet drawn for one armor (helmets_martial) is checked on armor 1 and on that armor: two columns
         const paired = designs.some((d) => d.armor), column = (a) => (paired ? +(a !== 1) : a - 1);
         const issues = [], stats = [];
@@ -42,7 +42,7 @@ const CLASSES = arg === 'all' ? ALL_CLASSES : arg.split(',');
           const bare = read(ga.heroLook(cid, body, null));
           const [odx, ody] = meta.armor.head?.[a - 1] || [0, 0], cx = Math.round(hx / hn) + odx, top = headTop + ody;
           for (const d of designs) {
-            if (paired && a !== 1 && a !== d.armor) continue;
+            if (paired && a !== 1 && a !== d.armor && !(d.set === 6 && a > 48 && a - 49 === d.id - 49)) continue;
             const helm = (finish) => ({ type: 'gear', slot: 'head', rarity: d.rarity, look: [d.id, finish, -1, 2] });
             const name = 'armor ' + a + ' + ' + d.catalog.toLowerCase() + ' helm';
             const worn = ga.heroLook(cid, body, helm(0)), w = read(worn);

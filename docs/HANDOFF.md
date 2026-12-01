@@ -14,6 +14,13 @@ Contents
 
 ---
 
+## November 30, 2026: Collection 06 player equipment (branch `feat/nocturne-equipment`)
+
+The user supplied 324 armors and 324 helmets (all classes but the Wizard): low and high res, wired in as items, every trace
+of the magenta key removed, PR and merge. Done: docs/CLASS_ART.md "Collection 06". Built by `tools/equipmentgear.py`; tests
+`collection06.js`, `hires.js`, `closed_helms.js` (the Monk's old Common 06 helm is reported off-centre; it was before).
+Open: no Collection 06 for the Wizard (not in the zip).
+
 ## November 30, 2026: high-resolution player sprites, Magitek armors (branch `feat/player-sprite-gallery`)
 
 The user asked for a "high resolution player sprite" option, every high-res hero sprite and helmet imported and wired in,
