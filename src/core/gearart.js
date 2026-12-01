@@ -401,6 +401,7 @@ export function heroLook(cls, body, head, src = null, outCache = looks) {
   x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
   x.scale(HD, HD);
   c._res = HD;
+  if (hdA) c._hd = true; // the high-res art (heldart.js lays the high-res held gear on it)
   if (hl && actualSrc?.[set + 'Helms']?.meta) {
     const { px: hp, box } = helmetPixels(cls, hl[0], hl[1], set, actualSrc, hdH);
     const place = helmetPlacement(meta, box, hl[0], set, actualSrc), [x0,y0,x1,y1] = box;

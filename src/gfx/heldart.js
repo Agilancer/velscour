@@ -113,6 +113,42 @@ function sprite(pc, kind) {
   return c;
 }
 
+// ------------------------------------------------------------------ high resolution (Settings > High-resolution player sprites)
+// The same designs rendered at 4x (tools/heldhd_bake.js): per set and rarity hd/<set>_<r>.webp (art) and .png (the region
+// mask, grey = code * 40); hd/index.json gives each design's [x, y, w, h, off x, off y] (off: from its pixel box, art px).
+const HDK = 4, hdSheets = new Map(), bigs = new Map();
+let hdIndex = null, hdIndexP = null;
+function hdSheet(set, R) {
+  if (!hdIndexP) hdIndexP = fetch(BASE + 'hd/index.json').then((r) => (r.ok ? r.json() : null)).then((j) => (hdIndex = j || { sets: {} })).catch(() => (hdIndex = { sets: {} }));
+  if (!hdIndex?.sets[set]) return null;
+  const key = set + '_' + R;
+  let s = hdSheets.get(key);
+  if (s) { hdSheets.delete(key); hdSheets.set(key, s); return s.art ? s : null; } // kept in recently used order
+  hdSheets.set(key, (s = {}));
+  Promise.all([loadImage(BASE + `hd/${key}.webp`), loadImage(BASE + `hd/${key}.png`)]).then(([art, mask]) => { s.art = art; s.mask = mask; })
+    .catch(() => { s.failed = true; console.warn('high-res held art unavailable:', key); });
+  if (hdSheets.size > 24) hdSheets.delete(hdSheets.keys().next().value);
+  return null;
+}
+/** A piece's high-res held sprite, recoloured: { img, ox, oy } (where it lies from the pixel sprite's corner, art px), null until loaded. */
+function bigSprite(pc) {
+  const key = `${pc.set}|${pc.i}|${pc.finish}|${pc.element}`;
+  let b = bigs.get(key);
+  if (b) return b;
+  const sh = hdSheet(pc.set, pc.rarity), at = sh && hdIndex.sets[pc.set][pc.i];
+  if (!at) return null;
+  const [x, y, w, h, ox, oy] = at, c = spriteCanvas(w, h, sh.art), cx = c.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(sh.art, x, y, w, h, 0, 0, w, h);
+  const im = cx.getImageData(0, 0, w, h), mc = makeCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  mc.drawImage(sh.mask, x, y, w, h, 0, 0, w, h);
+  recolor(im.data, mc.getImageData(0, 0, w, h).data, pc.finish, fxColor(pc.element));
+  cx.putImageData(im, 0, 0);
+  b = { img: frozen(c), ox, oy };
+  if (bigs.size >= 32) bigs.delete(bigs.keys().next().value);
+  bigs.set(key, b);
+  return b;
+}
+
 // ------------------------------------------------------------------ icons
 const playerClass = () => G.char?.classId || G.player?.classId || 'paladin';
 const iconSlot = (item) => (item.slot === 'offhand' ? 'offhand' : 'weapon');
@@ -226,7 +262,9 @@ export function heldHero(base, cls, equip) {
   if (!index) { loadHeldIndex(); return null; }
   const pcs = heldPieces(cls, equip);
   if (!pcs || !pcs.length) return null;
-  const key = pcs.map((p) => `${p.set}:${p.i}:${p.finish}:${p.element}:${p.x},${p.y}`).join('|');
+  // on the high-res hero each piece is its 4x rendering once that has loaded (the pixel sprite until then)
+  const art = pcs.map((p) => (base._hd && bigSprite(p)) || null);
+  const key = pcs.map((p, j) => `${p.set}:${p.i}:${p.finish}:${p.element}:${p.x},${p.y}${art[j] ? ':hd' : ''}`).join('|');
   let m = composites.get(base);
   if (!m) composites.set(base, (m = new Map()));
   let c = m.get(key);
@@ -234,26 +272,29 @@ export function heldHero(base, cls, equip) {
     const HD = base.width / W;
     c = spriteCanvas(base.width, base.height, base); // a raster sprite (util.frozen): drawn every frame, uploaded once
     const x = c.getContext('2d'), tmp = (w, h) => (c._cpu ? spriteCanvas(w, h) : makeCanvas(w, h));
-    x.imageSmoothingEnabled = false;
-    const drawPiece = (p) => { const s = sprite(p, 'held'); x.drawImage(s, p.x * HD, p.y * HD, s.width * HD, s.height * HD); };
+    // a piece's image, where its corner lies (art px) and its px per art px
+    const look = (p) => { const b = art[pcs.indexOf(p)]; return b ? { s: b.img, x0: p.x + b.ox, y0: p.y + b.oy, q: HDK } : { s: sprite(p, 'held'), x0: p.x, y0: p.y, q: 1 }; };
+    const put = (img, L, dx = 0, dy = 0) => { x.imageSmoothingEnabled = L.q > 1 && HD !== L.q; /* (pixel art stays sharp) */ x.drawImage(img, (L.x0 + dx) * HD, (L.y0 + dy) * HD, img.width * HD / L.q, img.height * HD / L.q); };
+    const drawPiece = (p) => { const L = look(p); put(L.s, L); };
     for (const p of pcs) if (p.behind) drawPiece(p); // held behind the body (the Rogue's left dagger): under the hero
+    x.imageSmoothingEnabled = false;
     x.drawImage(base, 0, 0);
     for (const p of pcs) if (p.behind && p.pts.line) { // and its hilt and guard over him, up to `behind` px past the blade's root
-      const s = sprite(p, 'held'), t = tmp(s.width, s.height), tx = t.getContext('2d'), [a, b] = p.pts.line;
+      const L = look(p), s = L.s, t = tmp(s.width, s.height), tx = t.getContext('2d'), [a, b] = p.pts.line;
       const n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / n, (b[1] - a[1]) / n];
-      const cx = a[0] + u[0] * p.behind - p.x, cy = a[1] + u[1] * p.behind - p.y, k = s.width + s.height;
+      const cx = (a[0] + u[0] * p.behind - L.x0) * L.q, cy = (a[1] + u[1] * p.behind - L.y0) * L.q, k = s.width + s.height;
       tx.drawImage(s, 0, 0); tx.globalCompositeOperation = 'destination-out'; tx.beginPath(); // cut away the blade side
       tx.moveTo(cx - u[1] * k, cy + u[0] * k); tx.lineTo(cx + u[1] * k, cy - u[0] * k);
       tx.lineTo(cx + (u[0] + u[1]) * k, cy + (u[1] - u[0]) * k); tx.lineTo(cx + (u[0] - u[1]) * k, cy + (u[1] + u[0]) * k); tx.fill();
-      x.drawImage(t, p.x * HD, p.y * HD, s.width * HD, s.height * HD);
+      put(t, L);
     }
     for (const p of pcs) { // a contact shadow: the piece's silhouette, offset, darkening only the hero under it
       const sh = p.shadow;
       if (!sh || p.behind) continue;
-      const s = sprite(p, 'held'), t = tmp(s.width, s.height), tx = t.getContext('2d');
+      const L = look(p), s = L.s, t = tmp(s.width, s.height), tx = t.getContext('2d');
       tx.drawImage(s, 0, 0); tx.globalCompositeOperation = 'source-in'; tx.fillStyle = '#0c0806'; tx.fillRect(0, 0, t.width, t.height);
       x.globalAlpha = sh[2]; x.globalCompositeOperation = 'source-atop';
-      x.drawImage(t, (p.x + sh[0]) * HD, (p.y + sh[1]) * HD, s.width * HD, s.height * HD);
+      put(t, L, sh[0], sh[1]);
       x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     }
     for (const p of pcs) if (!p.behind) drawPiece(p);
