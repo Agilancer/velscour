@@ -1,4 +1,4 @@
-"""Grim Nocturne hero gear: 26 body armors and 15 enclosed helmets (three sets) per class.
+"""Grim Nocturne hero gear: 34 body armors and 15 enclosed helmets (three sets) per class.
 
   python tools/nocturnegear.py import <extracted-zips-dir>   # user zips -> assets/source/gear_nocturne/ (native PNGs)
   python tools/nocturnegear.py import2 <extracted-zips-dir>  # collection 02 armors + helmet sets 02/03 (below)
@@ -42,6 +42,7 @@ C02 = [('rare_a', 'rare_c02a'), ('rare_b', 'rare_c02b'), ('epic', 'epic_c02'), (
        ('mythic_a', 'mythic_c02a'), ('mythic_b', 'mythic_c02b')]  # armors 13..18
 C04 = [('rare_a', 'rare_c04a'), ('rare_b', 'rare_c04b'), ('rare_c', 'rare_c04c'), ('epic_a', 'epic_c04a'),
        ('epic_b', 'epic_c04b'), ('epic_c', 'epic_c04c'), ('legendary', 'legendary_c04'), ('mythic', 'mythic_c04')]  # 19..26
+C03 = [(slot, name.replace('c04', 'c03')) for slot, name in C04]  # 27..34: Magitek, imported by tools/hiresgear.py
 FW, FH, CROWN, SOLE, PIN, CELL = 128, 192, 75, 183, (45, 63), 40
 HD = 4  # helmet atlas cells are HD x the 40x40 native cell; the game scales them down (crisper when zoomed in)
 PIX, COLORS = 2, 32  # the helmets' pixel art: 2 art px per hero px, 32 colours each
@@ -364,7 +365,8 @@ def build():
     pl = hd / 'placements.json'
     if not pl.exists():
         pl.write_text(json.dumps({'version': 1, 'classes': {}}, indent=2))
-    (OUT / 'classes.json').write_text(json.dumps(CLASSES))
+    lst = OUT / 'classes.json'  # keeps tools/martialgear.py's classes
+    lst.write_text(json.dumps(sorted(set(CLASSES) | set(json.loads(lst.read_text()) if lst.exists() else []))))
 
 
 if __name__ == '__main__':

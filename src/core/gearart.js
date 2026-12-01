@@ -1,11 +1,13 @@
-// Gear art (Grim Nocturne): per class 26 body armors (two to seven per rarity) and one shared atlas of enclosed helmets
+// Gear art (Grim Nocturne): per class 34 body armors (two to ten per rarity) and one shared atlas of enclosed helmets
 // (three sets), a column per class and a row per design (each design has a rarity). Built by tools/nocturnegear.py.
 // The Monk, the Rogue and the Ninja (Collection 05: 48 armors) have their own atlas of 48 helmets, one drawn on each
 // armor (tools/martialhelms.py). A class's helmets are its src.helmetHelms, whichever atlas they come from.
 import { makeCanvas, hexToRgb, clamp, pick, chance, spriteCanvas, frozen, pixelsOf } from './util.js';
+import { G } from '../state.js';
 import { RARITY, shownEquip } from '../data/items.js';
 import { PALETTES, GEAR_FX, FX_CHANCE } from '../data/gear.js';
 import { resolveHelmetFit } from './helmetfit.js';
+import { artLoaded } from './classart.js';
 
 const BASE = 'assets/sprites/gear/';
 const HELMET_DIR = { helmet: BASE + 'helmets/', martial: BASE + 'helmets_martial/' };
@@ -16,7 +18,7 @@ const helmetPromises = { helmet: null, martial: null };
 const LOOK_GEN = 2; // item.look[3]: looks rolled before the Grim Nocturne library are rerolled
 // Bumped with every rebuild of the gear art: a browser that kept an older gear.json beside a newer atlas read armors
 // past the atlas's end, and the hero went invisible once he put one on.
-const V = '?v=nocturne-9';
+const V = '?v=nocturne-10';
 // The hero is composed at HD x its 128x192 frame: armor pixels enlarged as they are, helmets from their HD atlas
 // (tools/nocturnegear.py), so the engine's downscale keeps more helmet detail the closer the camera zooms in.
 export const HD = 4;
@@ -117,6 +119,27 @@ export async function loadGearArt(cls, isPrimary = true) {
     if (isPrimary || !S.cls || S.cls === cls) Object.assign(S, { cls, meta: null });
     return null;
   }
+}
+// ------------------------------------------------------------------ high-resolution art (Settings, G.settings.hiResHero)
+// Smooth 512x768 frames (gear/<class>/hd/NN.webp) and helmet atlases (atlas_hd.webp) made from the painted artwork on the
+// same grid as the pixel art (tools/hiresgear.py). Loaded on first use; the pixel art stands in until they arrive.
+export const hiResOn = () => !!G.settings?.hiResHero;
+const hdImgs = new Map(); // url -> { img } once loaded, { failed } if it can't be
+function hdImage(url) {
+  let e = hdImgs.get(url);
+  if (e) { hdImgs.delete(url); hdImgs.set(url, e); return e; }
+  hdImgs.set(url, (e = { img: null, failed: false }));
+  e.p = loadImage(url + V).then((img) => img.decode().then(() => img, () => img)).then((img) => { e.img = img; artLoaded(); }).catch(() => { e.failed = true; });
+  if (hdImgs.size > 14) hdImgs.delete(hdImgs.keys().next().value);
+  return e;
+}
+const hdArmor = (cls, id, meta) => hdImage(BASE + cls + '/hd/' + String(clamp(id | 0, 1, meta.armor.n)).padStart(2, '0') + '.webp');
+const hdHelms = (cls) => hdImage(HELMET_DIR[helmetDirOf(cls)] + 'atlas_hd.webp');
+/** Wait for the high-res art of what is worn (nothing to wait for with the setting off). */
+export async function hiResReady(cls, body, head) {
+  const src = classGearCache.get(cls);
+  if (!hiResOn() || !src?.meta) return;
+  await Promise.all([hdArmor(cls, (body && itemLook(body, src)?.[0]) || 1, src.meta).p, head && hdHelms(cls).p]);
 }
 export const gearSrc = (cls) => (cls && classGearCache.get(cls)?.meta ? classGearCache.get(cls) : S);
 export const gearMeta = (cls) => (S.cls === cls && S.meta ? S.meta : classGearCache.get(cls)?.meta || null);
@@ -240,9 +263,35 @@ function armorPixels(id, pi, src = S) {
   return out;
 }
 
+/** A high-res armor image in palette `pi`, as a canvas; the skin mask is the pixel art's, smoothed up to its size. */
+function hdArmorCanvas(img, id, pi, src) {
+  const { meta, armor, amask } = src, [fw, fh] = meta.frame, w = fw * HD, h = fh * HD, pal = PALETTES[pi] || PALETTES[0];
+  const c = spriteCanvas(w, h), x = c.getContext('2d');
+  x.drawImage(img, 0, 0, w, h);
+  if (!pal.k) return c;
+  const t = makeCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  t.drawImage(img, 0, 0, w, h);
+  const im = t.getImageData(0, 0, w, h), d = im.data, L = luts(pi), k = pal.k * (FINISH_K[src.cls] ?? 1);
+  id = clamp(id | 0, 1, meta.armor.n);
+  const ox = ((id - 1) % meta.cols) * fw, oy = Math.floor((id - 1) / meta.cols) * fh;
+  const m = (u, v) => amask[(oy + clamp(v, 0, fh - 1)) * armor.width + ox + clamp(u, 0, fw - 1)] / 255;
+  for (let y = 0; y < h; y++) {
+    const v = (y + 0.5) / HD - 0.5, v0 = Math.floor(v), fv = v - v0;
+    for (let xx = 0; xx < w; xx++) {
+      const o = (y * w + xx) * 4;
+      if (!d[o + 3]) continue;
+      const u = (xx + 0.5) / HD - 0.5, u0 = Math.floor(u), fu = u - u0;
+      const skin = (m(u0, v0) * (1 - fu) + m(u0 + 1, v0) * fu) * (1 - fv) + (m(u0, v0 + 1) * (1 - fu) + m(u0 + 1, v0 + 1) * fu) * fv;
+      if (skin < 0.99) recolorPx(d, o, pi, L, k * (1 - skin));
+    }
+  }
+  x.putImageData(im, 0, 0);
+  return c;
+}
+
 const recolouredHelms = new Map();
 /** The shared atlas cell for this class and design, with the item's finish applied. */
-function helmetPixels(cls, id, pi, set, src = S) {
+function helmetPixels(cls, id, pi, set, src = S, hdImg = null) {
   const actualSrc = (src && src.cls) ? src : (S.cls ? S : classGearCache.get(cls) || S);
   const data = actualSrc?.[set + 'Helms'] || S[set + 'Helms'];
   if (!data?.meta || !data?.atlas) return { px: new Uint8ClampedArray(0), box: [0, 0, 0, 0] };
@@ -250,15 +299,20 @@ function helmetPixels(cls, id, pi, set, src = S) {
   const helmCls = data.meta.classes.includes(cls) ? cls : 'barbarian';
   const col = data.meta.classes.indexOf(helmCls), sx = Math.max(0, col) * cw, sy = (id - 1) * ch, aw = data.atlas.width;
   if (col < 0) return { px: new Uint8ClampedArray(cw * ch * 4), box: [0, 0, 0, 0] };
-  const key = set + '|' + cls + '|' + id + '|' + pi;
+  const key = set + '|' + cls + '|' + id + '|' + pi + (hdImg ? '|hd' : '');
   let result = recolouredHelms.get(key);
   if (result) return result;
   const out = new Uint8ClampedArray(cw * ch * 4), pal = PALETTES[pi] || PALETTES[0], L = pal.k ? luts(pi) : null;
+  let art = data.atlas.data, aw2 = aw, sx2 = sx, sy2 = sy;
+  if (hdImg) { // the same cell of the high-res atlas
+    const t = makeCanvas(cw, ch).getContext('2d', { willReadFrequently: true });
+    t.drawImage(hdImg, sx, sy, cw, ch, 0, 0, cw, ch);
+    art = t.getImageData(0, 0, cw, ch).data; aw2 = cw; sx2 = sy2 = 0;
+  }
   for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
-    const si = (sy + y) * aw + sx + x, o = (y * cw + x) * 4;
-    if (!data.atlas.data[si * 4 + 3]) continue;
-    out[o] = data.atlas.data[si * 4]; out[o + 1] = data.atlas.data[si * 4 + 1];
-    out[o + 2] = data.atlas.data[si * 4 + 2]; out[o + 3] = data.atlas.data[si * 4 + 3];
+    const si = (sy2 + y) * aw2 + sx2 + x, o = (y * cw + x) * 4;
+    if (!art[si * 4 + 3]) continue;
+    out[o] = art[si * 4]; out[o + 1] = art[si * 4 + 1]; out[o + 2] = art[si * 4 + 2]; out[o + 3] = art[si * 4 + 3];
     if (L) recolorPx(out, o, pi, L, pal.k * (FINISH_K[cls] ?? 1)); // the helm keeps to the armor's colours
   }
   result = { px: out, box: data.boxes[(id - 1) * data.meta.cols + col] || [0, 0, cw, ch] };
@@ -317,19 +371,27 @@ export function heroLook(cls, body, head, src = null, outCache = looks) {
   const bl = (body && itemLook(body, actualSrc)) || [1, 0, -1];
   const hl = head ? itemLook(head, actualSrc) : null;
   const set = head ? helmetSet(head) : 'common';
-  const key = cls + '|' + bl[0] + '|' + bl[1] + '|' + (hl ? set + '|' + hl[0] + '|' + hl[1] : '-');
+  // the high-res art once all of it is here (the key differs, so the pixel-art look is not kept for it)
+  let hdA = null, hdH = null;
+  if (hiResOn()) {
+    hdA = hdArmor(cls, bl[0], actualSrc.meta).img;
+    if (hl) { hdH = hdHelms(cls).img; if (!hdH) hdA = null; }
+    if (!hdA) hdH = null;
+  }
+  const key = cls + '|' + bl[0] + '|' + bl[1] + '|' + (hl ? set + '|' + hl[0] + '|' + hl[1] : '-') + (hdA ? '|hd' : '');
   let c = outCache.get(key);
   if (c) return c;
   const { meta } = actualSrc, [fw, fh] = meta.frame;
   c = spriteCanvas(fw * HD, fh * HD); // a raster sprite (util.frozen): drawn every frame, uploaded once
   const x = c.getContext('2d');
   x.imageSmoothingEnabled = false;
-  x.drawImage(toCanvas(armorPixels(bl[0], bl[1], actualSrc), fw, fh), 0, 0, fw * HD, fh * HD);
+  if (hdA) x.drawImage(hdArmorCanvas(hdA, bl[0], bl[1], actualSrc), 0, 0);
+  else x.drawImage(toCanvas(armorPixels(bl[0], bl[1], actualSrc), fw, fh), 0, 0, fw * HD, fh * HD);
   x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
   x.scale(HD, HD);
   c._res = HD;
   if (hl && actualSrc?.[set + 'Helms']?.meta) {
-    const { px: hp, box } = helmetPixels(cls, hl[0], hl[1], set, actualSrc);
+    const { px: hp, box } = helmetPixels(cls, hl[0], hl[1], set, actualSrc, hdH);
     const place = helmetPlacement(meta, box, hl[0], set, actualSrc), [x0,y0,x1,y1] = box;
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const [hdx, hdy] = meta.armor?.head?.[bl[0] - 1] || [0, 0]; // the helmet follows this armor's head
@@ -449,7 +511,7 @@ export function savedGearPreview(cls, body, head, weapon = null, offhand = null)
     weapon = eq.weapon;
     offhand = eq.offhand;
   }
-  const signature = cls + '|' + JSON.stringify([
+  const signature = cls + (hiResOn() ? '|hd' : '') + '|' + JSON.stringify([
     body && [body.look, body.ilvl, body.rarity, body.base],
     head && [head.look, head.ilvl, head.rarity, head.base],
     weapon && [weapon.base, weapon.rarity, weapon.ilvl, weapon.look],
@@ -459,6 +521,7 @@ export function savedGearPreview(cls, body, head, weapon = null, offhand = null)
   const work = previewQueue.then(async () => {
     const src = await loadClassGear(cls);
     if (src && !classGearCache.has(cls)) classGearCache.set(cls, src);
+    await hiResReady(cls, body, head);
     const base = heroLook(cls, body, head, src, new Map());
     if (!base) return null;
     let finalArt = base;
@@ -499,6 +562,7 @@ export async function characterPaperdollPortrait(char, w = 130, h = 260) {
       loadGearArt(cls, false),
       loadHeld(cls, { equip: eq })
     ]);
+    await hiResReady(cls, eq?.body, eq?.head);
     const base = heroLook(cls, eq?.body, eq?.head);
     const held = heldPortraitArgs(base, cls, eq);
     const portrait = heroPortrait(cls, eq?.body, eq?.head, w, h, ...held);

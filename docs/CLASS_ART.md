@@ -9,6 +9,16 @@ Two kinds of art drive a class's look:
 - **Class art packs** (`assets/source/classes/<class>/`, Paladin only so far): weapon/shield catalog items and the
   60 ability effects.
 
+## High-resolution art and Magitek (November 30, 2026)
+`VELSCOUR_Magitek_128_Armor_Source_Artwork.zip` (Collection 03, eight per class: Rare A/B/C, Epic A/B/C, Legendary, Mythic)
+is armors 27-34 of the 16 original classes (`armor_NN_<rarity>_c03[a|b|c].png`), so each has 34. `tools/hiresgear.py <dirs>`
+imports it and bakes every class's art (and the Monk's, Rogue's and Ninja's from `assets/martialarts/`, `assets/newhelms/`)
+at 4x the hero frame, on the same grid as the pixel art: `gear/<class>/hd/NN.webp` (512 x 768), `helmets*/atlas_hd.webp`,
+`select/hd/`. Settings > High-resolution player sprites (`G.settings.hiResHero`, off by default) draws them: `heroLook`
+(`src/core/gearart.js`) uses them once loaded and the pixel art until then; finishes, held gear and helmet placements are
+shared. New armor needs: the native, a `hiresgear.py` run, `nocturnegear.py build`, the fists in `held/index.json`
+(`FORGE.bakeFists()` in `tools/weapons3d.html?bake`), and a bump of `V`. Bag icons stay pixel art.
+
 ## Grim Nocturne gear
 ### Source zips (kept outside the repo; F:\!  VELSCOUR\...)
 - `Grim_Nocturne_All_16_Classes_Artwork.zip`: 96 high-res armors (6 rarities x 16), bare-headed, empty-handed.

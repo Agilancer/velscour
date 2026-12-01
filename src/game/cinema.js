@@ -34,7 +34,7 @@ let fallbackSelectCls = '';
 export function getHeroCutscenePortrait(w = 160, h = 160) {
   if (!G.char) return null;
   const eq = shownEquip(G.char);
-  const sig = (G.char.classId || '') + '|' + JSON.stringify([
+  const sig = (G.char.classId || '') + (G.settings.hiResHero ? '|hd|' : '|') + JSON.stringify([
     eq?.body?.base, eq?.body?.look,
     eq?.head?.base, eq?.head?.look,
     eq?.weapon?.base, eq?.weapon?.look,

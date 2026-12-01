@@ -14,6 +14,13 @@ Contents
 
 ---
 
+## November 30, 2026: high-resolution player sprites, Magitek armors (branch `feat/player-sprite-gallery`)
+
+The user asked for a "high resolution player sprite" option, every high-res hero sprite and helmet imported and wired in,
+and the Magitek sets in low and high res. Done: see docs/CLASS_ART.md. 688 high-res armors and 384 helmets; 128 Magitek
+armors (27-34). Also `tools/player_sprites.html`, a gallery of every hero sprite and helm by class, rarity and import
+batch, in either art. Tests: `hires.js`, `herolook.js`, `closed_helms.js`, `flow.js`. The artwork zips stay outside the repo.
+
 ## November 29, 2026: the spell effects pass, 60 effects (branch `claude/admiring-shannon-khu5i1`)
 
 The user asked for:

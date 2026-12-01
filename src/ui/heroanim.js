@@ -4,6 +4,7 @@
 // it gets excited: it hops with squash and stretch, cheers side to side, and glows with sparks in its class colour.
 // The portrait is redrawn in thin horizontal strips so the feet stay planted while the body bends above them.
 import { CLASSES } from '../data/classes.js';
+import { hiResOn } from '../core/gearart.js';
 
 const imgs = {};
 const live = new Set();
@@ -11,9 +12,14 @@ let raf = 0, last = 0;
 const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const AURA = { death_knight: '#7ab8ff' }; // where the art's colour differs from the class colour
 
+function fetched(key, src) {
+  if (!imgs[key]) { imgs[key] = new Image(); imgs[key].src = src; }
+  return imgs[key];
+}
+/** The class portrait: the high-res one (Settings) once it has loaded, else the pixel art. */
 function portrait(id) {
-  if (!imgs[id]) { imgs[id] = new Image(); imgs[id].src = `assets/sprites/select/nocturne/${id}.webp`; }
-  return imgs[id];
+  const hd = hiResOn() ? fetched('hd/' + id, `assets/sprites/select/hd/${id}.webp`) : null;
+  return hd && hd.complete && hd.naturalWidth ? hd : fetched(id, `assets/sprites/select/nocturne/${id}.webp`);
 }
 /** Start fetching all portraits (the class grid needs them at once). */
 export function preloadPortraits(ids) { for (const id of ids) portrait(id); }
@@ -64,7 +70,7 @@ export function heroCanvas(id, cls = 'hero-cv') {
       if (!cw || !ch) return;
       if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
       ctx.clearRect(0, 0, cw, ch);
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = hiResOn(); ctx.imageSmoothingQuality = 'high';
       if (!nw || !nh) return;
       this.t += dt;
       this.burstT = Math.max(0, this.burstT - dt);
