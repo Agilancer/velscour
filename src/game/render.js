@@ -37,7 +37,6 @@ import { addLight } from '../gfx/vfx.js';
 import { drawHeresyAltar } from '../gfx/heresyaltar.js';
 import { terrainOf, drawTerrain, drawColumn, occludersFor, occludersOfRect, occluderObj, clipAdd, hiddenBehind, standKey, hopZ, drawSky, terrainShade, HS } from '../gfx/terrain.js';
 import { hopArc } from './alpine.js';
-import { drawRiftgate } from '../gfx/riftgate.js';
 import { drawKeepGate } from '../gfx/keepgate.js';
 import { drawLightShafts } from '../gfx/keepart.js';
 import { drawKeepHero, folkMark } from './keepfolk.js';
@@ -424,7 +423,6 @@ function drawScenarioGlyph(ctx, p) {
 function drawPortal(ctx, p) {
   if (p.skygate) return drawSkyGate(ctx, p);
   if (p.seagate) return; // the Pirate Seas: the Dawnwake's bell-tower door is the portal, in three.js (gfx/seabattle3d.js)
-  if (p.riftgate) return drawRiftgate(ctx, p);
   if (p.keepGate) return drawKeepGate(ctx, p);
   if (p.type === 'objective' && G.cine && G.world && G.world.seaRun) return; // the Pirate Seas: no gameplay marks in a cut scene
   if (p.type === 'shrine' || p.type === 'objective') return drawScenarioGlyph(ctx, p);
