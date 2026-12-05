@@ -11,7 +11,7 @@ const SCALE = 0.66;
 export function keepgateSpot(t) {
   const m = t.map, C = t.center, P = t.portal;
   const open = (x, y) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!m.walkable(x + i, y + j)) return false; return true; };
-  const others = [t.breach, t.rift, t.altar, t.riftgate, P].filter(Boolean);
+  const others = [t.breach, t.rift, t.altar, P].filter(Boolean);
   const clear = (x, y) => !t.npcs.some((n) => Math.hypot(n.x - x, n.y - y) < 3.2) && others.every((o) => Math.hypot(x - o.x, y - o.y) > 6)
     && Math.hypot(x - t.start[0], y - t.start[1]) > 3.5;
   const a0 = Math.atan2(C.y - P.y, C.x - P.x) + Math.PI / 2;   // to one side of the portal road

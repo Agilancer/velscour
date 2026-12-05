@@ -14,6 +14,22 @@ Contents
 
 ---
 
+## December 5, 2026: VELSCOUR DEFENSE moves to its own repo (branch `chore/remove-defense`)
+
+The user asked to make VELSCOUR DEFENSE a standalone game in https://github.com/Agilancer/velscourdefense and then
+take it out of this repo. Done:
+- **velscourdefense** (merged there first): `defense/` at its root, the VELSCOUR art and sound it loads copied into
+  its `assets/` (319 files, 52 MB: 16 classes' armor frames and the helmets, their held sets, the monster sheets of
+  all 690 trophies, the relic gems, nine floor/prop packs, the samples, songs, beds and harpsichord keys), three.js
+  in its `vendor/`. `tools/import_velscour.mjs <velscour checkout>` re-copies exactly what its code can load and
+  `tools/art_index.mjs <velscour checkout>` re-snapshots this repo's `src/data`; its `tests/standalone.js` loads
+  every asset the game can ask for and draws every card. Its save key is still `velscour_defense_v1`, so a save
+  made at /velscour/defense/ is there at /velscourdefense/ (same origin on GitHub Pages).
+- **Here:** `defense/` is gone, and with it the Riftgate (`src/gfx/riftgate.js`, its portal in `enterTown`,
+  `confirmRiftgate`, the `drawPortal` line, `tools/tests/riftgate.js`, its asset-manager entry), the title screen's
+  blue VELSCOUR DEFENSE button and its `.btn.blue` style. `keepgateSpot` no longer steers clear of the Riftgate's
+  spot, so Tessariel's Keep portal can sit a little differently in some towns.
+
 ## December 1, 2026: high-resolution held weapons, from Hollowbound (branch `claude/jolly-meitner-mc9x70`)
 
 The user asked to pull Hollowbound's new high-resolution weapon models (its PR #41, `feat/held-hd`): Velscour's own 39 held
